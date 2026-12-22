@@ -58,9 +58,16 @@ The final heightfield and obstacle mask feed rendering, Recast and construction 
 
 ## Multiplayer direction
 
-The browser currently runs authority in a Web Worker. `RemoteMatchSession` already defines the client-side boundary for a future server.
+The website still runs authority in a Web Worker, and `RemoteMatchSession` defines the client-side boundary for a server. The server exists but is not deployed or connected to the website yet:
 
-The planned backend is Cloudflare PartyServer with one Durable Object per match. The server should host the existing deterministic simulation instead of duplicating game rules. The isolated [`prototypes/cloudflare-worker/`](../prototypes/cloudflare-worker/) experiment measures Worker compatibility, navigation startup, simulation cost, and per-player state replication. It is not part of the current runtime.
+- `packages/multiplayer/` is the game-independent engine: rooms with codes, seats, reconnection, and view patches, with one Cloudflare Durable Object per room.
+- `server/` runs `LocalUnitSimulation` in such a room. `server/dune77.ts` checks commands from the network and decides what each player sees, `server/matchSetup.ts` places the starting forces from a seed, and `server/worker.ts` is the Worker entry point.
+
+A client generates the terrain itself from the seed in its view. Everything on the map is visible to both players for now, except what an opponent plans: where their units are heading or what they are about to attack, their rally points, and their production queues.
+
+A tick has to finish within 100 ms, so `src/sim/units.ts` gives each player a fixed route-planning budget per tick. Units in a large attack order that do not fit wait a few ticks for their route, without holding up the other player's. Navigation also has room for a limited number of obstacles, so each player can own at most `MAX_BUILDINGS_PER_PLAYER` buildings.
+
+The isolated [`prototypes/cloudflare-worker/`](../prototypes/cloudflare-worker/) experiment measured Worker compatibility, navigation startup, simulation cost, and state replication. It is not part of the runtime.
 
 ## Tools and prototypes
 
@@ -68,7 +75,7 @@ The planned backend is Cloudflare PartyServer with one Durable Object per match.
 - `tools/assets/` prepares and inspects source assets used by the game.
 - `prototypes/terrain-playground/` is the terrain experiment hub, using `src/mapGenerators/` and `src/terrainRendering/`.
 - `prototypes/procedural-buildings/` showcases production buildings with their shared materials and archived references, using the production model loader.
-- `prototypes/cloudflare-worker/` tests the planned multiplayer environment.
+- `prototypes/cloudflare-worker/` measured the multiplayer environment before `server/` existed.
 - `prototypes/robot-dog-rigging/` explores a reusable mechanical-quadruped rigging process.
 
 Production code must not import from `prototypes/`. Prototype code may import production modules to test a proposed integration.

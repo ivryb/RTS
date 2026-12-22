@@ -14,8 +14,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc --noEmit -p packages/multiplayer/tsconfig.json && vite build",
-    "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts packages/*/src/*.test.ts",
+    "build": "tsc --noEmit && tsc --noEmit -p packages/multiplayer/tsconfig.json && tsc --noEmit -p server/tsconfig.json && vite build",
+    "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts packages/*/src/*.test.ts server/*.test.ts",
     "test:unit": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts",
     "test:hex": "bun test apps/hex/tests/",
     "benchmark:worker-stack": "bun prototypes/cloudflare-worker/benchmark.ts",
@@ -34,11 +34,13 @@
   },
   "dependencies": {
     "@colyseus/schema": "^4.0.30",
+    "@dune77/multiplayer": "workspace:*",
     "@recast-navigation/wasm": "^0.43.1",
     "recast-navigation": "^0.43.1",
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260804.1",
     "@playwright/test": "^1.62.1",
     "@types/bun": "^1.4.4",
     "@types/three": "^0.185.1",

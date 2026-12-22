@@ -2,7 +2,7 @@ import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import { behemothImpactDelayTicks, behemothVolleySeed } from "../behemothAttack";
 import { directProjectileImpactDelayTicks } from "../directProjectile";
 import { NAVIGATION_OUTLINE_ERROR } from "../navigationConfig";
-import { RecastNavigation } from "./navigation";
+import { MAX_NAVIGATION_OBSTACLES, RecastNavigation } from "./navigation";
 import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import {
   EXTRACTION_INTERVAL_TICKS,
@@ -258,6 +258,8 @@ export interface GameSimulation {
   readonly matchResult: MatchResult | undefined;
   dispatch(playerId: string, command: PlayerCommand): DispatchResult;
   createBuilding(building: BuildingState): boolean;
+  /** Ends the match for this player. The last player who has not lost wins. */
+  surrender(playerId: string): void;
   step(): void;
   snapshot(): readonly UnitState[];
   buildingSnapshot(): readonly BuildingState[];
@@ -286,9 +288,18 @@ const PATH_SAMPLES = 16;
 const MAX_ATTACK_SAMPLES = 64;
 const ATTACK_RETRY_TICKS = 5;
 const ATTACK_STALL_TICKS = 5;
+const PRODUCTION_RETRY_TICKS = 10;
 const ATTACK_WAIT_TICKS = 20;
 const COLLISION_PASSES = 4;
 const MAX_COMMAND_HISTORY = 4_096;
+/** Buildings beyond this are refused. A tuning choice: navigation has room for a few hundred across all players. */
+export const MAX_BUILDINGS_PER_PLAYER = 100;
+/**
+ * Each player's share, measured in routes of about 20 µs each. An attacker weighs up dozens of them,
+ * so a large attack order would otherwise stall its tick. Counting work rather than time keeps
+ * matches deterministic.
+ */
+const PLANNING_COST_PER_TICK = 512;
 const POSITION_ROUNDING_TOLERANCE = 2;
 
 type CircularObstacle = Pick<BuildingState, "position" | "radius">;
@@ -311,6 +322,13 @@ interface PendingDirectImpact {
   damage: number;
 }
 type RangedFormation = { angle: number; columns: number; size: number };
+interface UnitOrderPlan {
+  command: MoveCommand | AttackCommand | AttackGroundCommand;
+  units: readonly UnitState[];
+  destinations: readonly SimPoint[];
+  sharedPaths: readonly (SimPoint[] | undefined)[];
+  rangedFormation?: RangedFormation;
+}
 const isUnitTarget = (target: DirectAttackTarget): target is UnitState => "pushable" in target;
 const compareIds = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 const directMaximumRange = (unit: UnitState, target: DirectAttackTarget) => {
@@ -671,21 +689,30 @@ class PathPlanner {
       const direct = this.navigation.plan(pathStart, pathGoal, unitRadius);
       if (!direct) return undefined;
       if (routeIsClear(pathStart, direct, obstacles, unitRadius)) return [...escape, ...direct];
+      if (obstacles.length > MAX_NAVIGATION_OBSTACLES) return undefined;
       const end = direct.at(-1)!;
-      // The mesh holds buildings and deposits but not units, so a unit in the way needs a detour.
-      // Recast also simplifies outlines and may cut the corner of what it does hold; the second
-      // detour widens only the obstacles the direct route actually clipped.
-      for (const room of [0, NAVIGATION_OUTLINE_ERROR * POSITION_SCALE]) {
-        const detour = this.navigation.planAroundObstacles(pathStart, pathGoal, unitRadius,
-          (room ? obstacles.filter((obstacle) => !routeIsClear(pathStart, direct, [obstacle], unitRadius)) : obstacles)
-            .map(({ position, radius }) => ({ position, radius: radius + room })));
-        if (!detour) continue;
+      const routeAround = (blockers: readonly CircularObstacle[]) => {
+        this.navigation.setObstacles(blockers);
+        const detour = this.navigation.plan(pathStart, pathGoal, unitRadius);
+        if (!detour) return undefined;
         // With more room asked for, the detour can stop short of the goal.
         const last = detour.at(-1);
         if (last?.x !== end.x || last?.z !== end.z) detour.push(end);
-        if (routeIsClear(pathStart, detour, obstacles, unitRadius)) return [...escape, ...detour];
-      }
-      return undefined;
+        return routeIsClear(pathStart, detour, obstacles, unitRadius) ? [...escape, ...detour] : undefined;
+      };
+      // The mesh holds buildings and deposits but not units, so a unit in the way needs a detour.
+      // Adding units is slow, so they stay for this planner's other routes, and the next planner
+      // removes them.
+      const detour = routeAround(obstacles);
+      if (detour) return detour;
+      // Recast also simplifies outlines and may cut the corner of what the mesh does hold, so this
+      // widens the obstacles the direct route clipped. Other routes may lead right up to them.
+      const clipped = obstacles.filter((obstacle) => !routeIsClear(pathStart, direct, [obstacle], unitRadius));
+      if (obstacles.length + clipped.length > MAX_NAVIGATION_OBSTACLES) return undefined;
+      const roomier = routeAround([...obstacles, ...clipped.map(({ position, radius }) =>
+        ({ position, radius: radius + NAVIGATION_OUTLINE_ERROR * POSITION_SCALE }))]);
+      this.navigation.setObstacles(obstacles);
+      return roomier;
     }
     if (segmentIsClear(pathStart, pathGoal, obstacles, unitRadius)) {
       return [...escape, pathGoal];
@@ -908,6 +935,9 @@ export class LocalUnitSimulation implements GameSimulation {
     stagnantTicks: number;
   }>();
   private readonly attackWaitingUntil = new Map<string, number>();
+  /** The order each unit still needs a route for, oldest first. Until then it keeps walking its old route. */
+  private readonly pendingOrders = new Map<string, UnitOrderPlan>();
+  private readonly surrenderedPlayerIds = new Set<string>();
   private readonly pendingDirectImpacts: PendingDirectImpact[] = [];
   private readonly pendingGroundImpacts: PendingGroundImpact[] = [];
   private events: SimulationEvent[] = [];
@@ -956,7 +986,7 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   createBuilding(building: BuildingState) {
-    if (this.result || this.buildings.has(building.id)
+    if (this.result || this.buildings.has(building.id) || !this.hasObstacleRoom
       || building.health <= 0
       || building.health > building.maxHealth
       || building.radius <= 0
@@ -1015,11 +1045,14 @@ export class LocalUnitSimulation implements GameSimulation {
 
   private startConstruction(playerId: string, command: BuildCommand) {
     const builders = this.commandedBuilders(playerId, command.unitIds);
+    const buildings = this.pathingBuildings();
+    const owned = buildings.filter((building) => building.ownerId === playerId);
+    if (owned.length >= MAX_BUILDINGS_PER_PLAYER) return false;
     if (!builders.length || !Number.isFinite(command.rotation) || !constructionPlacementIsValid(
       this.terrain,
       command.kind,
       command.target,
-      this.pathingBuildings(),
+      buildings,
       [...this.units.values()],
       [...this.deposits.values()],
     )) return false;
@@ -1127,6 +1160,7 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   private sendToBuild(builder: UnitState, site: BuildingState, path: SimPoint[]) {
+    this.pendingOrders.delete(builder.id);
     builder.harvest = undefined;
     builder.path = path;
     builder.order = "build";
@@ -1170,7 +1204,11 @@ export class LocalUnitSimulation implements GameSimulation {
     }).sort(compareIds);
     for (const scout of scouts) this.stop(scout);
     for (const scout of scouts) {
-      if (scout.cargoTitanium) this.routeToDropoff(scout, deposit);
+      if (this.planningBudgetSpent) {
+        this.assignHarvestRoute(scout, {
+          phase: scout.cargoTitanium ? "waiting-dropoff" : "waiting-deposit", depositId: deposit.id,
+        });
+      } else if (scout.cargoTitanium) this.routeToDropoff(scout, deposit);
       else this.routeToDeposit(scout, deposit);
     }
     return scouts.length > 0;
@@ -1251,6 +1289,7 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     if (harvest.phase === "waiting-deposit" || harvest.phase === "waiting-dropoff") {
       // Stagger expensive path retries while a building is unfinished or an approach is blocked.
+      // Scouts are few, so they need not wait for a large attack to leave some of the budget.
       if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(unit.id)) return;
       if (harvest.phase === "waiting-dropoff") this.routeToDropoff(unit, deposit);
       else this.routeToDeposit(unit, deposit);
@@ -1337,7 +1376,8 @@ export class LocalUnitSimulation implements GameSimulation {
       }
       return result;
     };
-    if (this.result) return finish(false);
+    if (this.result || this.surrenderedPlayerIds.has(playerId)) return finish(false);
+    this.planFor(playerId);
     const attackTarget = command.type === "attack" ? this.directTarget(command.targetId) : undefined;
     if (command.type === "gather") {
       return finish(this.startGathering(playerId, command));
@@ -1375,17 +1415,6 @@ export class LocalUnitSimulation implements GameSimulation {
     const buildings = this.pathingBuildings();
     this.setNavigationObstacles(buildings);
     const obstacles = this.pathingObstacles(commandedIds, buildings);
-    const planners = new Map<string, PathPlanner>();
-    const plannerFor = (unit: UnitState) => {
-      const navigation = this.groundNavigation;
-      const key = `${UNIT_DEFINITIONS[unit.kind].movement}:${unit.radius}`;
-      let planner = planners.get(key);
-      if (!planner) {
-        planner = new PathPlanner(obstacles, unit.radius, navigation);
-        planners.set(key, planner);
-      }
-      return planner;
-    };
     const destinations = command.type === "move" ? formationTargets(command.target, units) : [];
     const sharedNavigation = units.length > 0 && units.every((unit) =>
       UNIT_DEFINITIONS[unit.kind].movement === UNIT_DEFINITIONS[units[0]!.kind].movement
@@ -1397,8 +1426,12 @@ export class LocalUnitSimulation implements GameSimulation {
     const rangedFormation = command.type === "attack" && !isUnitTarget(attackTarget!)
       ? rangedFormationFor(units.filter((unit) => unit.attackRange), attackTarget!.position)
       : undefined;
+    const order: UnitOrderPlan = { command, units, destinations, sharedPaths, rangedFormation };
     for (const unit of units) {
       unit.harvest = undefined;
+      // Deleting first moves the unit to the back of the queue.
+      this.pendingOrders.delete(unit.id);
+      this.pendingOrders.set(unit.id, order);
       this.attackStalls.delete(unit.id);
       this.attackWaitingUntil.delete(unit.id);
       unit.order = "idle";
@@ -1407,7 +1440,51 @@ export class LocalUnitSimulation implements GameSimulation {
       unit.constructionTargetId = undefined;
       unit.formationPosition = undefined;
     }
+    this.routeOrder(order);
+    return finish(units.length > 0);
+  }
+
+  /** Counts the planning from here on against this player's budget. */
+  private planFor(playerId: string) {
+    if (this.groundNavigation.payer === playerId) return;
+    // The last player's detours left obstacles behind, and removing them is still theirs to pay for.
+    this.setNavigationObstacles(this.pathingBuildings());
+    this.groundNavigation.payer = playerId;
+  }
+
+  private get planningBudgetSpent() {
+    return this.groundNavigation.planningCost >= PLANNING_COST_PER_TICK;
+  }
+
+  /** Routes the units still waiting on this order until their player's budget is spent. */
+  private routeOrder(order: UnitOrderPlan) {
+    const { command, units, destinations, sharedPaths, rangedFormation } = order;
+    const attackTarget = command.type === "attack" ? this.directTarget(command.targetId) : undefined;
+    const buildings = this.pathingBuildings();
+    this.setNavigationObstacles(buildings);
+    const obstacles = this.pathingObstacles(new Set(units.map((unit) => unit.id)), buildings);
+    const planners = new Map<string, PathPlanner>();
+    const plannerFor = (unit: UnitState) => {
+      const navigation = this.groundNavigation;
+      const key = `${UNIT_DEFINITIONS[unit.kind].movement}:${unit.radius}`;
+      let planner = planners.get(key);
+      if (!planner) {
+        planner = new PathPlanner(obstacles, unit.radius, navigation);
+        planners.set(key, planner);
+      }
+      return planner;
+    };
     for (const [index, unit] of units.entries()) {
+      if (this.pendingOrders.get(unit.id) !== order) continue;
+      if (!sharedPaths[index] && this.planningBudgetSpent) {
+        unit.attacking = false;
+        continue;
+      }
+      this.pendingOrders.delete(unit.id);
+      if (command.type === "attack" && !attackTarget?.health) {
+        this.stop(unit);
+        continue;
+      }
       let waiting = false;
       let destination = command.type === "move"
         ? destinations[index]
@@ -1481,14 +1558,30 @@ export class LocalUnitSimulation implements GameSimulation {
             ? { ...attackTarget!.position }
             : { ...command.target };
     }
-    return finish(units.length > 0);
+  }
+
+  surrender(playerId: string) {
+    if (this.result || !this.eliminationPlayerIds.includes(playerId)) return;
+    this.surrenderedPlayerIds.add(playerId);
+    for (const unit of this.units.values()) {
+      if (unit.ownerId === playerId && unit.health > 0) this.stop(unit);
+    }
+    this.resolveCommandCenterElimination();
   }
 
   step() {
     if (this.result) return;
     this.tick += 1;
+    this.groundNavigation.resetCosts();
+    for (const order of new Set(this.pendingOrders.values())) {
+      this.planFor(order.units[0]!.ownerId);
+      this.routeOrder(order);
+    }
     if (this.tick % AI_THINK_TICKS === 0) {
-      for (const ai of this.ais) ai.think(this.viewFor(ai.playerId));
+      for (const ai of this.ais) {
+        this.planFor(ai.playerId);
+        ai.think(this.viewFor(ai.playerId));
+      }
     }
     this.resolveDirectImpacts();
     this.resolveGroundImpacts();
@@ -1496,6 +1589,7 @@ export class LocalUnitSimulation implements GameSimulation {
     this.stepBuildingWeapons();
     for (const unit of [...this.units.values()].sort(compareIds)) {
       if (unit.health <= 0) continue;
+      this.planFor(unit.ownerId);
       if (unit.attackCooldownTicks > 0) unit.attackCooldownTicks -= 1;
       this.updateStationaryGuard(unit);
       this.stepHarvesting(unit);
@@ -1604,7 +1698,9 @@ export class LocalUnitSimulation implements GameSimulation {
       buildingSequence: this.buildingSequence,
       productionSequence: this.productionSequence,
       unitSequence: this.unitSequence,
+      pendingOrders: [...this.pendingOrders.keys()],
       eliminationPlayerIds: this.eliminationPlayerIds,
+      surrenderedPlayerIds: [...this.surrenderedPlayerIds],
       playerStats: [...this.playerStats].sort(([a], [b]) => a < b ? -1 : 1),
       ais: this.ais.map((ai) => ai.state),
       matchResult: this.result,
@@ -1622,9 +1718,13 @@ export class LocalUnitSimulation implements GameSimulation {
       const queue = commandCenter.productionQueue;
       if (commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
         || commandCenter.health <= 0 || !queue) continue;
-      const waiting = queue[0]?.progressTicks === queue[0]?.totalTicks;
+      const held = queue[0] && queue[0].progressTicks === queue[0].totalTicks;
       const item = advanceTraining(queue);
-      if (!item || waiting && this.tick % 10) continue;
+      if (!item) continue;
+      this.planFor(commandCenter.ownerId);
+      // A blocked exit or rally point costs hundreds of routes to look at, so only once a second.
+      if (held && (this.tick % PRODUCTION_RETRY_TICKS !== retrySlot(commandCenter.id)
+        || this.planningBudgetSpent)) continue;
       const unit = this.createTrainedUnit(commandCenter, item.kind);
       if (!unit) continue;
       queue.shift();
@@ -1637,9 +1737,10 @@ export class LocalUnitSimulation implements GameSimulation {
     if (!players.length || this.result) return;
     const commandCenterOwners = new Set([...this.buildings.values()].flatMap((building) =>
       building.kind === "command-center" && building.health > 0 ? [building.ownerId] : []));
-    const survivingPlayerIds = players.filter((playerId) => commandCenterOwners.has(playerId));
+    const survivingPlayerIds = players.filter((playerId) => commandCenterOwners.has(playerId)
+      && !this.surrenderedPlayerIds.has(playerId));
     if (survivingPlayerIds.length > 1) return;
-    const defeatedPlayerIds = players.filter((playerId) => !commandCenterOwners.has(playerId));
+    const defeatedPlayerIds = players.filter((playerId) => !survivingPlayerIds.includes(playerId));
     this.result = {
       ...(survivingPlayerIds[0] ? { winnerId: survivingPlayerIds[0] } : {}),
       defeatedPlayerIds,
@@ -1749,6 +1850,7 @@ export class LocalUnitSimulation implements GameSimulation {
       position: commandCenter.position,
       facing,
     });
+    if (!unit.pushable && !this.hasObstacleRoom) return undefined;
     const exit = this.findProductionExit(commandCenter, unit, rallyPoint, facing);
     if (!exit) return undefined;
     unit.position = exit.position;
@@ -1776,6 +1878,7 @@ export class LocalUnitSimulation implements GameSimulation {
       ...[...this.buildings.values()].filter((building) =>
         building.id !== commandCenter.id && building.health > 0),
     ];
+    const planner = this.createPathPlanner(unit);
     for (let ring = 0; ring < 4; ring += 1) {
       const spawnDistance = commandCenter.radius + unit.radius + UNIT_SEPARATION_GAP
         + ring * spacing;
@@ -1798,10 +1901,9 @@ export class LocalUnitSimulation implements GameSimulation {
         }
         if (!segmentIsClear(exitStart, position, blockers, unit.radius)) continue;
         unit.position = position;
-        this.setNavigationObstacles(this.pathingBuildings());
         if (!this.groundNavigation.plan(exitStart, position, unit.radius)) continue;
         if (!this.groundNavigation.plan(position, position, unit.radius)) continue;
-        const path = rallyPoint ? this.createPathPlanner(unit).plan(position, rallyPoint) : [];
+        const path = rallyPoint ? planner.plan(position, rallyPoint) : [];
         if (!path) continue;
         return { position, path };
       }
@@ -1998,7 +2100,7 @@ export class LocalUnitSimulation implements GameSimulation {
         attacker.attacking = true;
         attacker.target = { ...target.position };
       } else {
-        const adjusts = this.tick % ATTACK_RETRY_TICKS === retrySlot(attacker.id);
+        const adjusts = this.tick % ATTACK_RETRY_TICKS === retrySlot(attacker.id) && !this.planningBudgetSpent;
         const slot = attacker.formationPosition;
         if (adjusts && isUnitTarget(target)
           && !(slot && distance(slot, meetingPoint(attacker, target)) <= range)) {
@@ -2020,7 +2122,7 @@ export class LocalUnitSimulation implements GameSimulation {
       }
     }
     if (!attacker.attacking) {
-      if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(attacker.id)) return;
+      if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(attacker.id) || this.planningBudgetSpent) return;
       const planner = this.createPathPlanner(attacker);
       const path = this.planAttackPath(
         attacker,
@@ -2038,6 +2140,7 @@ export class LocalUnitSimulation implements GameSimulation {
       attacker.target = { ...target.position };
     }
     if (distance(attacker.position, target.position) > arrivalRange) {
+      if (this.planningBudgetSpent) return;
       const planner = this.createPathPlanner(attacker);
       const path = this.planAttackPath(
         attacker,
@@ -2112,7 +2215,7 @@ export class LocalUnitSimulation implements GameSimulation {
    */
   private retaliate(unit: UnitState, attackerId: string) {
     const attacker = this.directTarget(attackerId);
-    if (!attacker || attacker.ownerId === unit.ownerId || unit.order !== "idle"
+    if (!attacker || attacker.ownerId === unit.ownerId || unit.order !== "idle" || this.pendingOrders.has(unit.id)
       || unit.guardMode || !unit.attackDamage || unit.attackGroundRadius) return;
     unit.order = "attack";
     unit.attackTargetId = attacker.id;
@@ -2142,7 +2245,7 @@ export class LocalUnitSimulation implements GameSimulation {
     const target = attacker.attackGroundTarget;
     if (!target || !attacker.attackGroundRadius || !attacker.attackDamage) return;
     if (!attacker.attacking) {
-      if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(attacker.id)) return;
+      if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(attacker.id) || this.planningBudgetSpent) return;
       const planner = this.createPathPlanner(attacker);
       const path = this.planAttackGroundPath(attacker, target, planner);
       if (!path) return;
@@ -2293,6 +2396,7 @@ export class LocalUnitSimulation implements GameSimulation {
 
   private stop(unit: UnitState) {
     unit.harvest = undefined;
+    this.pendingOrders.delete(unit.id);
     this.attackStalls.delete(unit.id);
     this.attackWaitingUntil.delete(unit.id);
     unit.path = [];
@@ -2372,6 +2476,11 @@ export class LocalUnitSimulation implements GameSimulation {
     );
   }
 
+  /** Whether one more building or Behemoth fits into the navigation mesh. */
+  private get hasObstacleRoom() {
+    return this.pathingObstacles(new Set()).length < MAX_NAVIGATION_OBSTACLES;
+  }
+
   private setNavigationObstacles(buildings: readonly BuildingState[]) {
     this.groundNavigation.setObstacles([...buildings, ...this.deposits.values()]);
   }
@@ -2415,6 +2524,9 @@ export class LocalUnitSimulation implements GameSimulation {
         this.attackWaitingUntil.set(unit.id, this.tick + ATTACK_WAIT_TICKS);
         continue;
       }
+      this.planFor(unit.ownerId);
+      // The unit is still stuck, so this comes up again in a few ticks.
+      if (this.planningBudgetSpent) continue;
       const path = this.planDirectWaitingPath(unit, target, this.createPathPlanner(unit));
       unit.path = path ?? [];
       unit.formationPosition = { ...(path?.at(-1) ?? unit.position) };

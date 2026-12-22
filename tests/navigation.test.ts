@@ -122,13 +122,14 @@ describe("terrain navigation", () => {
     navigation.destroy();
   });
 
-  test("clears route-specific unit blockers after an impassable route while preserving buildings", () => {
+  test("removes added blockers after an impassable route while preserving buildings", () => {
     const navigation = new RecastNavigation({
       size: 40, segments: 40, heights: new Float32Array(41 * 41),
     });
     const start = { x: -15_000, z: 0 };
     const goal = { x: 15_000, z: 0 };
-    navigation.setObstacles([{ position: { x: 0, z: 0 }, radius: 2_000 }]);
+    const buildings = [{ position: { x: 0, z: 0 }, radius: 2_000 }];
+    navigation.setObstacles(buildings);
     try {
       const buildingRoute = navigation.plan(start, goal, 450);
       expect(buildingRoute).toBeDefined();
@@ -136,7 +137,9 @@ describe("terrain navigation", () => {
       const wall = [-16, -8, 0, 8, 16].map((z) => ({
         position: { x: 0, z: z * 1_000 }, radius: 4_000,
       }));
-      expect(navigation.planAroundObstacles(start, goal, 450, wall)).toBeUndefined();
+      navigation.setObstacles([...buildings, ...wall]);
+      expect(navigation.plan(start, goal, 450)).toBeUndefined();
+      navigation.setObstacles(buildings);
       expect(navigation.plan(start, goal, 450)).toEqual(buildingRoute);
     } finally {
       navigation.destroy();
