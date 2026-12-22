@@ -1,9 +1,12 @@
 import {
   init,
   NavMeshQuery,
+  Raw,
+  RecastChunkyTriMesh,
+  TileCache,
   type CylinderObstacle,
   type NavMesh,
-  type TileCache,
+  type Vector3,
 } from "recast-navigation";
 import { generateSoloNavMesh, generateTileCache } from "recast-navigation/generators";
 import { createTerrainIndices, MAP_SIZE, sampleHeight, type TerrainSurface } from "../map";
@@ -25,6 +28,10 @@ export type NavigationModuleFactory = NonNullable<Parameters<typeof init>[0]>;
 
 export const initializeNavigation = (moduleFactory?: NavigationModuleFactory) => initialization ??= init(moduleFactory).then(() => {
   initialized = true;
+}, (error: unknown) => {
+  // A failed load must not fail every later match too.
+  initialization = undefined;
+  throw error;
 });
 
 const METERS_PER_SIM_UNIT = 1 / 1_000;
@@ -36,6 +43,12 @@ const TILE_SIZE = 32;
 const MAX_TEMPORARY_OBSTACLES = 512;
 const TEMPORARY_OBSTACLE_HEIGHT = 40;
 const TEMPORARY_OBSTACLE_BATCH_SIZE = 32;
+/** Rebuilding one layer's tiles around one changed obstacle takes about as long as planning this many routes. */
+const OBSTACLE_UPDATE_COST = 10;
+/** Finding out that a goal cannot be reached searches everywhere else first, which takes as long as this many routes. */
+const UNREACHABLE_COST = 5;
+/** Adding more than this fails. A removed obstacle still counts until its batch has been applied. */
+export const MAX_NAVIGATION_OBSTACLES = MAX_TEMPORARY_OBSTACLES - TEMPORARY_OBSTACLE_BATCH_SIZE;
 
 export interface NavigationObstacle {
   position: SimPoint;
@@ -49,6 +62,10 @@ interface NavigationLayer {
   navigationRadius: number;
   tileCache?: TileCache;
   temporaryObstacles?: Map<string, CylinderObstacle>;
+  /** Frees what the tile cache uses but does not own. */
+  freeWorkspace?: () => void;
+  /** Whether the last goal could not be reached, which the next one probably cannot be either. */
+  goalCutOff?: boolean;
 }
 
 const radiusClass = (radius: number) => {
@@ -135,13 +152,15 @@ const updateTileCache = (layer: NavigationLayer) => {
   throw new Error("Navigation tile updates did not settle");
 };
 
+/** Returns how many obstacles changed. */
 const syncTemporaryObstacles = (
   layer: NavigationLayer,
   obstacles: readonly NavigationObstacle[],
   terrain: TerrainSurface,
 ) => {
-  if (!layer.tileCache || !layer.temporaryObstacles) return;
+  if (!layer.tileCache || !layer.temporaryObstacles) return 0;
   const desired = new Map(obstacles.map((obstacle) => [temporaryObstacleKey(obstacle), obstacle]));
+  let changed = 0;
   let queued = 0;
   const flush = () => {
     if (!queued) return;
@@ -154,6 +173,7 @@ const syncTemporaryObstacles = (
     const result = layer.tileCache.removeObstacle(obstacle);
     if (!result.success) throw new Error(`Failed to remove navigation obstacle: ${result.status}`);
     layer.temporaryObstacles.delete(key);
+    changed += 1;
     queued += 1;
     if (queued >= TEMPORARY_OBSTACLE_BATCH_SIZE) flush();
   }
@@ -170,10 +190,40 @@ const syncTemporaryObstacles = (
     );
     if (!result.success) throw new Error(`Failed to add navigation obstacle: ${result.status}`);
     layer.temporaryObstacles.set(key, result.obstacle);
+    changed += 1;
     queued += 1;
     if (queued >= TEMPORARY_OBSTACLE_BATCH_SIZE) flush();
   }
   flush();
+  return changed;
+};
+
+/**
+ * `generateTileCache` leaks almost 2 MB a layer, because it neither frees nor returns most of its
+ * memory. Watching the calls that receive that memory is the only way to get hold of it.
+ */
+const generateTiles = (...input: Parameters<typeof generateTileCache>) => {
+  const { init: initTileCache } = TileCache.prototype;
+  const { getChunksOverlappingRect } = RecastChunkyTriMesh.prototype;
+  const workspace: unknown[] = [];
+  const chunkIds: { destroy(): void }[] = [];
+  TileCache.prototype.init = function (...args) {
+    workspace.push(args[1], args[2]);
+    return initTileCache.apply(this, args);
+  };
+  RecastChunkyTriMesh.prototype.getChunksOverlappingRect = function (...args) {
+    chunkIds.push(args[2]);
+    return getChunksOverlappingRect.apply(this, args);
+  };
+  try {
+    const generated = generateTileCache(...input);
+    if (generated.intermediates.chunkyTriMesh) Raw.destroy(generated.intermediates.chunkyTriMesh.raw);
+    return { generated, freeWorkspace: () => workspace.forEach((memory) => Raw.destroy(memory)) };
+  } finally {
+    TileCache.prototype.init = initTileCache;
+    RecastChunkyTriMesh.prototype.getChunksOverlappingRect = getChunksOverlappingRect;
+    for (const ids of chunkIds) ids.destroy();
+  }
 };
 
 const createLayer = (
@@ -184,7 +234,7 @@ const createLayer = (
 ): NavigationLayer => {
   if (!initialized) throw new Error("Recast navigation must be initialized before creating a match");
   if (terrain && terrainGeometry) {
-    const generated = generateTileCache(terrainGeometry.positions, terrainGeometry.indices, {
+    const { generated, freeWorkspace } = generateTiles(terrainGeometry.positions, terrainGeometry.indices, {
       cs: NAVIGATION_CELL_SIZE,
       ch: NAVIGATION_CELL_HEIGHT,
       tileSize: TILE_SIZE,
@@ -207,6 +257,7 @@ const createLayer = (
       navigationRadius,
       tileCache: generated.tileCache,
       temporaryObstacles: new Map(),
+      freeWorkspace,
     };
     syncTemporaryObstacles(layer, obstacles, terrain);
     return layer;
@@ -253,11 +304,29 @@ const toSimPoint = (point: { x: number; z: number }): SimPoint => ({
   z: Math.round(point.z / METERS_PER_SIM_UNIT),
 });
 
+const SEARCH_EXTENTS = { x: 3, y: 3, z: 3 };
+
+/** Undefined when the way ends short of `end`, the closest walkable point to the goal. */
+const findRoute = (layer: NavigationLayer, start: Vector3, goal: Vector3, end: Vector3) => {
+  const { success, path } = layer.query.computePath(start, goal, {
+    halfExtents: SEARCH_EXTENTS,
+    maxPathPolys: 512,
+    maxStraightPathPoints: 512,
+  });
+  const last = path.at(-1);
+  return success && last && Math.hypot(last.x - end.x, last.z - end.z) <= layer.cellSize * 2
+    ? path
+    : undefined;
+};
+
 export class RecastNavigation {
   private obstacles: readonly NavigationObstacle[] = [];
   private signature = "";
   private readonly layers = new Map<number, NavigationLayer>();
   private readonly terrainGeometry?: ReturnType<typeof createTerrainGeometry>;
+  private readonly costs = new Map<string, number>();
+  /** The player whose orders are being planned. */
+  payer = "";
 
   constructor(private readonly terrain?: TerrainSurface) {
     if (terrain) this.terrainGeometry = createTerrainGeometry(terrain);
@@ -265,6 +334,19 @@ export class RecastNavigation {
 
   get hasTerrain() {
     return Boolean(this.terrain);
+  }
+
+  /** What was planned for the payer since `resetCosts`, counted in routes so that it is the same on every machine. */
+  get planningCost() {
+    return this.costs.get(this.payer) ?? 0;
+  }
+
+  resetCosts() {
+    this.costs.clear();
+  }
+
+  private charge(cost: number) {
+    this.costs.set(this.payer, this.planningCost + cost);
   }
 
   setObstacles(obstacles: readonly NavigationObstacle[]) {
@@ -281,7 +363,7 @@ export class RecastNavigation {
       return;
     }
     for (const layer of this.layers.values()) {
-      syncTemporaryObstacles(layer, obstacles, this.terrain);
+      this.charge(OBSTACLE_UPDATE_COST * syncTemporaryObstacles(layer, obstacles, this.terrain));
     }
   }
 
@@ -292,23 +374,22 @@ export class RecastNavigation {
 
   plan(start: SimPoint, goal: SimPoint, unitRadius: number): SimPoint[] | undefined {
     if (!this.obstacles.length && !this.terrain) return [{ ...goal }];
+    this.charge(1);
     const layer = this.layer(radiusClass(unitRadius));
     const startPoint = toNavigationPoint(start, this.terrain);
     const goalPoint = toNavigationPoint(goal, this.terrain);
     const closestGoal = layer.query.findClosestPoint(goalPoint);
     if (!closestGoal.success) return undefined;
-    const result = layer.query.computePath(startPoint, goalPoint, {
-      halfExtents: { x: 3, y: 3, z: 3 },
-      maxPathPolys: 512,
-      maxStraightPathPoints: 512,
-    });
-    const last = result.path.at(-1);
-    if (!result.success || !last
-      || Math.hypot(last.x - closestGoal.point.x, last.z - closestGoal.point.z)
-        > layer.cellSize * 2) {
-      return undefined;
+    // An attacker tries hundreds of places around a walled-in base. Looking for the way out from
+    // inside the walls fails right away, where looking for the way in searches the whole map.
+    if (layer.goalCutOff) {
+      const closestStart = layer.query.findClosestPoint(startPoint, { halfExtents: SEARCH_EXTENTS });
+      if (closestStart.success && !findRoute(layer, goalPoint, startPoint, closestStart.point)) return undefined;
     }
-    return result.path.slice(1).map(toSimPoint);
+    const route = findRoute(layer, startPoint, goalPoint, closestGoal.point);
+    layer.goalCutOff = !route;
+    if (!route) this.charge(UNREACHABLE_COST - 1);
+    return route?.slice(1).map(toSimPoint);
   }
 
   destroy() {
@@ -317,27 +398,12 @@ export class RecastNavigation {
     this.signature = "";
   }
 
-  planAroundObstacles(
-    start: SimPoint,
-    goal: SimPoint,
-    unitRadius: number,
-    obstacles: readonly NavigationObstacle[],
-  ): SimPoint[] | undefined {
-    const previousObstacles = this.obstacles;
-    try {
-      this.setObstacles([...previousObstacles, ...obstacles]);
-      return this.plan(start, goal, unitRadius);
-    } finally {
-      // Unit blockers belong to this route; later orders must not see stale unit positions.
-      this.setObstacles(previousObstacles);
-    }
-  }
-
   private destroyLayers() {
-    for (const { query, navMesh, tileCache } of this.layers.values()) {
+    for (const { query, navMesh, tileCache, freeWorkspace } of this.layers.values()) {
       query.destroy();
       tileCache?.destroy();
       navMesh.destroy();
+      freeWorkspace?.();
     }
     this.layers.clear();
   }
