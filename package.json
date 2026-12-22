@@ -4,14 +4,18 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "packageManager": "bun@1.4.2",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "engines": {
     "node": ">=22.18",
     "bun": ">=1.4.2"
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts",
+    "build": "tsc --noEmit && tsc --noEmit -p packages/multiplayer/tsconfig.json && vite build",
+    "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts packages/*/src/*.test.ts",
     "test:unit": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts",
     "test:hex": "bun test apps/hex/tests/",
     "benchmark:worker-stack": "bun prototypes/cloudflare-worker/benchmark.ts",
