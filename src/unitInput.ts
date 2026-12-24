@@ -170,7 +170,7 @@ export class UnitInput {
     };
     this.rallyButton = panel.querySelector("[data-set-rally]")!;
     this.rallyButton.prepend(hudIcon("rally"));
-    this.rallyButton.title = "Set rally point · Right-click the ground, or ore to mine it";
+    this.rallyButton.title = "Set rally point · Right-click the ground, or Titanium to mine it";
     this.cancelButton = panel.querySelector("[data-cancel]")!;
     this.cancelButton.prepend(hudIcon("cancel"));
     this.cancelButton.addEventListener("click", () => this.cancelOrder());
@@ -480,6 +480,7 @@ export class UnitInput {
     this.actionGrid.hidden = !commandable.length && !commandCenter;
     const attacking = units.filter((unit) => unit.attacking).length;
     const moving = units.filter((unit) => unit.moving).length;
+    const advancing = units.filter((unit) => unit.moving && unit.attackMoveTarget && unit.order === "attack-move").length;
     const constructing = units.filter((unit) => unit.order === "build" && !unit.moving).length;
     const harvestActivities: [number, string][] = [
       [units.filter(unit => unit.harvest?.phase === "extracting").length, "mining"],
@@ -498,14 +499,14 @@ export class UnitInput {
       ? this.targetMode === "move"
         ? "Choose a destination"
         : this.targetMode === "rally"
-          ? "Choose a rally point or ore"
+          ? "Choose ground, or Titanium to mine"
           : this.targetMode === "attack"
-            ? "Choose an enemy, or ground to advance to"
+            ? "Choose an enemy or a destination"
             : "Choose ground to shell"
       : units.length && !commandable.length
         ? "Enemy units"
-      : attacking
-        ? `${attacking} attacking`
+      : attacking || advancing
+        ? [attacking && `${attacking} attacking`, advancing && `${advancing} advancing`].filter(Boolean).join(" · ")
         : harvestStatus
           ? harvestStatus
         : moving

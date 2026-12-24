@@ -3,7 +3,7 @@ import { placeGroundGeometry } from "../../src/groundOverlay";
 import * as THREE from "three";
 import { createSelectionMarker } from "../../src/groundMarkers";
 import { createHealthBar, updateHealthBar, createRangeIndicator } from "../../src/unitSystem";
-import { AttackTargetMarker, DestinationFlag } from "../../src/orderMarker";
+import { DestinationFlag } from "../../src/orderMarker";
 import { UI_ATTACK_COLOR } from "../../src/uiColors";
 import { createReveal } from "../../src/construction/reveal";
 import type { UnitKind } from "../../src/sim/unitDefinitions";
@@ -239,11 +239,10 @@ if (previewScene === "mining") {
 if (previewScene === "units" && requestedEffect === "orders") {
   const z = focus.z + 4;
   const showAt = (x: number) => [x, sampleHeight(map, x, z), z] as const;
-  const [move, attackMove, attack] = [new DestinationFlag(), new DestinationFlag(), new AttackTargetMarker()];
+  const [move, attackMove] = [new DestinationFlag(), new DestinationFlag()];
   move.show(...showAt(focus.x));
   attackMove.show(...showAt(focus.x + 3), UI_ATTACK_COLOR);
-  attack.show(...showAt(focus.x + 6), 1);
-  scene.add(move, attackMove, attack);
+  scene.add(move, attackMove);
 }
 
 if (previewScene === "units" && (requestedEffect === "orders-hill" || requestedEffect === "orders-mountain")) {
@@ -272,9 +271,9 @@ if (previewScene === "units" && (requestedEffect === "orders-hill" || requestedE
 }
 if (previewScene === "units" && requestedEffect === "attack-target") {
   const target = scene.getObjectByName("Ghostrunner preview 2")!;
-  const marker = new AttackTargetMarker();
-  marker.show(target.position.x, target.position.y, target.position.z, .9);
-  scene.add(marker);
+  const marker = createSelectionMarker("unit", 0.56, UI_ATTACK_COLOR);
+  marker.visible = true;
+  target.add(marker);
   effectFocus = { x: target.position.x, z: target.position.z };
 }
 

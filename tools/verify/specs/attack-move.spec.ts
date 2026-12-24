@@ -125,9 +125,13 @@ test.describe("on a touch screen", () => {
     };
     await tap(opening.units.find(({ id }) => id === "ghostrunner-1")!, 1.1);
     await page.tap('[data-action="attack"]');
-    await tap({ x: base.x + 14, z: base.z + 2 }, 0);
+    // Far enough to be caught on its way.
+    const goal = { x: 0, z: 0 };
+    await look(page, goal);
+    await tap(goal, 0);
     await waitForSnapshot(page, (snap) => snap.units.find(({ id }) => id === "ghostrunner-1")!.order === "attack-move");
     await page.tap("[data-deselect]");
+    await look(page, base);
     await tap(base, 2.5);
     await page.tap("[data-set-rally]");
     await look(page, ore);

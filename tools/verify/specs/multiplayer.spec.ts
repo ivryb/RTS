@@ -77,33 +77,6 @@ test("two players meet through an invite link, fight, drop out, return, and play
     return Math.hypot(now.x - before.x, now.z - before.z) > 3;
   });
 
-  // Seat 1 sends a soldier on an attack-move and rallies onto its ore, and a new Scout mines there
-  // by itself. Seat 2 sees the units, but not where they are headed.
-  const opening = await snapshot(ana);
-  const base = opening.buildings.find(({ ownerId }) => ownerId === "player-1")!;
-  const ore = [...opening.titaniumDeposits].sort((a, b) =>
-    Math.hypot(a.x - base.x, a.z - base.z) - Math.hypot(b.x - base.x, b.z - base.z))[0]!;
-  const soldier = opening.units.find(({ ownerId, kind }) => ownerId === "player-1" && kind === "ghostrunner")!.id;
-  await clickEntity(ana, soldier);
-  await ana.keyboard.press("a");
-  // Where seat 2's drone set out from: on any map a place that can be reached.
-  const door = await minimapPoint(ana, before.x, before.z);
-  await ana.mouse.click(door.x, door.y);
-  await waitForSnapshot(ana, ({ units }) => Boolean(units.find(({ id }) => id === soldier)?.attackMoveTarget));
-  await clickEntity(ana, base.id);
-  const triangle = await minimapPoint(ana, ore.x, ore.z);
-  await ana.mouse.click(triangle.x, triangle.y, { button: "right" });
-  await waitForSnapshot(ana, ({ buildings }) =>
-    buildings.find(({ id }) => id === base.id)!.rallyPoint?.depositId === ore.id);
-  await ana.click('[data-train-kind="scout-drone"]');
-  const seen = new Set(opening.units.map(({ id }) => id));
-  await waitForSnapshot(ana, ({ units }) => units.some(({ id, ownerId, harvest }) =>
-    ownerId === "player-1" && !seen.has(id) && harvest?.phase === "extracting"), 60_000);
-  const theirs = await snapshot(bo);
-  expect(theirs.units.find(({ id }) => id === soldier)).toMatchObject({ order: "attack-move" });
-  expect(theirs.units.find(({ id }) => id === soldier)!.attackMoveTarget).toBeUndefined();
-  expect(theirs.buildings.find(({ id }) => id === base.id)!.rallyPoint).toBeUndefined();
-
   await bo.goto("about:blank");
   await expect(ana.locator("#match-notice")).toBeVisible({ timeout: 30_000 });
   await expect(ana.locator("#match-notice-countdown")).toHaveText(/0[01]:\d\d/);
@@ -140,6 +113,50 @@ test("two players meet through an invite link, fight, drop out, return, and play
   await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
   await waitForSnapshot(ana, ({ tick, units }) => tick > 5 && units.some(({ ownerId }) => ownerId === "local-player"));
   await expect(ana.locator("#pause-match")).toBeEnabled();
+});
+
+test("an attack-move and a rally onto ore work online, and the opponent does not see where they lead", async ({ browser }) => {
+  const ana = await enter(browser, "seed=77&ai=off");
+  await ana.waitForFunction(() => Boolean(window.__dune77));
+  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+  await ana.click("#open-multiplayer");
+  await ana.fill("#player-name", "Ana");
+  await ana.click("#create-room");
+  await expect(ana.locator("#room-status")).toContainText("Send the link");
+  const bo = await enter(browser, `room=${new URL(ana.url()).searchParams.get("room")}`);
+  await bo.fill("#player-name", "Bo");
+  await bo.click("#join-button");
+  await bo.click("#toggle-ready");
+  await ana.click("#toggle-ready");
+  await Promise.all([inMatch(ana), inMatch(bo)]);
+
+  // Seat 1 sends a soldier on an attack-move and rallies onto its ore, and a new Scout mines there
+  // by itself. Seat 2 sees the units, but not where they are headed.
+  const opening = await snapshot(ana);
+  const base = opening.buildings.find(({ ownerId }) => ownerId === "player-1")!;
+  const ore = [...opening.titaniumDeposits].sort((a, b) =>
+    Math.hypot(a.x - base.x, a.z - base.z) - Math.hypot(b.x - base.x, b.z - base.z))[0]!;
+  const soldier = opening.units.find(({ ownerId, kind }) => ownerId === "player-1" && kind === "ghostrunner")!.id;
+  await clickEntity(ana, soldier);
+  await ana.keyboard.press("a");
+  // Where seat 2's drone stands: on any map a place that can be reached.
+  const drone = opening.units.find(({ id }) => id === "player-2-start-1")!;
+  const door = await minimapPoint(ana, drone.x, drone.z);
+  await ana.mouse.click(door.x, door.y);
+  await waitForSnapshot(ana, ({ units }) => Boolean(units.find(({ id }) => id === soldier)?.attackMoveTarget));
+  await clickEntity(ana, base.id);
+  const triangle = await minimapPoint(ana, ore.x, ore.z);
+  await ana.mouse.click(triangle.x, triangle.y, { button: "right" });
+  await waitForSnapshot(ana, ({ buildings }) =>
+    buildings.find(({ id }) => id === base.id)!.rallyPoint?.depositId === ore.id);
+  await ana.click('[data-train-kind="scout-drone"]');
+  const seen = new Set(opening.units.map(({ id }) => id));
+  await waitForSnapshot(ana, ({ units }) => units.some(({ id, ownerId, harvest }) =>
+    ownerId === "player-1" && !seen.has(id) && harvest?.phase === "extracting"), 60_000);
+  const theirs = await snapshot(bo);
+  expect(theirs.units.find(({ id }) => id === soldier)).toMatchObject({ order: "attack-move" });
+  expect(theirs.units.find(({ id }) => id === soldier)!.attackMoveTarget).toBeUndefined();
+  expect(theirs.buildings.find(({ id }) => id === base.id)!.rallyPoint).toBeUndefined();
 });
 
 test("a room that does not exist says so, and the skirmish is one click away", async ({ browser }) => {

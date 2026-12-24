@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
-import { AttackTargetMarker, DestinationFlag, FLAG_CLEARANCE } from "../src/orderMarker";
+import { DestinationFlag, FLAG_CLEARANCE } from "../src/orderMarker";
 import { UI_ATTACK_COLOR, UI_SELECTION_COLOR } from "../src/uiColors";
 
 test("a flag at the closest it may stand to a rock does not reach into it", () => {
@@ -29,15 +29,4 @@ test("a flag is off-white for a move and red for an attack-move", () => {
   expect(colors()).toEqual([UI_ATTACK_COLOR]);
   flag.show(0, 0, 0);
   expect(colors()).toEqual([UI_SELECTION_COLOR]);
-});
-
-test("the attack brackets fit their target and lie flat above its ground", () => {
-  for (const radius of [0.5, 6]) {
-    const marker = new AttackTargetMarker();
-    marker.show(4, 3, 8, radius);
-    const bounds = new THREE.Box3().setFromObject(marker);
-    expect(bounds.getSize(new THREE.Vector3()).x).toBeCloseTo(radius * 2);
-    expect(bounds.min.y).toBeCloseTo(3.1);
-    expect(bounds.max.y).toBeCloseTo(3.1);
-  }
 });

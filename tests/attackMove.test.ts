@@ -3,6 +3,7 @@ import { initializeNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
 import type { UnitKind } from "../src/sim/unitDefinitions";
 import { LocalUnitSimulation, toSimPoint, type BuildingState, type UnitState } from "../src/sim/units";
+import { sharedMap } from "./generatedMaps";
 
 beforeAll(() => initializeNavigation());
 
@@ -237,6 +238,62 @@ describe("attack-move", () => {
     advance(simulation, "player", 24);
     until(simulation, () => find(simulation, "runner")!.health < 900);
     until(simulation, () => find(simulation, "runner")!.attackTargetId === "behemoth", 1);
+  });
+
+  test("an order repeated all through a fight costs no blows", () => {
+    const blows = (repeat: boolean) => {
+      const simulation = new LocalUnitSimulation([
+        ...crowd("player", "ghostrunner", 6, -6),
+        unit("wall", "scout-drone", "enemy", 0, 0, { health: 90_000, maxHealth: 90_000 }),
+      ]);
+      advance(simulation, "player", 30);
+      for (let tick = 1; tick <= 200; tick += 1) {
+        simulation.step();
+        if (repeat && tick % 3 === 0) advance(simulation, "player", 30);
+      }
+      return 90_000 - find(simulation, "wall")!.health;
+    };
+    expect(blows(true)).toBeGreaterThan(blows(false) * 0.9);
+  });
+
+  test("everyone sent at a Command Center strikes it, on an attack-move and on an attack", () => {
+    // On real ground, where a route may end a few millimetres from the spot it was asked for.
+    const map = sharedMap(77, 6);
+    for (const type of ["attack-move", "attack"] as const) {
+      for (const [index, { x, z }] of map.startingLocations.entries()) {
+        const base: BuildingState = {
+          ...turret(x, z), kind: "command-center", radius: 5_580, attackRadius: 5_580,
+          health: 1_000_000, maxHealth: 1_000_000,
+        };
+        const inward = -1 / Math.hypot(x, z);
+        const units = Array.from({ length: 12 }, (_, order) => {
+          const out = (14 + Math.floor(order / 4) * 1.4) * inward;
+          const side = (order % 4 - 1.5) * 1.4 * inward;
+          return unit(`${index}-${order}`, "ghostrunner", "player", x + x * out - z * side, z + z * out + x * side);
+        });
+        const simulation = new LocalUnitSimulation(units, [base], map, { titaniumDeposits: map.titaniumDeposits });
+        const unitIds = units.map(({ id }) => id);
+        simulation.dispatch("player", type === "attack"
+          ? { type, unitIds, targetId: base.id } : { type, unitIds, target: toSimPoint(x, z) });
+        for (let tick = 0; tick < 200; tick += 1) simulation.step();
+        simulation.drainEvents();
+        const striking = new Set<string>();
+        for (let tick = 0; tick < 30; tick += 1) {
+          simulation.step();
+          for (const event of simulation.drainEvents()) if (event.type === "damage") striking.add(event.attackerId);
+        }
+        expect(striking.size).toBe(units.length);
+        simulation.dispose();
+      }
+    }
+  }, 30_000);
+
+  test("Behemoths in range open fire without waiting for the last one to come up", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("near", "behemoth", "player", -34), unit("far", "behemoth", "player", -150),
+    ], [turret(0)]);
+    advance(simulation, "player", 0);
+    until(simulation, () => find(simulation, "near")!.order === "attack-ground", 6);
   });
 
   test("units without a weapon cannot be sent on one", () => {

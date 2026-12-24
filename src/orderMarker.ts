@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { createSelectionMarker } from "./groundMarkers";
-import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
-import { UI_ATTACK_COLOR, UI_SELECTION_COLOR } from "./uiColors";
+import { UI_SELECTION_COLOR } from "./uiColors";
 
 const POLE_HEIGHT = 2.1;
 const PENNANT = { length: 0.95, height: 0.72, notch: 0.24 };
@@ -55,8 +54,8 @@ export class DestinationFlag extends THREE.Group {
     const back = new THREE.Mesh(pennantGeometry(KEYLINE), edge);
     // Behind the cloth as the camera sees it, so it only shows as a dark edge.
     back.position.z = -0.03;
-    const pole = new THREE.Mesh(poleGeometry(0.045), this.cloth);
-    const poleEdge = new THREE.Mesh(poleGeometry(0.045 + KEYLINE), edge);
+    const pole = new THREE.Mesh(poleGeometry(0.06), this.cloth);
+    const poleEdge = new THREE.Mesh(poleGeometry(0.06 + KEYLINE), edge);
     poleEdge.position.set(0, -0.02, -0.12);
     const flag = new THREE.Group();
     // Square to the camera, which never turns.
@@ -74,37 +73,6 @@ export class DestinationFlag extends THREE.Group {
     this.position.set(x, y, z);
     this.cloth.color.setHex(color);
     this.brackets.material.uniforms.color!.value.setHex(color);
-    this.visible = true;
-  }
-}
-
-const targetBrackets = () => {
-  const vertices: number[] = [];
-  for (let corner = 0; corner < 4; corner++) {
-    const angle = corner * Math.PI / 2;
-    for (const [left, top, right, bottom] of [[.45, .84, 1, 1], [.84, .45, 1, .84]]) {
-      for (const [x, z] of [[left, top], [right, top], [right, bottom], [left, top], [right, bottom], [left, bottom]]) {
-        vertices.push(x * Math.cos(angle) - z * Math.sin(angle), 0, x * Math.sin(angle) + z * Math.cos(angle));
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-  return geometry;
-};
-
-/** The red square brackets on the ground around the enemy that was ordered attacked. They follow it. */
-export class AttackTargetMarker extends THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
-  constructor() {
-    super(targetBrackets(), flat(UI_ATTACK_COLOR));
-    this.name = "Attack feedback";
-    prepareGroundOverlay(this);
-    this.visible = false;
-  }
-
-  show(x: number, y: number, z: number, radius: number) {
-    placeGroundGeometry(this.geometry, 0, radius);
-    this.position.set(x, y, z);
     this.visible = true;
   }
 }

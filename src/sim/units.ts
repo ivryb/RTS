@@ -1895,9 +1895,11 @@ export class LocalUnitSimulation implements GameSimulation {
     // It stands for a moment, and `stepAttackMove` sends it off.
     if (this.planningBudgetSpent) return;
     const path = this.createPathPlanner(unit).plan(unit.position, destination);
-    // Its own group's Behemoths may fill a pass for now: `stepAttackMove` tries again.
-    if (!path) return;
-    if (!path.length) {
+    // Behemoths on their way may fill a pass for now, and `stepAttackMove` tries again. Ones that are
+    // there to stay will not clear it, and trying forever would use up the player's planning.
+    if (!path && [...this.units.values()].some((other) =>
+      other.id !== unit.id && !other.pushable && (other.moving || other.order !== "idle"))) return;
+    if (!path?.length) {
       this.stop(unit);
       return;
     }
@@ -1977,10 +1979,9 @@ export class LocalUnitSimulation implements GameSimulation {
         && (!target || distance(friend.position, target.position) <= directMaximumRange(friend, target));
     };
     const friends: CircularObstacle[] = [
-      ...[...this.units.values()].filter(({ ownerId }) => ownerId === unit.ownerId).flatMap((friend) => [
-        { position: friend.position, radius: friend.radius + (staysPut(friend) ? 0 : friend.speed * SHELLING_SECONDS) },
-        { position: reservedPosition(friend), radius: friend.radius },
-      ]),
+      ...[...this.units.values()].filter(({ ownerId }) => ownerId === unit.ownerId).map((friend) => (
+        { position: friend.position, radius: friend.radius + (staysPut(friend) ? 0 : friend.speed * SHELLING_SECONDS) }
+      )),
       ...[...this.buildings.values()].filter(({ ownerId }) => ownerId === unit.ownerId),
     ];
     const isSafe = (aim: SimPoint) => friends.every(({ position, radius }) => distance(position, aim) > blast + radius);
