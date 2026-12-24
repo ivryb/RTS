@@ -4,7 +4,7 @@
 // --titanium starts every deposit at that amount; 0 shows them all depleted.
 // --mine sends the player's Scout Drone to that deposit through real clicks and captures it at work.
 // On seed 77, deposit 0 sits on sand beside the player's base, 6 among scree rocks and 20 in dry grass.
-// A deposit's variant is its index modulo three, so 0, 6 and 20 show two of the three; --model shows any.
+// A deposit's variant is its index modulo four, so 0, 1, 2 and 3 show all four; --model shows any.
 import { mkdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";

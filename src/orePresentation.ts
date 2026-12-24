@@ -40,14 +40,21 @@ const WORKFACE_LEAST_PITCH_RANGE = 0.35;
 /** The sweep stops this fraction short of the rock's crest, so the glow stays on the face. */
 const WORKFACE_CREST_INSET = 0.06;
 
-// The three variants, seeds of one generator (docs/titanium_deposit.md). A deposit's variant is its index modulo three.
+/** How far a deposit may be turned either way, in radians: its dominant rock stays behind the others. */
+const LARGEST_TURN = Math.PI / 6;
+/** Metres the model stands below the ground, so that uneven sand shows no gap under it. */
+export const SEATING = 0.08;
+const SEAT_SAMPLES = 12;
+
+// The variants, seeds of one generator (docs/titanium_deposit.md). A deposit's variant is its index modulo their number.
 const modelUrls = [
   new URL("../assets/models/titanium-deposit-5.glb", import.meta.url),
   new URL("../assets/models/titanium-deposit-1.glb", import.meta.url),
   new URL("../assets/models/titanium-deposit-3.glb", import.meta.url),
+  new URL("../assets/models/titanium-deposit-9.glb", import.meta.url),
 ];
 
-/** One variant: the same outcrop with its ore, and mined out. The two share a material and its textures. */
+/** One variant: the same outcrop with its ore, and mined out. */
 export interface OreModel {
   full: THREE.Object3D;
   depleted: THREE.Object3D;
@@ -106,6 +113,25 @@ const horizontalReach = (model: THREE.Object3D) => {
     }
   });
   return reach;
+};
+
+/** Lays `visual` on the slope under a deposit, deep enough that the ground's hollows stay covered. */
+const seat = (visual: THREE.Object3D, map: TerrainSurface, x: number, z: number, radius: number, turn: number) => {
+  const reach = radius * 0.75;
+  const ring = Array.from({ length: SEAT_SAMPLES }, (_, index) => {
+    const angle = index / SEAT_SAMPLES * Math.PI * 2;
+    const [across, along] = [Math.cos(angle) * reach, Math.sin(angle) * reach];
+    return { across, along, height: sampleHeight(map, x + across, z + along) };
+  });
+  const mean = ring.reduce((sum, { height }) => sum + height, 0) / SEAT_SAMPLES;
+  // The plane through the ring that fits it best.
+  const spread = SEAT_SAMPLES * reach * reach / 2;
+  const slopeX = ring.reduce((sum, { across, height }) => sum + across * height, 0) / spread;
+  const slopeZ = ring.reduce((sum, { along, height }) => sum + along * height, 0) / spread;
+  const hollow = Math.max(...ring.map(({ across, along, height }) => mean + across * slopeX + along * slopeZ - height));
+  visual.position.y = mean - sampleHeight(map, x, z) - SEATING - hollow / 2;
+  visual.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, new THREE.Vector3(-slopeX, 1, -slopeZ).normalize())
+    .multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, turn));
 };
 
 interface OreDeposit extends OreModel {
@@ -168,13 +194,14 @@ export class OrePresentation {
       const radius = deposit.radius / POSITION_SCALE;
       const visual = new THREE.Group();
       visual.scale.setScalar(radius / reaches[variant]!);
-      visual.position.y = -0.05;
       const root = new THREE.Group();
       root.name = "Titanium deposit";
       root.userData.resourceId = deposit.id;
       const x = deposit.position.x / POSITION_SCALE;
       const z = deposit.position.z / POSITION_SCALE;
       const y = sampleHeight(map, x, z);
+      // The golden ratio spreads the turns, so two deposits of one variant never stand alike.
+      seat(visual, map, x, z, radius, ((index * 0.618 + 0.5) % 1 - 0.5) * 2 * LARGEST_TURN);
       root.position.set(x, y, z);
       const ring = createSelectionMarker("footprint", radius);
       root.add(visual, ring);

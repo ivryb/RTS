@@ -5,6 +5,7 @@ import { demoAssets, loadDemoAsset } from "../../src/modelAssets";
 import type { BuildingKind } from "../../src/sim/units";
 import { createTerrain } from "../../src/terrain";
 import { findSceneCenter } from "../../tools/preview/demoModels";
+import { addSkyLight } from "../../src/skyLight";
 
 declare global {
   interface Window {
@@ -61,7 +62,7 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#282820");
 scene.add(createTerrain(map));
-scene.add(new THREE.HemisphereLight(0xfff4e4, 0x8b765d, 1.25));
+addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
 sun.position.copy(focus).add(new THREE.Vector3(-38, 58, 24));
 sun.target.position.copy(focus);

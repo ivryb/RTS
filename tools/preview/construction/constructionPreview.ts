@@ -21,6 +21,7 @@ import { LocalUnitSimulation, toSimPoint, type BuildingKind } from "../../../src
 import { createTerrain } from "../../../src/terrain";
 import { LIFT_SHORTFALL, UnitSystem } from "../../../src/unitSystem";
 import { findSceneCenter } from "../demoModels";
+import { addSkyLight } from "../../../src/skyLight";
 
 /** The game's default framing: `VIEW_HEIGHT / DEFAULT_ZOOM` in `src/camera.ts`. */
 const GAMEPLAY_VIEW_HEIGHT = 56 / 1.3;
@@ -228,7 +229,7 @@ scene.add(createTerrain(map));
 const environment = createEnvironmentProps(map.environment);
 scene.add(environment.group);
 await environment.ready;
-scene.add(new THREE.HemisphereLight(0xfff4e4, 0x8b765d, 1.25));
+addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -263,7 +264,7 @@ const groundAt = (x: number, z: number) => sampleHeight(map, x, z);
 
 /** `droneCount` Scout Drones stand evenly around the site, the first toward the camera's right. */
 const createSite = async (kind: BuildingKind, x: number, z: number, rotation: number, droneCount = 1): Promise<Site> => {
-  const root = await models.building(kind);
+  const root = await models.building({ kind, ownerId: "local-player" });
   const visualRoot = new THREE.Group();
   visualRoot.name = "Building visual";
   for (const child of [...root.children]) visualRoot.add(child);
@@ -584,7 +585,7 @@ if (shot in stripShots) {
     new LocalMatchSession("local-player", new LocalUnitSimulation(scouts, [], map, {
       startingTitanium: { "local-player": BUILDING_DEFINITIONS[kind].titaniumCost },
     })),
-    ({ kind: building }) => models.building(building),
+    models.building,
     models.unit,
   );
   await system.prepareRendering(renderer, scene, new THREE.OrthographicCamera());
@@ -672,7 +673,7 @@ if (shot in stripShots) {
     const x = target.x - 32 + column * 16;
     const z = target.z + (index < 5 ? -9 : 9);
     if (!(kind in measureMs)) {
-      const model = await models.building(kind);
+      const model = await models.building({ kind, ownerId: "local-player" });
       model.updateWorldMatrix(true, true);
       const started = performance.now();
       new ConstructionSites(new THREE.Group()).measure(kind, model, model);

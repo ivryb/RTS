@@ -13,6 +13,7 @@ import {
   PATCH_GROUND_TEXTURES,
   type GroundTextureId,
 } from "./materials";
+import { addSkyLight } from "./skyLight";
 import "./style.css";
 import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import { TacticalMap } from "./tacticalMap";
@@ -104,7 +105,7 @@ renderer.toneMappingExposure = 1;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 
-scene.add(new THREE.HemisphereLight(0xfff4e4, 0x8b765d, 1.25));
+addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
 const SUN_OFFSET = new THREE.Vector3(-38, 58, 24);
 const SHADOW_HALF_SIZE = 80;

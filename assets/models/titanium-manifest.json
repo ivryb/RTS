@@ -1,7 +1,7 @@
 {
   "generator": "tools/assets/build_titanium_three_knuckles.py",
   "design": "docs/titanium_deposit.md",
-  "source": "authored fractured solids; no scan geometry",
+  "source": "authored fractured boulders; no scan geometry",
   "texture_sources": [
     "assets/textures/terrain/oxide-cliff-color.webp",
     "assets/textures/terrain/oxide-scree-color.webp",
@@ -9,78 +9,78 @@
     "assets/source/polyhaven/titanium/source.json"
   ],
   "license": "CC BY-SA 4.0",
-  "format": "meshes `full` and `depleted` sharing 1 standard PBR material and 1 WebP atlas: 1024px color, 512px normal and roughness-metallic",
+  "format": "meshes `full` (atlas 1024px) and `depleted` (atlas 512px), each with one standard PBR material: WebP color, normal and roughness-metallic",
   "coordinates": "Y-up, centered X/Z, ground pivot Y=0",
   "assets": [
     {
       "seed": 5,
       "path": "assets/models/titanium-deposit-5.glb",
-      "bytes": 787104,
-      "sha256": "67b5df043b543d7611ee44fce268a5a4d6ce9361e6d734fb6bc1adf688000bb2",
-      "ore_on_rock": 0.6211574433742392,
-      "ore_on_camera": 0.5537062125024192,
+      "bytes": 1210256,
+      "sha256": "b3136b5be995b548ee0ccc53e1d11ca81f9f3c9f608ba8705016e681ea6768d4",
       "states": {
         "full": {
-          "triangles": 8598,
-          "radius": 5.349999854960025,
-          "height": 3.025552988052368,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.9027777777777778
+          "triangles": 9000,
+          "radius": 5.35,
+          "height": 2.444
         },
         "depleted": {
-          "triangles": 8598,
-          "radius": 5.349999854960025,
-          "height": 3.025552988052368,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.0
+          "triangles": 4500,
+          "radius": 5.35,
+          "height": 1.827
         }
       }
     },
     {
       "seed": 1,
       "path": "assets/models/titanium-deposit-1.glb",
-      "bytes": 762608,
-      "sha256": "060a7931b90cd599e96ee05aa54dd9171552b3f9c4af2628707d594278b55a93",
-      "ore_on_rock": 0.5329534424600911,
-      "ore_on_camera": 0.5314482508609751,
+      "bytes": 1195032,
+      "sha256": "928a56e131d58215a7e504b5f26d19a753fc9080b7ea6ffc0b2c714bc8313f54",
       "states": {
         "full": {
-          "triangles": 8600,
-          "radius": 5.349999998327204,
-          "height": 2.9268131256103516,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.875
+          "triangles": 9000,
+          "radius": 5.35,
+          "height": 2.514
         },
         "depleted": {
-          "triangles": 8600,
-          "radius": 5.349999998327204,
-          "height": 2.9268131256103516,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.0
+          "triangles": 4499,
+          "radius": 5.35,
+          "height": 1.856
         }
       }
     },
     {
       "seed": 3,
       "path": "assets/models/titanium-deposit-3.glb",
-      "bytes": 780524,
-      "sha256": "77846c53d00dc1e187217656d4824255344ffc000193a0c76079afaff674268c",
-      "ore_on_rock": 0.5462362354432385,
-      "ore_on_camera": 0.6045275590551181,
+      "bytes": 1229100,
+      "sha256": "0cbbb91e3cfec198d6204d36f4403d910f98bd0687779a560affd164ba84ed4a",
       "states": {
         "full": {
-          "triangles": 8599,
-          "radius": 5.3500001658011795,
-          "height": 3.090888500213623,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.75
+          "triangles": 9000,
+          "radius": 5.35,
+          "height": 2.671
         },
         "depleted": {
-          "triangles": 8599,
-          "radius": 5.3500001658011795,
-          "height": 3.090888500213623,
-          "bearings_hit": 1.0,
-          "bearings_ore_first": 0.0
+          "triangles": 4499,
+          "radius": 5.339,
+          "height": 1.996
+        }
+      }
+    },
+    {
+      "seed": 9,
+      "path": "assets/models/titanium-deposit-9.glb",
+      "bytes": 1206416,
+      "sha256": "84b70f1dfbbf90057df9dcd1430452e131b2d2521198eb54b96b059eb61289a8",
+      "states": {
+        "full": {
+          "triangles": 8999,
+          "radius": 5.35,
+          "height": 2.375
+        },
+        "depleted": {
+          "triangles": 4500,
+          "radius": 5.35,
+          "height": 1.625
         }
       }
     }

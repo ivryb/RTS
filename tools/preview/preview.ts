@@ -4,12 +4,12 @@ import * as THREE from "three";
 import { createSelectionMarker } from "../../src/groundMarkers";
 import { createHealthBar, updateHealthBar, createRangeIndicator } from "../../src/unitSystem";
 import { OrderMarker } from "../../src/orderMarker";
-import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
+import { createReveal } from "../../src/construction/reveal";
 import type { UnitKind } from "../../src/sim/unitDefinitions";
 import { BehemothBarrage, BEHEMOTH_LAUNCH_OFFSETS } from "../../src/behemothBarrage";
 import { findSceneCenter } from "./demoModels";
 import { generateMap, sampleHeight } from "../../src/map";
-import { createModelLibrary, demoAssets, loadDemoAsset } from "../../src/modelAssets";
+import { createModelLibrary, demoAssets } from "../../src/modelAssets";
 import { createTerrain } from "../../src/terrain";
 import { createEnvironmentProps } from "../../src/environmentProps";
 import type { MatchFrame, MatchSession } from "../../src/matchSession";
@@ -18,8 +18,9 @@ import { POSITION_SCALE } from "../../src/sim/simulationConstants";
 import { HARVEST_APPROACH } from "../../src/sim/units";
 import { UnitSystem } from "../../src/unitSystem";
 import "./preview.css";
+import { addSkyLight } from "../../src/skyLight";
 
-type PreviewScene = "terrain" | "buildings" | "units" | "mining";
+type PreviewScene = "terrain" | "buildings" | "units" | "teams" | "mining";
 
 declare global {
   interface Window {
@@ -33,7 +34,7 @@ const params = new URLSearchParams(location.search);
 const requestedScene = params.get("scene");
 const requestedEffect = params.get("effect");
 const previewScene: PreviewScene = requestedScene === "buildings" || requestedScene === "units"
-  || requestedScene === "mining"
+  || requestedScene === "teams" || requestedScene === "mining"
   ? requestedScene
   : "terrain";
 const map = generateMap(Number(params.get("seed")) || 77);
@@ -52,7 +53,7 @@ scene.add(createTerrain(map));
 const environment = createEnvironmentProps(map.environment);
 scene.add(environment.group);
 await environment.ready;
-scene.add(new THREE.HemisphereLight(0xfff4e4, 0x8b765d, 1.25));
+addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
 sun.position.set(-38, 58, 24);
 sun.castShadow = true;
@@ -64,56 +65,69 @@ sun.shadow.normalBias = 0.035;
 sun.shadow.intensity = 0.72;
 scene.add(sun, sun.target);
 
-const prepareModel = (model: THREE.Object3D) => model.traverse((object) => {
-  if (!(object instanceof THREE.Mesh)) return;
-  object.castShadow = true;
-  object.receiveShadow = true;
-});
+const models = createModelLibrary();
+const placeModel = (root: THREE.Object3D, x: number, z: number, rotation: number) => {
+  root.position.set(x, sampleHeight(map, x, z), z);
+  root.rotation.y = rotation;
+  scene.add(root);
+};
+
+const createUnit = async (kind: UnitKind, ownerId: string, seconds: number) => {
+  const { animations, root } = await models.unit(createTrainedUnitState({
+    id: kind, kind, ownerId, position: { x: 0, z: 0 }, facing: 0,
+  }));
+  const idle = animations.find((clip) => /idle/i.test(clip.name)) ?? animations[0];
+  if (idle) {
+    const mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(idle).play();
+    mixer.update(seconds);
+  }
+  return root;
+};
 
 const addBuildings = async (focus: { x: number; z: number }) => {
-  const buildings = demoAssets.filter((asset) => asset.building);
-  await Promise.all(buildings.map(async (asset) => {
-    const { instance, model } = await loadDemoAsset(asset);
-    const x = focus.x + asset.offset.x;
-    const z = focus.z + asset.offset.z;
-    instance.name = asset.name;
-    instance.rotation.y = asset.rotation;
-    instance.position.set(x, sampleHeight(map, x, z), z);
-    prepareModel(model);
-    scene.add(instance);
+  await Promise.all(demoAssets.map(async ({ building, offset, rotation }) => {
+    if (!building) return;
+    placeModel(await models.building(building), focus.x + offset.x, focus.z + offset.z, rotation);
   }));
 };
 
 const addUnits = async (focus: { x: number; z: number }) => {
-  const assets = demoAssets.filter((asset) => asset.unitKind);
-  await Promise.all(assets.map(async (asset) => {
-    if (!asset.unitKind) return;
-    const { animations, instance, model } = await loadDemoAsset(asset);
-    prepareModel(model);
-    const idle = animations.find((clip) => /idle/i.test(clip.name)) ?? animations[0];
-    const layout = {
-      behemoth: { count: 1, x: -6, z: 0 },
-      "scout-drone": { count: 2, x: -2.4, z: 0 },
-      hornet: { count: 2, x: 6.4, z: 2 },
-      ghostrunner: { count: 3, x: 2.2, z: 0 },
-    } satisfies Record<UnitKind, { count: number; x: number; z: number }>;
-    const { count } = layout[asset.unitKind];
-    const centerX = focus.x + layout[asset.unitKind].x;
+  const layout = {
+    behemoth: { count: 1, x: -6, z: 0 },
+    "scout-drone": { count: 2, x: -2.4, z: 0 },
+    hornet: { count: 2, x: 6.4, z: 2 },
+    ghostrunner: { count: 3, x: 2.2, z: 0 },
+  } satisfies Record<UnitKind, { count: number; x: number; z: number }>;
+  await Promise.all(demoAssets.map(async ({ name, unitKind }) => {
+    if (!unitKind) return;
+    const { count, x, z } = layout[unitKind];
     for (let index = 0; index < count; index += 1) {
-      const unit = index === 0 ? instance : cloneSkeleton(instance) as THREE.Group;
-      unit.name = `${asset.name} preview ${index + 1}`;
-      const x = centerX + (index - (count - 1) / 2) * 1.8;
-      const z = focus.z + layout[asset.unitKind].z
-        + Math.abs(index - (count - 1) / 2) * 0.7;
-      unit.position.set(x, sampleHeight(map, x, z), z);
-      unit.rotation.y = Math.PI / 4;
-      if (idle) {
-        const mixer = new THREE.AnimationMixer(unit);
-        mixer.clipAction(idle).play();
-        mixer.update(0.35 + index * 0.11);
-      }
-      scene.add(unit);
+      const unit = await createUnit(unitKind, "local-player", 0.35 + index * 0.11);
+      unit.name = `${name} preview ${index + 1}`;
+      const side = index - (count - 1) / 2;
+      placeModel(unit, focus.x + x + side * 1.8, focus.z + z + Math.abs(side) * 0.7, Math.PI / 4);
     }
+  }));
+};
+
+/** Every model twice, the player's nearer the camera and the enemy's behind, with a half-built Turret each. */
+const addTeams = async (focus: { x: number; z: number }) => {
+  await Promise.all([{ ownerId: "local-player", side: 1 }, { ownerId: "enemy-player", side: -1 }].map(async ({ ownerId, side }) => {
+    // `right` runs across the screen and `near` toward the camera.
+    const place = (root: THREE.Object3D, right: number, near: number) => placeModel(
+      root, focus.x + (right + near * side) * Math.SQRT1_2, focus.z + (near * side - right) * Math.SQRT1_2, Math.PI / 4);
+    const [center, turret, site, ...units] = await Promise.all([
+      models.building({ kind: "command-center", ownerId }),
+      models.building({ kind: "turret", ownerId }),
+      models.building({ kind: "turret", ownerId }),
+      ...(["behemoth", "ghostrunner", "scout-drone", "hornet"] as const).map((kind) => createUnit(kind, ownerId, 0.35)),
+    ]);
+    place(center!, 0, 15);
+    place(turret!, -7.5, 7);
+    place(site!, 7.5, 7);
+    createReveal(site!, site!).set(site!.position.y + 1.4, 0.25, 0.6, 10);
+    units.forEach((unit, index) => place(unit, index * 3 - 4.5, 2.5));
   }));
 };
 
@@ -137,6 +151,7 @@ const terrainFocus = (() => {
 })();
 if (previewScene === "terrain" || previewScene === "buildings") await addBuildings(focus);
 if (previewScene === "units") await addUnits(focus);
+if (previewScene === "teams") await addTeams(focus);
 
 let effectFocus: { x: number; z: number } | undefined;
 let effectOrigin: { x: number; z: number } | undefined;
@@ -154,6 +169,11 @@ if (previewScene === "units" && requestedEffect === "behemoth-barrage") {
     .applyQuaternion(behemoth.getWorldQuaternion(new THREE.Quaternion()));
   const target = behemoth.position.clone().addScaledVector(forward, 12);
   previewBarrage = new BehemothBarrage(scene, map);
+  // ?volleys=N lands N - 1 volleys on the spot first, for the look of sustained fire.
+  for (let volley = 1; volley < (Number(params.get("volleys")) || 1); volley += 1) {
+    previewBarrage.fire(launchPoints, target.x, target.z, 77 + volley, 12);
+    for (let elapsed = 0; elapsed < 3; elapsed += 1 / 30) previewBarrage.update(1 / 30);
+  }
   previewBarrage.fire(launchPoints, target.x, target.z, 77, 12);
   const effectTime = Math.min(1.5, Math.max(0, Number(params.get("effectTime")) || 0.08));
   for (let elapsed = 0; elapsed < effectTime; elapsed += 1 / 60) previewBarrage.update(1 / 60);
@@ -168,7 +188,7 @@ if (previewScene === "units" && requestedEffect === "behemoth-barrage") {
 
 // Scout Drones parked around one Titanium Deposit, drawn by the production UnitSystem from a
 // scripted frame. ?drones=N sets the crowd, ?mining=0 leaves them idle as the cost baseline, and
-// ?deposit=N uses the map's Nth deposit instead of the nearest; 0, 1 and 2 show the three rock models.
+// ?deposit=N uses the map's Nth deposit instead of the nearest; 0 to 3 show the four rock models.
 let miningSystem: UnitSystem | undefined;
 if (previewScene === "mining") {
   const deposit = params.has("deposit")
@@ -206,7 +226,7 @@ if (previewScene === "mining") {
   };
   const world = new THREE.Group();
   scene.add(world);
-  miningSystem = new UnitSystem(world, map, [], [], session, undefined, createModelLibrary().unit);
+  miningSystem = new UnitSystem(world, map, [], [], session, undefined, models.unit);
   // Its warm-up draws the scene, which needs the shadow map this page otherwise renders only on request.
   renderer.shadowMap.needsUpdate = true;
   await miningSystem.prepareRendering(renderer, scene, new THREE.OrthographicCamera());
@@ -306,12 +326,13 @@ const viewHeights = previewScene === "terrain"
   ? [300, 80, 24]
   // The game camera shows 43 m at its default zoom and 14.4 m at its closest.
   : previewScene === "mining" ? [43, 22, 14.4]
+  : previewScene === "teams" ? [43, 24, 13]
   : previewScene === "buildings"
     ? [76, 40, 32]
     : requestedEffect === "range-terrain" ? [70, 42, 20] : requestedEffect === "behemoth-barrage" ? [28, 14, 7] : [34, 17, 10];
 const cameraFocus = previewScene === "buildings"
   ? { x: focus.x - 13.5, z: focus.z - 5 }
-  : previewScene === "units" || previewScene === "mining"
+  : previewScene !== "terrain"
     ? effectFocus ?? { x: focus.x, z: focus.z + 0.8 }
     : terrainFocus;
 sun.target.position.set(cameraFocus.x, 0, cameraFocus.z);

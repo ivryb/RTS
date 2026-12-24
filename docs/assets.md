@@ -30,7 +30,7 @@ Every new unit, building, prop, and resource is a Blender Python generator in `t
 
 Boat syncs only files git sees, so generators that read ignored inputs from `art/workbench/`, such as the Poly Haven scans behind the terrain preparation scripts, still run only where those folders exist.
 
-Terrain models and vegetation follow the same rule from a different start: CC0 Poly Haven scans reshaped by repeatable scripts, recorded in the [terrain manifest](../assets/models/terrain/manifest.json).
+The grass and trees come from `tools/assets/build_desert_vegetation.py`. The other terrain models follow the same rule from a different start: CC0 Poly Haven scans reshaped by repeatable scripts. All are recorded in the [terrain manifest](../assets/models/terrain/manifest.json).
 
 ### Existing units
 
@@ -48,15 +48,19 @@ Generated PBR maps, editable Blender assemblies, and the appendable material lib
 
 ## Titanium outcrops
 
-Every Titanium Deposit is one of three variants of the **Three knuckles** outcrop: seeds 5, 1 and 3 of `tools/assets/build_titanium_three_knuckles.py`. A variant is one file, `assets/models/titanium-deposit-<seed>.glb`, holding the meshes `full` and `depleted` on one material and one atlas; the game shows `depleted` once the deposit's amount reaches zero. `assets/models/titanium-manifest.json` records the three files. The generator reads the terrain's cliff, scree and sand textures and the Cliff Side color scan under `assets/source/polyhaven/titanium/`, whose CC0 provenance is recorded there.
+Every Titanium Deposit is one of four variants of the **Three knuckles** outcrop: seeds 5, 1, 3 and 9 of `tools/assets/build_titanium_three_knuckles.py`. A variant is one file, `assets/models/titanium-deposit-<seed>.glb`, holding the meshes `full` and `depleted`, each with its own material and atlas; the game shows `depleted` once the deposit's amount reaches zero. `assets/models/titanium-manifest.json` records the four files. The generator reads the terrain's cliff, scree and sand textures and the Cliff Side color scan under `assets/source/polyhaven/titanium/`, whose CC0 provenance is recorded there.
 
 [Titanium Deposit](titanium_deposit.md) describes the look, the budget, and how to rebuild a variant and check it in the game.
+
+## Team colors
+
+The player's models carry muted cyan armor panels and the enemy's oxide red ones. `src/teamPaint.ts` recolors the ivory armor inside each model's `teamPanels`, a condition on the model's own coordinates in `src/modelAssets.ts`, so a new model needs one line and no extra texture. The `teams` preview scene shows both sides together.
 
 ## Terrain textures
 
 The source files under `assets/source/polyhaven/` came from Poly Haven under CC0. Their README records the asset pages and authors. Runtime conversions live under `assets/textures/terrain/`. See [`TEXTURES.md`](../TEXTURES.md) for current roles and rejected experiments.
 
-The approved New terrain is used by both the main game and terrain hub. Its six environment GLBs live in `assets/models/terrain/`; its nine scanned surface maps live in `assets/textures/terrain/`. The [production manifest](../assets/models/terrain/manifest.json) records exact approved bytes, source URLs, licenses and recipe hashes. The [source note](../assets/source/polyhaven/terrain/README.md) records retained original maps and the explicit single-runtime-copy exception for models with embedded geometry and textures. The grass bed's authored geometry follows CC BY-SA 4.0; its photographic maps and the other scanned assets remain CC0. Runtime imports are static Vite asset URLs, so production builds include the files without serving the ignored workbench.
+The approved New terrain is used by both the main game and terrain hub. Its environment GLBs live in `assets/models/terrain/`; its nine scanned surface maps live in `assets/textures/terrain/`. The [production manifest](../assets/models/terrain/manifest.json) records exact approved bytes, source URLs, licenses and recipe hashes. The [source note](../assets/source/polyhaven/terrain/README.md) records retained original maps and the explicit single-runtime-copy exception for models with embedded geometry and textures. The generated grass and trees follow CC BY-SA 4.0; the scanned assets remain CC0. The scanned `tree.glb` and `oasis-grass.glb` they replaced are no longer loaded. Runtime imports are static Vite asset URLs, so production builds include the files without serving the ignored workbench.
 
 ## Licensing
 

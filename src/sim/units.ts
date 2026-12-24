@@ -1,6 +1,7 @@
 import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import { behemothImpactDelayTicks, behemothVolleySeed } from "../behemothAttack";
 import { directProjectileImpactDelayTicks } from "../directProjectile";
+import { NAVIGATION_OUTLINE_ERROR } from "../navigationConfig";
 import { RecastNavigation } from "./navigation";
 import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import {
@@ -666,14 +667,23 @@ class PathPlanner {
     const escape = pathStart.x === start.x && pathStart.z === start.z ? [] : [pathStart];
     if (pathStart.x === pathGoal.x && pathStart.z === pathGoal.z) return escape;
     if (this.navigation.hasTerrain) {
-      let path = this.navigation.plan(pathStart, pathGoal, unitRadius);
-      // The terrain mesh contains buildings, but unit blockers need a fresh detour.
-      if (path && !routeIsClear(pathStart, path, obstacles, unitRadius)) {
-        path = this.navigation.planAroundObstacles(pathStart, pathGoal, unitRadius, obstacles);
+      const direct = this.navigation.plan(pathStart, pathGoal, unitRadius);
+      if (!direct) return undefined;
+      if (routeIsClear(pathStart, direct, obstacles, unitRadius)) return [...escape, ...direct];
+      const end = direct.at(-1)!;
+      // The mesh holds buildings and deposits but not units, so a unit in the way needs a detour.
+      // Recast also simplifies outlines and may cut the corner of what it does hold; the second
+      // detour asks for that much more room.
+      for (const room of [0, NAVIGATION_OUTLINE_ERROR * POSITION_SCALE]) {
+        const detour = this.navigation.planAroundObstacles(pathStart, pathGoal, unitRadius,
+          obstacles.map(({ position, radius }) => ({ position, radius: radius + room })));
+        if (!detour) continue;
+        // With more room asked for, the detour can stop short of the goal.
+        const last = detour.at(-1);
+        if (last?.x !== end.x || last?.z !== end.z) detour.push(end);
+        if (routeIsClear(pathStart, detour, obstacles, unitRadius)) return [...escape, ...detour];
       }
-      return path && routeIsClear(pathStart, path, obstacles, unitRadius)
-        ? [...escape, ...path]
-        : undefined;
+      return undefined;
     }
     if (segmentIsClear(pathStart, pathGoal, obstacles, unitRadius)) {
       return [...escape, pathGoal];

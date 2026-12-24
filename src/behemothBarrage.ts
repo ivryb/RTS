@@ -27,6 +27,8 @@ const MAX_SPARKS = 96;
 const MAX_SCORCH_MARKS = 160;
 const MAX_SCORCH_SCALE = 7.8;
 const SCORCH_SURFACE_OFFSET = 0.035;
+/** Full marks that may lie on one spot, each a fifth opaque: burnt sand that is still sand. */
+const MOST_SCORCH = 3;
 const SMOKE_INTERVAL = 0.022;
 const LAUNCH_FLASH_DURATION = 0.28;
 type EffectAttributes = Record<string, THREE.BufferAttribute>;
@@ -88,6 +90,8 @@ interface ScorchMark {
   lifetime: number;
   scale: number;
   rotation: number;
+  /** Peak opacity from 0 to 1, less where the ground was already scorched. */
+  strength: number;
   position: THREE.Vector3;
 }
 
@@ -334,8 +338,7 @@ export class BehemothBarrage {
   private readonly rocketFlameGeometry = createIrregularFlameGeometry(0.105, 0.36, 2.1);
   private readonly rocketFlameCoreGeometry = createIrregularFlameGeometry(0.065, 0.26, 4.7);
   private readonly rocketPlumeGeometry = new THREE.PlaneGeometry(0.28, 0.58);
-  // The scene has no environment map, so a full metal reflects nothing and turns black. This
-  // much metalness keeps the sun's highlight along the casing and lets its own colour show.
+  // This much metalness keeps the sun's highlight along the casing and lets its own colour show.
   private readonly rocketBodyMaterial = new THREE.MeshStandardMaterial({
     color: 0xb9bcba,
     metalness: 0.35,
@@ -426,7 +429,7 @@ export class BehemothBarrage {
   private readonly scorchIndices: Uint32Array;
   private readonly scorchGeometry: THREE.BufferGeometry<EffectAttributes>;
   private readonly scorchMaterial = new THREE.MeshBasicMaterial({
-    color: 0x17100c,
+    color: 0x1e140d,
     depthWrite: false,
     map: this.scorchTexture,
     opacity: 0.22,
@@ -442,6 +445,7 @@ export class BehemothBarrage {
     lifetime: 32,
     scale: 1,
     rotation: 0,
+    strength: 1,
     position: new THREE.Vector3(),
   }));
   private readonly rockets: Rocket[] = [];
@@ -1019,7 +1023,21 @@ export class BehemothBarrage {
     this.scorchGeometry.setDrawRange(0, 0);
   }
 
+  /** How many full marks' worth of scorch lies on the ground at a point. */
+  private scorchAt(x: number, z: number) {
+    let total = 0;
+    for (const mark of this.scorchStates) {
+      if (!mark.active) continue;
+      const away = Math.hypot(mark.position.x - x, mark.position.z - z) / (mark.scale / 2);
+      total += mark.strength * Math.max(0, 1 - away * away);
+    }
+    return total;
+  }
+
   private addScorchMark(position: THREE.Vector3, phase: number) {
+    // Marks blend over each other, so without a limit a long barrage would paint the sand solid black.
+    const strength = Math.min(1, MOST_SCORCH - this.scorchAt(position.x, position.z));
+    if (strength < 0.05) return;
     const index = this.scorchCursor;
     this.scorchCursor = (this.scorchCursor + 1) % MAX_SCORCH_MARKS;
     this.scorchGeometry.setDrawRange(0, Math.max(
@@ -1029,6 +1047,7 @@ export class BehemothBarrage {
     const mark = this.scorchStates[index]!;
     mark.active = true;
     mark.age = 0;
+    mark.strength = strength;
     mark.lifetime = 28 + random(Math.round(phase * 10_000), index) * 8;
     mark.scale = 6.5 + random(Math.round(phase * 20_000), index + 7)
       * (MAX_SCORCH_SCALE - 6.5);
@@ -1100,7 +1119,7 @@ export class BehemothBarrage {
       }
       const fadeIn = Math.min(1, mark.age / 0.12);
       const fadeOut = Math.min(1, (mark.lifetime - mark.age) / 12);
-      changed = this.setScorchAlpha(index, fadeIn * fadeOut) || changed;
+      changed = this.setScorchAlpha(index, mark.strength * fadeIn * fadeOut) || changed;
       drawCount = (index + 1) * this.scorchIndicesPerMark;
     }
     this.scorchGeometry.setDrawRange(0, drawCount);

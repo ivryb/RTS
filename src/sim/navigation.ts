@@ -14,6 +14,7 @@ import {
   NAVIGATION_CELL_HEIGHT,
   NAVIGATION_CELL_SIZE,
   NAVIGATION_CLEARANCE,
+  NAVIGATION_SIMPLIFICATION_CELLS,
 } from "../navigationConfig";
 import type { SimPoint } from "./units";
 
@@ -193,7 +194,7 @@ const createLayer = (
       walkableHeight: 20,
       walkableClimb: 5,
       walkableRadius: Math.ceil(navigationRadius / NAVIGATION_CELL_SIZE),
-      maxSimplificationError: 1.3,
+      maxSimplificationError: NAVIGATION_SIMPLIFICATION_CELLS,
       maxVertsPerPoly: 6,
       detailSampleDist: 6,
       detailSampleMaxError: 1,
@@ -225,7 +226,7 @@ const createLayer = (
     walkableClimb: 5,
     walkableRadius: 0,
     maxEdgeLen: 24,
-    maxSimplificationError: 1.3,
+    maxSimplificationError: NAVIGATION_SIMPLIFICATION_CELLS,
     minRegionArea: 8,
     mergeRegionArea: 20,
     maxVertsPerPoly: 6,
