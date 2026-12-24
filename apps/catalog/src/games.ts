@@ -44,7 +44,7 @@ export const GAMES: readonly Game[] = [
     modes: ["ai", "hotseat", "online"],
     art: {
       cutout: boardUrl,
-      alt: "Two armies fight across a board of hexes, over ridges of red rock and around a besieged Command Center.",
+      alt: "Squads of Ghostrunners, Hornets and Behemoths close in on a base across a board of hexes and red rock.",
       focus: "62%",
     },
   },
