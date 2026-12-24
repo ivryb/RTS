@@ -28,9 +28,9 @@ test('minimap navigates without changing zoom and ignores its outside corners', 
   await map.click({ position: { x: 2, y: 2 } });
   expect(await screenPoint(page, 0, 0)).toEqual(centered);
   await map.focus();
-  await page.keyboard.press('ArrowRight');
-  const panned = await screenPoint(page, 0, 0);
-  expect(panned.x).toBeLessThan(centered.x);
+  await page.keyboard.down('ArrowRight');
+  await expect.poll(async () => (await screenPoint(page, 0, 0)).x).toBeLessThan(centered.x);
+  await page.keyboard.up('ArrowRight');
   expect(await page.locator('#zoom-level').textContent()).toBe(zoom);
   await page.screenshot({ path: `${evidence}/minimap-navigation.jpg`, type: 'jpeg', quality: 90 });
   await page.setViewportSize({ width: 640, height: 720 });

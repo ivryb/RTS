@@ -104,7 +104,8 @@ export class MapCamera {
   update(deltaSeconds: number) {
     const held = (code: string) => Number(this.keys.has(code));
     const now = performance.now();
-    const edge = edgeStrength(now - this.edgeSince, now - this.edgeLeft);
+    // A dialog can open by its key while the mouse rests at the edge.
+    const edge = document.querySelector("dialog[open]") ? 0 : edgeStrength(now - this.edgeSince, now - this.edgeLeft);
     const right = THREE.MathUtils.clamp(held("ArrowRight") - held("ArrowLeft") + this.edge.x * edge, -1, 1);
     const up = THREE.MathUtils.clamp(held("ArrowUp") - held("ArrowDown") + this.edge.y * edge, -1, 1);
     if (!right && !up) return;
@@ -239,8 +240,8 @@ export class MapCamera {
     // the window is none of the edge's business either. Over a window in the background the mouse is on
     // its way through.
     this.mouseFree = event.pointerType === "mouse" && !event.buttons && document.hasFocus()
-      && x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight
-      && !document.querySelector("dialog[open]");
+      // Firefox on a Mac rounds a mouse held at the far edge up to the full width.
+      && x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight;
     if (!this.mouseFree) return this.push(0, 0);
     if (event.target === this.canvas) this.pushFrom(x, y, EDGE_BAND, TOP_BAR_HEIGHT);
     else this.pushFrom(x, y, HUD_EDGE_BAND);
@@ -249,16 +250,18 @@ export class MapCamera {
   /**
    * In a window the mouse slips out while it scrolls, or crosses the whole band between two events. The
    * push then fades out instead of stopping dead. Above a window is the browser's toolbar, where the
-   * player is going on purpose; above a full screen there is at most the menu bar of macOS.
+   * player is going on purpose. Above a full screen macOS has its menu bar and the strip beside the
+   * camera, where a mouse pushed to the top comes to rest, so there the push stays.
    */
   private leaveWindow = (event: PointerEvent) => {
     const { clientX: x, clientY: y } = event;
-    const scrolling = this.mouseFree && (y > 0 || document.fullscreenElement);
+    const above = y <= 0;
+    const scrolling = this.mouseFree && (!above || document.fullscreenElement);
     this.mouseFree = false;
     if (!scrolling) return this.push(0, 0);
     // Leaving inside the page, for a list the browser opened over it, is not near any edge and pushes nothing.
     this.pushFrom(x, y, HUD_EDGE_BAND);
-    this.edgeLeft = performance.now();
+    if (!above) this.edgeLeft = performance.now();
   };
 
   private pushFrom(x: number, y: number, band: number, top = 0) {
@@ -269,7 +272,8 @@ export class MapCamera {
   }
 
   private push(right: number, up: number) {
-    if (!this.edge.lengthSq()) this.edgeSince = performance.now();
+    const now = performance.now();
+    if (!this.edge.lengthSq() || now - this.edgeLeft > EDGE_COAST_MS) this.edgeSince = now;
     this.edge.set(right, up);
     this.edgeLeft = Infinity;
   }

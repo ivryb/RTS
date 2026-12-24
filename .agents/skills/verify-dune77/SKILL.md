@@ -105,7 +105,7 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
-`[data-deselect]` and `#box-select` (touch only), `#open-multiplayer`, `#surrender-match`, `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`, `#scroll-speed`, `[data-fullscreen]`; readouts `#unit-roster`, `#unit-status`,
+`[data-deselect]` and `#box-select` (touch only), `#open-multiplayer`, `#surrender-match`, `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`, `#scroll-speed`, `.bar-button[data-fullscreen]`; readouts `#unit-roster`, `#unit-status`,
 `#production-queue`, `#titanium-count`, `#match-outcome-title`, `#match-stats`, `#seed`, `#zoom-level`.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is

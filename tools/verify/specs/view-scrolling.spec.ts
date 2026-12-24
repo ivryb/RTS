@@ -54,6 +54,19 @@ test("in full screen every edge and corner scrolls the view, over the bar and th
     await page.mouse.move(...MIDDLE);
     expect(await rest(page, 300)).toEqual(STILL);
   }
+
+  // On a Mac the mouse goes on into the menu bar or the strip beside the camera, and waits there.
+  await centre(page);
+  await page.mouse.move(640, -20);
+  await page.waitForTimeout(1_000);
+  expect((await rest(page, 300)).y).toBeLessThan(-20);
+
+  // A dialog opened by its key stops the push of a mouse that rests at the edge.
+  await centre(page);
+  await page.mouse.move(RIGHT, 300);
+  await page.keyboard.press("r");
+  await expect(page.locator("#restart-confirm")).toBeVisible();
+  expect(await rest(page, 500)).toEqual(STILL);
 });
 
 test("reaching for a button does not move the view", async ({ page }) => {
@@ -91,6 +104,9 @@ test("a mouse that slips out of a window glides to a stop, and one that leaves o
     expect([Math.sign(Math.round(glide.x / 20)), Math.sign(Math.round(glide.y / 20))], `${name}: ${JSON.stringify(glide)}`)
       .toEqual([right, down]);
     expect(await rest(page), `${name} stops`).toEqual(STILL);
+    // Coming back through the band is a reach like any other.
+    const back = await travel(page, () => page.mouse.move(...MIDDLE, { steps: 4 }));
+    expect(Math.hypot(back.x, back.y), `${name} on the way back`).toBeLessThan(6);
   }
 
   // Up is where the browser's toolbar is.
@@ -168,6 +184,8 @@ test("scroll speed changes the edge and the arrow keys at once, and is remembere
   await setSpeed("40");
   await expectSpeed(DEFAULT * 0.4);
   await setSpeed("200");
+  // The minimap keeps the focus after a click, and the arrow keys their speed.
+  await page.locator("#minimap").click();
   await expectSpeed(DEFAULT * 2);
 
   await openGame(page);
@@ -178,8 +196,11 @@ test("scroll speed changes the edge and the arrow keys at once, and is remembere
 test("the button and F enter and leave full screen, and Escape there cancels orders", async ({ page }) => {
   // Headless Chromium has no window whose Escape to lock; this records that the game asks.
   await page.addInitScript(() => {
-    const locks: string[][] = [];
-    Object.assign(window, { locks });
+    const locks: string[][] = [], escapes: boolean[] = [];
+    Object.assign(window, { locks, escapes });
+    window.addEventListener("keydown", (event) => {
+      if (event.code === "Escape") setTimeout(() => escapes.push(event.defaultPrevented));
+    }, true);
     (navigator as unknown as { keyboard: { lock: (codes: string[]) => Promise<void> } }).keyboard.lock =
       async (codes) => { locks.push(codes); };
   });
@@ -199,8 +220,15 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
   await expect(page.locator("#game")).toHaveClass(/is-targeting/);
   await page.keyboard.press("Escape");
   await expect(page.locator("#game")).not.toHaveClass(/is-targeting/);
+  // It closes a dialog and nothing behind it.
+  await page.keyboard.press("p");
+  await expect(page.locator("#pause-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#pause-menu")).toBeHidden();
   expect((await snapshot(page)).selected.unitIds).toEqual(["ghostrunner-1"]);
   expect(await inFullscreen(page)).toBe(true);
+  // Safari leaves full screen on a press that the page has not prevented.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { escapes: boolean[] }).escapes)).toEqual([true, true]);
 
   await page.keyboard.press("f");
   await expect(button).toHaveAttribute("aria-label", "Full screen");
@@ -239,6 +267,7 @@ test("full screen is offered before a match, and stays on through loading", asyn
   expect(await inFullscreen(page)).toBe(true);
 });
 
+const PICTURED = [390, 768, 844, 1280];
 const SCREENS = {
   touch: [[390, 844], [844, 390], [360, 740], [430, 900], [431, 900], [520, 900], [521, 900], [700, 900], [768, 1024], [820, 1180], [821, 1180]],
   mouse: [[1001, 768], [1280, 800], [1440, 900]],
@@ -265,12 +294,13 @@ for (const supported of [true, false]) for (const [pointer, sizes] of Object.ent
         expect(box.right, `${name}: ${box.name} is on the screen`).toBeLessThanOrEqual(width);
         if (index) expect(box.left, `${name}: ${box.name} overlaps`).toBeGreaterThanOrEqual(boxes[index - 1]!.right - 0.5);
       }
-      await shoot(page, name);
+      const picture = PICTURED.includes(width) ? shoot : async () => {};
+      await picture(page, name);
       await page.click(".settings summary");
       await expect(page.locator(".narrow-fullscreen")).toBeVisible({ visible: supported && width <= 430 });
-      await shoot(page, `${name}-settings`);
+      await picture(page, `${name}-settings`);
       await page.click(".help summary");
-      await shoot(page, `${name}-controls`);
+      await picture(page, `${name}-controls`);
       await page.click(".help summary");
     }
     if (supported && touch) {
