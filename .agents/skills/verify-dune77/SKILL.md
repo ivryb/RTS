@@ -38,13 +38,12 @@ tests and feature proofs.
 The launch command runs it before driving — it answers "is this instance worth
 driving?" without changing anything.
 
-It loads `/?seed=77&verify=1` in headless Chromium, waits for the match to load,
-and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":7,"buildings":4,"clock":"00:00","tick":0}`.
+It loads `/?seed=77&verify=1&ai=off` in headless Chromium, waits for the match to load,
+and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":8,"buildings":2,"clock":"00:00","tick":0}`.
 The match clock starts only when loading is done, so `clock` reads `00:00`.
 Non-zero exit or `"ok":false` means: wrong server, stale build, or a runtime
-error on the page — fix that first. `units: 7, buildings: 4` is the expected
-opening of the combat-proof encounter (1 Scout Drone, 3 friendly Ghostrunners,
-2 enemy Ghostrunners, 1 enemy Hornet; two Command Centers, two enemy Turrets).
+error on the page — fix that first. `units: 8, buildings: 2` is the expected
+opening: a Command Center, a Scout Drone and 3 Ghostrunners for each side.
 
 ## Drive
 
@@ -55,12 +54,16 @@ Write one-off feature drives as a new spec file there (they double as
 regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
-- `openGame(page, seed?, { render?, titanium? })` — opens `/?seed=N&verify=1`,
+- `openGame(page, seed?, { render?, titanium?, stockpile?, ai? })` — opens `/?seed=N&verify=1`,
   waits until the match has loaded and its clock runs. Before that, raycast
   picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
-  below. `titanium: N` starts every Titanium Deposit at N instead of 16,000 or
-  more, so a Scout can mine one out; the game honours it only with `verify=1`.
+  below. The game honours the rest only with `verify=1`. `titanium: N` starts
+  every Titanium Deposit at N instead of 5,000 or more, so a Scout can mine one
+  out. `stockpile: N` starts the player with N Titanium instead of 250; pass it
+  when a spec trains or builds more than that buys. The enemy only stands there
+  unless the spec passes `ai: true`; then its first wave arrives after about
+  four minutes and an idle player loses soon after.
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
   match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
@@ -92,8 +95,8 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
-`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`; readouts `#unit-roster`, `#unit-status`,
-`#production-queue`, `#match-outcome-title`, `#seed`, `#zoom-level`.
+`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`, `#pause-match`, `#resume-match`; readouts `#unit-roster`, `#unit-status`,
+`#production-queue`, `#titanium-count`, `#match-outcome-title`, `#match-stats`, `#seed`, `#zoom-level`.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is
 read-only diagnostics and inert without the URL param — keep it that way; never
@@ -103,7 +106,8 @@ assertions go through `inspect()`.
 Keyboard shortcuts on `page.keyboard`: `A` attack, `B` build, `M` move, `S`
 stop; `Z` `X` `C` `V` train a Scout Drone, Ghostrunner, Hornet, Behemoth with a
 Command Center selected; `Control+Digit1` sets a control group, `1` recalls it,
-twice centres on it; WASD/arrows and middle drag pan. `Escape` cancels the armed
+twice centres on it; arrows, middle drag and a mouse within 24 px of the edge of
+the map view pan; `P` pauses and resumes. `Escape` cancels the armed
 order, else closes a menu, else deselects. `R` restarts at once after the match
 is resolved; during a match it opens a confirmation, so press it twice.
 
@@ -185,9 +189,14 @@ never delete it during teardown). Standards:
 - A drag box in world coordinates selects nothing (screen axes are world
   diagonals) — use `dragSelectUnits`.
 - The simulation runs in real time inside a Web Worker; there is no time-scale
-  control. Training times: Scout Drone 1 s, Ghostrunner 2 s, Hornet 3 s,
-  Behemoth 4 s (`TRAINING_SECONDS` in `src/sim/production.ts`); a full siege victory takes ~3.5 minutes. Budget
-  waits accordingly (`waitForSnapshot` timeouts).
+  control. Training times: Scout Drone 8 s, Ghostrunner 12 s, Hornet 20 s,
+  Behemoth 35 s (`TRAINING_SECONDS` in `src/sim/production.ts`). With `ai` off,
+  the three starting Ghostrunners alone destroy the enemy Command Center in one
+  to three minutes. Budget waits accordingly (`waitForSnapshot` timeouts).
+- A train or build button the player cannot use has `aria-disabled="true"`, and
+  `page.click` waits until that clears. Use the hotkey to see the message it gives.
+- A pointer parked near the edge of the page pans the view. Park it on the top
+  bar: `page.mouse.move(300, 23)`.
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
 - `loadMatch` rewrites the URL to `?seed=N`, dropping every other param but `dev` — anything

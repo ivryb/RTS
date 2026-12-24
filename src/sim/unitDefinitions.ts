@@ -1,6 +1,7 @@
 export type UnitKind = "ghostrunner" | "scout-drone" | "behemoth" | "hornet";
 
 export interface UnitDefinition {
+  titaniumCost: number;
   maxHealth: number;
   radius: number;
   speed: number;
@@ -15,6 +16,7 @@ export interface UnitDefinition {
 
 export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
   ghostrunner: {
+    titaniumCost: 60,
     maxHealth: 140,
     radius: 0.45,
     speed: 9,
@@ -24,6 +26,7 @@ export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
     attackInterval: 1.1,
   },
   "scout-drone": {
+    titaniumCost: 50,
     maxHealth: 45,
     radius: 0.306,
     speed: 10,
@@ -31,6 +34,7 @@ export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
     attack: "none",
   },
   behemoth: {
+    titaniumCost: 400,
     maxHealth: 900,
     radius: 1.5243228,
     speed: 5,
@@ -43,6 +47,7 @@ export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
     attackInterval: 2,
   },
   hornet: {
+    titaniumCost: 150,
     maxHealth: 180,
     radius: 1.309,
     speed: 8.5,

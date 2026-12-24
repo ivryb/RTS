@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { initializeNavigation } from "../src/sim/navigation";
+import { TRAINING_SECONDS } from "../src/sim/production";
 import { SIMULATION_TICK_SECONDS } from "../src/sim/simulationConstants";
 import { UNIT_DEFINITIONS, type UnitKind } from "../src/sim/unitDefinitions";
 import { LocalUnitSimulation, POSITION_SCALE, toSimPoint, type UnitState } from "../src/sim/units";
@@ -159,9 +160,11 @@ describe("a unit that is attacked", () => {
         rotation: 0,
         rallyPoint: toSimPoint(0, 0),
       }],
+      undefined,
+      { startingTitanium: { player: UNIT_DEFINITIONS.ghostrunner.titaniumCost } },
     );
     expect(simulation.dispatch("player", { type: "train", buildingId: "cc-player", kind: "ghostrunner" }).accepted).toBe(true);
-    run(simulation, 5);
+    run(simulation, TRAINING_SECONDS.ghostrunner + 3);
     const trained = simulation.snapshot().find((u) => u.kind === "ghostrunner" && u.ownerId === "player")!;
     expect(trained).toBeDefined();
     expect(trained).toMatchObject({ order: "idle", moving: false });

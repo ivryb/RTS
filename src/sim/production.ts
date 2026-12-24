@@ -14,10 +14,10 @@ export interface TrainingQueueItem {
 }
 
 export const TRAINING_SECONDS: Record<UnitKind, number> = {
-  "scout-drone": 1,
-  ghostrunner: 2,
-  hornet: 3,
-  behemoth: 4,
+  "scout-drone": 8,
+  ghostrunner: 12,
+  hornet: 20,
+  behemoth: 35,
 };
 
 export const trainingTicks = (kind: UnitKind) =>
@@ -42,15 +42,23 @@ export const scoutDroneCommitment = (
   return commitment;
 };
 
-export const canQueueTraining = (
+export type TrainingBlocker = "queue-full" | "scout-limit" | "titanium";
+
+/** Why a player cannot queue this unit now; undefined when they can. The HUD and the simulation share it. */
+export const trainingBlocker = (
   ownerId: string,
   kind: UnitKind,
   queue: readonly TrainingQueueItem[],
   units: Iterable<ProductionUnit>,
   buildings: Iterable<ProductionBuilding>,
-) => queue.length < MAX_PRODUCTION_QUEUE
-  && (kind !== "scout-drone"
-    || scoutDroneCommitment(ownerId, units, buildings) < MAX_SCOUT_DRONES);
+  titanium: number,
+): TrainingBlocker | undefined => {
+  if (queue.length >= MAX_PRODUCTION_QUEUE) return "queue-full";
+  if (kind === "scout-drone"
+    && scoutDroneCommitment(ownerId, units, buildings) >= MAX_SCOUT_DRONES) return "scout-limit";
+  if (titanium < UNIT_DEFINITIONS[kind].titaniumCost) return "titanium";
+  return undefined;
+};
 
 export const enqueueTraining = (
   queue: TrainingQueueItem[],
@@ -58,11 +66,10 @@ export const enqueueTraining = (
   kind: UnitKind,
 ) => queue.push({ id, kind, progressTicks: 0, totalTicks: trainingTicks(kind) });
 
+/** Removes an item and returns it, so its price can be refunded. */
 export const cancelTraining = (queue: TrainingQueueItem[], itemId: string) => {
   const index = queue.findIndex((item) => item.id === itemId);
-  if (index < 0) return false;
-  queue.splice(index, 1);
-  return true;
+  return index < 0 ? undefined : queue.splice(index, 1)[0];
 };
 
 /** Advances only the active slot and returns it once its build time is complete. */

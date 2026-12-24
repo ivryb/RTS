@@ -10,6 +10,7 @@ const paths = {
   "box-select": "M4 8V4h4M12 4h2M18 4h2v4M20 12v2M20 18v2h-4M12 20h-2M6 20H4v-4M4 12v-1",
   help: "M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.5v.1",
   settings: "M4 7h9m5 0h2M4 17h2m5 0h9M13 4.5v5M6 14.5v5",
+  pause: "M8 5v14M16 5v14",
   rally: "M6 22V3m0 1h13l-3 4 3 4H6M2 22h8",
 };
 

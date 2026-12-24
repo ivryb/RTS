@@ -1,13 +1,25 @@
 import * as THREE from "three";
-import { createCombatProofEncounter } from "./combatProofEncounter";
+import { createCombatProofEncounter, ENEMY_PLAYER_ID } from "./combatProofEncounter";
 import type { GeneratedMap } from "./map";
+import { STARTING_TITANIUM } from "./sim/harvesting";
 import { createTerrain } from "./terrain";
 import { createModelLibrary } from "./modelAssets";
-import { UnitSystem } from "./unitSystem";
+import { LOCAL_PLAYER_ID, UnitSystem } from "./unitSystem";
 import { createEnvironmentProps } from "./environmentProps";
 
-/** `scenery` is the rocks and vegetation, whose meshes the simulation and input never read. */
-export const createWorld = (map: GeneratedMap, { scenery = true } = {}) => {
+export interface WorldOptions {
+  /** The rocks and vegetation, whose meshes the simulation and input never read. */
+  scenery?: boolean;
+  /** Overrides what the player starts with. */
+  startingTitanium?: number;
+  /** Off, the enemy only stands there. */
+  ai?: boolean;
+}
+
+export const createWorld = (
+  map: GeneratedMap,
+  { scenery = true, startingTitanium = STARTING_TITANIUM, ai = true }: WorldOptions = {},
+) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
   world.add(terrain);
@@ -29,6 +41,13 @@ export const createWorld = (map: GeneratedMap, { scenery = true } = {}) => {
     undefined,
     ({ kind }) => models.building(kind),
     models.unit,
+    undefined,
+    undefined,
+    undefined,
+    {
+      startingTitanium: { [LOCAL_PLAYER_ID]: startingTitanium, [ENEMY_PLAYER_ID]: STARTING_TITANIUM },
+      aiPlayerIds: ai ? [ENEMY_PLAYER_ID] : [],
+    },
   );
   world.userData.focus = encounter.focus;
   world.userData.unitSystem = unitSystem;

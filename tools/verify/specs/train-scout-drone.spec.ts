@@ -18,8 +18,8 @@ test("train a Scout Drone from the Command Center", async ({ page }) => {
   await page.screenshot({ path: `${evidenceDir}/queued.jpg`, type: "jpeg", quality: 90 });
 
   const spawned = await waitForSnapshot(page, (snap) =>
-    snap.units.some((unit) => unit.ownerId === "local-player"
-      && unit.kind === "scout-drone"), 30_000);
+    snap.units.filter((unit) => unit.ownerId === "local-player"
+      && unit.kind === "scout-drone").length === 2, 30_000);
   expect(spawned.outcome).toBeUndefined();
   await page.screenshot({ path: `${evidenceDir}/drone-trained.jpg`, type: "jpeg", quality: 90 });
 });

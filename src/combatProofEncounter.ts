@@ -2,7 +2,9 @@ import type { GeneratedMap } from "./map";
 import { BUILDING_CATALOG } from "./buildingCatalog";
 import { BUILDING_DEFINITIONS } from "./sim/construction";
 import { UNIT_DEFINITIONS, type UnitKind } from "./sim/unitDefinitions";
-import type { UnitSpawn, WorldBuilding } from "./unitSystem";
+import { LOCAL_PLAYER_ID, type UnitSpawn, type WorldBuilding } from "./unitSystem";
+
+export const ENEMY_PLAYER_ID = "enemy-player";
 
 /** Encounter units always belong to a player. */
 type OwnedUnitSpawn = UnitSpawn & { ownerId: string };
@@ -13,138 +15,63 @@ export interface CombatProofEncounter {
   buildings: WorldBuilding[];
 }
 
-const pointAt = (
-  origin: { x: number; z: number },
-  forward: { x: number; z: number },
-  side: number,
-  distance: number,
-) => ({
-  x: origin.x + forward.x * distance - forward.z * side,
-  z: origin.z + forward.z * distance + forward.x * side,
-});
-
-const buildingAt = (
-  id: string,
-  kind: WorldBuilding["kind"],
-  ownerId: string,
-  position: { x: number; z: number },
-  rotation: number,
-): WorldBuilding => {
-  const definition = BUILDING_DEFINITIONS[kind];
-  return {
-    id,
-    kind,
-    ownerId,
-    ...position,
-    rotation,
-    radius: definition.radius,
-    attackRadius: definition.attackRadius,
-    health: definition.maxHealth,
-  };
-};
-
 const unitAt = (
   id: string,
   kind: UnitKind,
   ownerId: string,
   position: { x: number; z: number },
-  facing: number,
-  guardMode?: UnitSpawn["guardMode"],
 ): OwnedUnitSpawn => ({
   id,
   kind,
   ownerId,
   ...position,
-  facing,
-  guardMode,
-  pushable: guardMode ? false : kind !== "behemoth",
+  facing: BUILDING_CATALOG["command-center"].defaultRotation,
+  pushable: kind !== "behemoth",
   health: UNIT_DEFINITIONS[kind].maxHealth,
   ...UNIT_DEFINITIONS[kind],
 });
 
-/** Deterministic local proof: a small player opening faces one fortified, non-producing base. */
-export const createCombatProofEncounter = (map: GeneratedMap): CombatProofEncounter => {
-  const player = map.startingLocations[0]!;
-  // Keep the combat proof compact: use the closest expansion instead of a multiplayer base.
-  const enemySite = map.layout.sites.filter(site => site.role === "expansion")
-    .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z)
-      - Math.hypot(b.x - player.x, b.z - player.z))[0];
-  if (!enemySite) throw new Error("Combat proof needs a nearby expansion");
-  const enemy = { x: enemySite.x, z: enemySite.z };
-  const deltaX = enemy.x - player.x;
-  const deltaZ = enemy.z - player.z;
-  const length = Math.hypot(deltaX, deltaZ) || 1;
-  const towardEnemy = { x: deltaX / length, z: deltaZ / length };
-  const towardPlayer = { x: -towardEnemy.x, z: -towardEnemy.z };
-  const enemyFacing = Math.atan2(towardPlayer.x, towardPlayer.z);
-  const commandCenterRotation = BUILDING_CATALOG["command-center"].defaultRotation;
-  // The player's units stand at the door, which faces the camera. On the enemy's side of the
-  // building its radar dish would hide them.
-  const door = { x: Math.sin(commandCenterRotation), z: Math.cos(commandCenterRotation) };
-
+/** One side's opening: a Command Center, and a Scout Drone and three Ghostrunners at its door. */
+const openingAt = (ownerId: string, base: { x: number; z: number }, idPrefix: string, commandCenterId: string) => {
+  const definition = BUILDING_DEFINITIONS["command-center"];
+  const rotation = BUILDING_CATALOG["command-center"].defaultRotation;
+  // The door faces the camera. On the far side the building's radar dish would hide the units.
+  const door = { x: Math.sin(rotation), z: Math.cos(rotation) };
+  const atDoor = (side: number) => ({
+    x: base.x + door.x * 9.4 - door.z * side,
+    z: base.z + door.z * 9.4 + door.x * side,
+  });
+  const building: WorldBuilding = {
+    id: commandCenterId,
+    kind: "command-center",
+    ownerId,
+    ...base,
+    rotation,
+    radius: definition.radius,
+    attackRadius: definition.attackRadius,
+    health: definition.maxHealth,
+  };
   return {
-    focus: { ...player },
-    buildings: [
-      buildingAt(
-        "local-command-center",
-        "command-center",
-        "local-player",
-        player,
-        commandCenterRotation,
-      ),
-      buildingAt(
-        "enemy-command-center",
-        "command-center",
-        "enemy-player",
-        enemy,
-        commandCenterRotation,
-      ),
-      buildingAt(
-        "enemy-turret-left",
-        "turret",
-        "enemy-player",
-        pointAt(enemy, towardPlayer, -5, 9),
-        enemyFacing,
-      ),
-      buildingAt(
-        "enemy-turret-right",
-        "turret",
-        "enemy-player",
-        pointAt(enemy, towardPlayer, 5, 9),
-        enemyFacing,
-      ),
-    ],
+    building,
     units: [
-      unitAt(
-        "scout-drone-1",
-        "scout-drone",
-        "local-player",
-        pointAt(player, door, 3.4, 9.4),
-        commandCenterRotation,
-      ),
-      ...[-1.4, 0, 1.4].map((side, index) => unitAt(
-        `ghostrunner-${index + 1}`,
-        "ghostrunner",
-        "local-player",
-        pointAt(player, door, side, 9.4),
-        commandCenterRotation,
-      )),
-      ...[-2, 2].map((side, index) => unitAt(
-        `enemy-ghostrunner-${index + 1}`,
-        "ghostrunner",
-        "enemy-player",
-        pointAt(enemy, towardPlayer, side, 14),
-        enemyFacing,
-        "hold-position",
-      )),
-      unitAt(
-        "enemy-hornet-1",
-        "hornet",
-        "enemy-player",
-        pointAt(enemy, towardPlayer, 0, 8.5),
-        enemyFacing,
-        "hold-position",
-      ),
+      unitAt(`${idPrefix}scout-drone-1`, "scout-drone", ownerId, atDoor(3.4)),
+      ...[-1.4, 0, 1.4].map((side, index) =>
+        unitAt(`${idPrefix}ghostrunner-${index + 1}`, "ghostrunner", ownerId, atDoor(side))),
     ],
+  };
+};
+
+/** Two equal sides on neighbouring starting bases, each with its own ore the same distance away. */
+export const createCombatProofEncounter = (map: GeneratedMap): CombatProofEncounter => {
+  const [player, ...rivals] = map.startingLocations;
+  // The closest rival base keeps the armies' march short on a map made for six players.
+  const enemy = rivals.sort((a, b) => Math.hypot(a.x - player!.x, a.z - player!.z)
+    - Math.hypot(b.x - player!.x, b.z - player!.z))[0]!;
+  const local = openingAt(LOCAL_PLAYER_ID, player!, "", "local-command-center");
+  const hostile = openingAt(ENEMY_PLAYER_ID, enemy, "enemy-", "enemy-command-center");
+  return {
+    focus: { ...player! },
+    buildings: [local.building, hostile.building],
+    units: [...local.units, ...hostile.units],
   };
 };

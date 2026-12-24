@@ -10,7 +10,9 @@ import {
 } from "./unitActions";
 import type { UnitSystem } from "./unitSystem";
 import { POSITION_SCALE, type BuildingKind } from "./sim/units";
-import { TRAINING_SECONDS } from "./sim/production";
+import { BUILDING_DEFINITIONS } from "./sim/construction";
+import { MAX_SCOUT_DRONES, TRAINING_SECONDS, type TrainingBlocker } from "./sim/production";
+import { UNIT_DEFINITIONS } from "./sim/unitDefinitions";
 import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
 type TargetMode = ActionTargetMode | "attack-any" | "rally";
@@ -20,6 +22,7 @@ type TouchDrag = "pan" | "box-select";
 const DEFAULT_TOUCH_DRAG: TouchDrag = "pan";
 
 const DOUBLE_PRESS_MS = 350;
+const NOTICE_MS = 2_500;
 /** How far a press may wander and still count as a click; a fingertip rolls more than a mouse. */
 const CLICK_SLOP = { mouse: 5, touch: 12 };
 
@@ -42,6 +45,10 @@ export function resolveAttackTarget(
   }
   return issued;
 }
+
+/** Tells the player what a unit or building waits for. */
+const titaniumShortfall = (name: string, cost: number, titanium: number) =>
+  `${name} needs ${(cost - titanium).toLocaleString()} more Titanium`;
 
 export const formatAttackDamage = (damage: number) => `Attack ${damage}`;
 
@@ -101,6 +108,8 @@ export class UnitInput {
   private buildMenuOpen = false;
   private buildPending = false;
   private pointerInside = false;
+  /** What the view centred on when the aim was last drawn. */
+  private readonly aimedFrom = new THREE.Vector3();
   private lastPointerX = 0;
   private lastPointerY = 0;
   private downX = 0;
@@ -116,6 +125,8 @@ export class UnitInput {
   private productionQueueSignature = "";
   private productionQueueSlots: { button: HTMLButtonElement; label: HTMLSpanElement }[] = [];
   private renderedHudState = "";
+  /** Why the last order was refused; it takes the status line for a moment. */
+  private notice?: { text: string; until: number };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -184,6 +195,9 @@ export class UnitInput {
       portrait.alt = "";
       portrait.className = "command-portrait";
       button.prepend(portrait);
+      const { titaniumCost } = BUILDING_DEFINITIONS[kind];
+      button.querySelector("b")!.textContent = `${titaniumCost} Ti`;
+      button.title = `Build ${BUILDING_CATALOG[kind].name} · ${button.querySelector("kbd")?.textContent} · ${titaniumCost} Titanium`;
       button.addEventListener("click", () => this.setPlacementKind(kind));
     }
     for (const [kind, button] of Object.entries(this.trainButtons) as [
@@ -198,7 +212,9 @@ export class UnitInput {
       const key = document.createElement("kbd");
       key.textContent = TRAIN_HOTKEYS[kind].replace("Key", "");
       button.append(key);
-      button.title = `Train ${UNIT_CATALOG[kind].name} · ${key.textContent} · ${TRAINING_SECONDS[kind]} seconds`;
+      const { titaniumCost } = UNIT_DEFINITIONS[kind];
+      button.querySelector("b")!.textContent = `${titaniumCost} Ti`;
+      button.title = `Train ${UNIT_CATALOG[kind].name} · ${key.textContent} · ${titaniumCost} Titanium · ${TRAINING_SECONDS[kind]} seconds`;
       const duration = button.querySelector("small");
       if (duration) duration.textContent = `${TRAINING_SECONDS[kind]}s`;
       button.addEventListener("click", () => this.train(kind));
@@ -226,8 +242,17 @@ export class UnitInput {
 
   update() {
     const system = this.unitSystem();
+    // The ground slides under a pointer that rests at the screen's edge.
+    if (this.aiming && !this.aimedFrom.equals(this.view.focusPoint)) {
+      this.aimedFrom.copy(this.view.focusPoint);
+      this.showAttackGroundPreview();
+      this.showConstructionPreview();
+    }
+    if (this.notice && performance.now() >= this.notice.until) this.notice = undefined;
     const hudState = [
       system?.hudRevision ?? 0,
+      system?.titanium ?? 0,
+      this.notice?.text ?? "",
       this.targetMode ?? "",
       this.placementKind ?? "",
       Number(this.buildMenuOpen),
@@ -392,15 +417,16 @@ export class UnitInput {
     if (!hasScout && (this.placementKind || this.buildMenuOpen)) this.cancelBuild();
     this.buttons.build.hidden = !hasScout;
     this.buttons.build.setAttribute("aria-pressed", String(this.buildMenuOpen));
-    for (const button of Object.values(this.buildKindButtons)) {
+    for (const [kind, button] of Object.entries(this.buildKindButtons) as [BuildingKind, HTMLButtonElement][]) {
       button.hidden = !hasScout || !this.buildMenuOpen;
+      this.setBlocked(button, this.canAfford(kind) ? undefined : "titanium");
     }
     for (const [kind, button] of Object.entries(this.trainButtons) as [
       UnitKind,
       HTMLButtonElement,
     ][]) {
       button.hidden = !commandCenter;
-      button.disabled = !system?.canTrainSelected(kind);
+      this.setBlocked(button, system?.trainingBlockerSelected(kind));
     }
     this.rallyButton.hidden = !commandCenter;
     this.rallyButton.setAttribute("aria-pressed", String(this.targetMode === "rally"));
@@ -478,7 +504,9 @@ export class UnitInput {
           : constructing
             ? `${constructing} constructing`
           : "";
-    this.status.textContent = [activity, this.selectedControlGroup()].filter(Boolean).join(" · ");
+    this.status.textContent = this.notice?.text
+      ?? [activity, this.selectedControlGroup()].filter(Boolean).join(" · ");
+    this.status.classList.toggle("is-notice", Boolean(this.notice));
     // Status changes must not resize the selection panel when orders start or finish.
     this.status.hidden = false;
   }
@@ -682,8 +710,38 @@ export class UnitInput {
   }
 
   private train(kind: UnitKind) {
-    this.unitSystem()?.trainSelected(kind);
+    const system = this.unitSystem();
+    const blocker = system?.trainingBlockerSelected(kind);
+    if (system && blocker) {
+      const { name } = UNIT_CATALOG[kind];
+      const reasons: Record<TrainingBlocker, string> = {
+        "queue-full": "The training queue is full",
+        "scout-limit": `${MAX_SCOUT_DRONES} Scout Drones is the limit`,
+        titanium: titaniumShortfall(name, UNIT_DEFINITIONS[kind].titaniumCost, system.titanium),
+      };
+      this.showNotice(reasons[blocker]);
+    } else system?.trainSelected(kind);
     this.update();
+  }
+
+  private canAfford(kind: BuildingKind) {
+    return (this.unitSystem()?.titanium ?? 0) >= BUILDING_DEFINITIONS[kind].titaniumCost;
+  }
+
+  /** Dims a button but leaves it clickable, because pressing it says what is missing. */
+  private setBlocked(button: HTMLButtonElement, blocker?: TrainingBlocker) {
+    button.setAttribute("aria-disabled", String(Boolean(blocker)));
+    button.classList.toggle("is-unaffordable", blocker === "titanium");
+  }
+
+  private showNotice(text: string) {
+    this.notice = { text, until: performance.now() + NOTICE_MS };
+  }
+
+  private showBuildingShortfall(kind: BuildingKind) {
+    this.showNotice(titaniumShortfall(
+      BUILDING_CATALOG[kind].name, BUILDING_DEFINITIONS[kind].titaniumCost, this.unitSystem()?.titanium ?? 0,
+    ));
   }
 
   private assignControlGroup(digit: string) {
@@ -765,6 +823,11 @@ export class UnitInput {
   }
 
   private setPlacementKind(kind: BuildingKind) {
+    if (!this.canAfford(kind)) {
+      this.showBuildingShortfall(kind);
+      this.update();
+      return;
+    }
     this.targetMode = undefined;
     this.canvas.classList.remove("is-attacking");
     this.placementKind = kind;
@@ -792,6 +855,12 @@ export class UnitInput {
     const system = this.unitSystem();
     const kind = this.placementKind;
     if (!system || !kind || this.buildPending) return;
+    // The Titanium may have gone to a unit since the building was chosen.
+    if (!this.canAfford(kind)) {
+      this.showBuildingShortfall(kind);
+      this.update();
+      return;
+    }
     const point = this.groundPoint(clientX, clientY);
     if (!point) return;
     this.buildPending = true;

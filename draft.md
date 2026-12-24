@@ -28,42 +28,55 @@ One shared faction is enough for the first playable version. Asymmetry should co
 
 ## Implemented now
 
-### Combat proof
+### Skirmish
 
-The repository contains a deterministic 1v1 combat proof. It is playable, but it is not yet a complete skirmish.
+The game opens a deterministic 1v1 skirmish against a computer opponent.
 
-- The player starts with one Command Center, one Scout Drone, and three Ghostrunners.
-- The enemy has one Command Center, two Turrets, two Ghostrunners, and one Hornet.
-- Enemy guards hold position and attack targets that enter range. There is no strategic AI.
+- Both sides start with one Command Center, one Scout Drone, three Ghostrunners, and 250 Titanium, on neighbouring starting bases with equal ore.
+- Units and buildings cost Titanium. A queued unit is paid for at once and refunded in full when cancelled; a building is paid for when its site is placed.
 - Command Centers train all four current unit types through independent five-slot queues.
 - Scout Drones construct Turrets and additional Command Centers on valid terrain.
 - Scouts harvest finite Titanium Deposits and haul cargo to completed friendly Command Centers.
 - Units can move, attack, and stop. Command Centers have selectable rally points.
 - Combat, construction, production, deaths, and match results are authoritative simulation events.
 - Destroying the enemy's final active or unfinished Command Center wins. Simultaneous elimination is a draw.
-- The same seeded encounter can restart after resolution.
+- The result shows the match time, Titanium mined, units trained and lost, and enemy units destroyed. The same seeded match can be played again.
+- The match can be paused and resumed.
 
-There are no resource costs, fog of war, roads, water, or strategic AI yet. Titanium collection is playable; spending and economy balance are deferred. Training time temporarily replaces unit cost.
+There is no Energy, fog of war, roads, or water yet.
+
+### Computer opponent
+
+The opponent gives the same orders a player can, under the same prices and limits, and sees what a player sees while there is no fog of war. It decides once a second from the state of the match alone, so equal matches stay equal.
+
+- **Economy:** it trains up to three Scout Drones, keeps them on the nearest ore, and builds another Command Center when the ore at home runs low or its Titanium piles up.
+- **Defense:** it builds up to two Turrets once its army has started, and sends whoever is at home against raiders.
+- **Army:** Ghostrunners and Hornets first, Behemoths after three minutes.
+- **Offense:** a first wave of five leaves after three and a half minutes. Each later wave is three units larger, up to twenty, and gathers short of the enemy base before it strikes. Reinforcements follow in groups, and a wave that is clearly losing goes home. With a decisive advantage the whole army attacks.
+
+There is one difficulty level.
 
 ### Current units
 
-| Unit | Role | Health | Speed | Weapon |
-| --- | --- | ---: | ---: | --- |
-| Ghostrunner | Fast melee attacker | 140 | 9 | 20 damage every 1.1 seconds |
-| Scout Drone | Unarmed scout, builder, and miner | 45 | 10 | None |
-| Hornet | Flying ranged attacker | 180 | 8.5 | 30 damage every 0.8 seconds, range 14 |
-| Behemoth | Heavy tracked siege unit | 900 | 5 | 140 area damage every 2 seconds, range 7 to 22, radius 4 |
+| Unit | Role | Titanium | Training | Health | Speed | Weapon |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Ghostrunner | Fast melee attacker | 60 | 12 seconds | 140 | 9 | 20 damage every 1.1 seconds |
+| Scout Drone | Unarmed scout, builder, and miner | 50 | 8 seconds | 45 | 10 | None |
+| Hornet | Flying ranged attacker | 150 | 20 seconds | 180 | 8.5 | 30 damage every 0.8 seconds, range 14 |
+| Behemoth | Heavy tracked siege unit | 400 | 35 seconds | 900 | 5 | 140 area damage every 2 seconds, range 7 to 22, radius 4 |
 
 The Behemoth uses attack-ground and damages friendly units and buildings inside its blast. The Hornet fires directly at units and buildings. The Ghostrunner uses model animations for idle, movement, attack, and death.
 
-Current training times are 1 second for a Scout Drone, 2 for a Ghostrunner, 3 for a Hornet, and 4 for a Behemoth. A player may have at most three Scout Drones alive or queued.
+A player may have at most three Scout Drones alive or queued.
 
 ### Current buildings
 
-| Building | Role | Health | Construction | Weapon |
-| --- | --- | ---: | ---: | --- |
-| Command Center | Trains units, accepts Titanium deliveries, and anchors defeat | 2,500 | 60 seconds | None |
-| Turret | Simple defensive structure | 900 | 10 seconds | 25 damage every 0.6 seconds, range 18 |
+| Building | Role | Titanium | Health | Construction | Weapon |
+| --- | --- | ---: | ---: | ---: | --- |
+| Command Center | Trains units, accepts Titanium deliveries, and anchors defeat | 600 | 2,500 | 60 seconds | None |
+| Turret | Simple defensive structure | 150 | 600 | 10 seconds | 25 damage every 0.6 seconds, range 18 |
+
+At equal Titanium the units counter each other: Ghostrunners beat Hornets and swarm Behemoths, Hornets lose to Behemoths' blasts, Turrets stop Ghostrunners and Hornets, and a Behemoth outranges Turrets. The Turret had 900 health while everything was free. At 150 Titanium that stalled matches, so it now has 600: it still wins an equal fight, and an army of twice its price takes it down.
 
 A Scout Drone creates a vulnerable construction site and travels to its edge. Construction pauses if the assigned drone moves, stops, or dies. Any friendly Scout Drone can resume the site. A completed Turret automatically attacks the nearest hostile unit in range. Direct-fire projectile damage resolves on the deterministic impact tick, when the rendered projectile reaches its target. Turret projectiles use the Hornet's glow treatment at a heavier scale.
 
@@ -75,13 +88,17 @@ Select a Scout and right-click a Titanium Deposit. The Scout travels to an acces
 
 A new Command Center near ore shortens later hauling trips. Unfinished and enemy buildings cannot accept deliveries. A worker without an available drop-off waits with its cargo. Move, stop, or build orders interrupt harvesting without deleting carried ore; a later gather order resumes the work. A destroyed worker loses its cargo. Depletion stops extraction while retaining the rock footprint.
 
+A deposit holds 5,000 Titanium, and a contested one 7,500. Three Scout Drones empty a starting deposit in about ten minutes.
+
 Starting bases and expansions have deposits with nearby clear ground for Command Centers. Every deposit is a Three knuckles outcrop in one of three variants: three rock masses that touch, with a tan sandstone crust and dark, silver-veined ore faces. A depleted deposit keeps its shape and turns all tan ([Titanium Deposit](docs/titanium_deposit.md)). There is no separate mine building.
 
 ### Current controls and presentation
 
 - Left click or drag to select. Shift adds to the selection.
 - Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
-- `A`, `B`, `M`, and `S` select attack, build, move, and stop actions.
+- `A`, `B`, `M`, and `S` select attack, build, move, and stop actions; `Z`, `X`, `C`, and `V` train units.
+- Arrow keys, the screen edge, a middle drag, and two fingers move the view. No letter does, so letters are free for orders.
+- `P` pauses.
 - Selection rings, range boundaries, health bars, projectiles, and animations present authoritative state without deciding outcomes.
 
 See `README.md` for the complete controls.
@@ -90,7 +107,7 @@ See `README.md` for the complete controls.
 
 The game uses seeded Shifting Frontiers from the terrain hub, including shared rock/sand rendering and embedded outcrops. Its territory graph places sites, elevations, mountains and ramps before shaping the surface.
 
-The current encounter uses six-player terrain for a local 1v1 combat proof. The enemy occupies the nearest expansion instead of another player start, keeping combat testing nearby. All units, including Scout Drones and Hornets, obey ground routes around mountains and across usable ramps. Rendering and Recast share the elevation mesh and blocked-rock mask.
+The skirmish is played by two sides on six-player terrain. The enemy takes the player start nearest to the player's, so the armies meet soon and the rest of the map is open for expansion. All units, including Scout Drones and Hornets, obey ground routes around mountains and across usable ramps. Rendering and Recast share the elevation mesh and blocked-rock mask.
 
 Roads, water, ruins and vegetation remain planned match layers. See [terrain generation](docs/terrain_generation.md) for ownership and validation.
 
@@ -109,14 +126,13 @@ Production code lives under `src/`. Maintained visual and asset utilities live u
 
 ### First complete skirmish
 
-The next goal is a repeatable match against a basic strategic AI. It should add:
+The skirmish against the computer opponent works. A complete one should add:
 
-- Energy and Titanium economy
-- Resource costs and harvesting balance
+- Energy
 - Solar Arrays and at least one military production building
 - Fog of war and exploration
-- Roads, water, and resource-driven expansion
-- Strategic AI that can build, produce, defend, scout, and attack
+- Roads and water
+- Difficulty levels, and an opponent that scouts once there is fog of war
 - Six to eight combat units introduced in small batches
 - One clear victory condition based on Command Centers
 
@@ -126,7 +142,7 @@ The slice succeeds when fighting the AI for ten to fifteen minutes produces mean
 
 The economy has two resources.
 
-**Titanium** will pay for units, buildings, repairs, and upgrades. Scout Drones harvest finite deposits and deliver to completed Command Centers. Players expand by building new Command Centers closer to fresh ore. Deposits should last long enough to avoid constant reassignment but eventually force expansion.
+**Titanium** pays for units and buildings, and will pay for repairs and upgrades. Scout Drones harvest finite deposits and deliver to completed Command Centers. Players expand by building new Command Centers closer to fresh ore. Deposits should last long enough to avoid constant reassignment but eventually force expansion.
 
 **Energy** comes from the Command Center and power structures. The preferred model is capacity rather than a second stockpile: advanced buildings and units reserve power while active. This needs a prototype before it becomes final.
 
@@ -233,7 +249,7 @@ Blender Python generators build the models, rigs, and animations; each one is re
 ## Open decisions
 
 1. Should energy be capacity, a stockpile, or a hybrid?
-2. How quickly should Titanium Deposits deplete?
+2. Is a starting deposit that lasts about ten minutes the right push to expand?
 3. What information remains visible for enemy buildings under fog?
 4. How should roads and water change movement without making pathfinding brittle?
 5. Which two additional units make the first skirmish strategically complete?

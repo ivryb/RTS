@@ -10,6 +10,19 @@ const WHEEL_GESTURE_GAP_MS = 200;
 /** `WheelEvent.DOM_DELTA_PIXEL`, which does not exist outside a browser. */
 const PIXEL_MODE = 0;
 
+/** The arrow keys' speed, and the screen edge's at full push, in metres a second at zoom 1. */
+const PAN_SPEED = 34;
+/** How close to the edge of the map view a mouse pans it, in CSS pixels. */
+const EDGE_BAND = 24;
+/** Over the HUD only the very edge of the window pans, so reaching for a button never does. */
+const HUD_EDGE_BAND = 2;
+/** The bar across the top covers that edge, so the band starts below it. */
+const TOP_BAR_HEIGHT = 46;
+
+/** How hard the screen edge pushes the view, eased from 0 at the band's inner side to 1 at the edge. */
+export const edgePush = (distance: number, band: number) =>
+  1 - THREE.MathUtils.smoothstep(distance, 0, band);
+
 /** What an unmodified wheel event does. `auto` zooms with a mouse wheel and pans with a trackpad. */
 export const SCROLL_MODES = ["auto", "zoom", "pan"] as const;
 export type ScrollMode = typeof SCROLL_MODES[number];
@@ -51,6 +64,8 @@ export class MapCamera {
   private readonly keys = new Set<string>();
   /** Pointers that move the view: a held middle button, and every finger on the canvas. */
   private readonly pointers = new Map<number, { x: number; y: number }>();
+  /** Where a mouse at the screen's edge pushes the view, right and up the screen. */
+  private readonly edge = new THREE.Vector2();
   private terrain?: TerrainSurface;
   private wheelIsMouse = true;
   private lastWheel = -Infinity;
@@ -68,13 +83,12 @@ export class MapCamera {
   }
 
   update(deltaSeconds: number) {
-    if (this.keys.size === 0) return;
-    const held = (...codes: string[]) => Number(codes.some((code) => this.keys.has(code)));
-    const distance = (34 / this.camera.zoom) * deltaSeconds;
-    this.pan(
-      (held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft")) * distance,
-      (held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown")) * distance,
-    );
+    const held = (code: string) => Number(this.keys.has(code));
+    const right = THREE.MathUtils.clamp(held("ArrowRight") - held("ArrowLeft") + this.edge.x, -1, 1);
+    const up = THREE.MathUtils.clamp(held("ArrowUp") - held("ArrowDown") + this.edge.y, -1, 1);
+    if (!right && !up) return;
+    const distance = (PAN_SPEED / this.camera.zoom) * deltaSeconds;
+    this.pan(right * distance, up * distance);
   }
 
   /** Centres a ground point at the default zoom. */
@@ -152,7 +166,7 @@ export class MapCamera {
     this.bindSafariPinch();
 
     window.addEventListener("keydown", (event) => {
-      // macOS never reports the keyup of a key held with Cmd, so Cmd+D would pan forever.
+      // macOS never reports the keyup of a key held with Cmd, so Cmd+Right would pan forever.
       if (event.metaKey || event.ctrlKey || event.altKey) {
         this.keys.clear();
         return;
@@ -162,8 +176,16 @@ export class MapCamera {
       this.keys.add(event.code);
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
-    window.addEventListener("blur", () => this.keys.clear());
-    document.addEventListener("visibilitychange", () => this.keys.clear());
+    for (const type of ["pointermove", "pointerdown", "pointerup"] as const) {
+      window.addEventListener(type, this.pushAtEdge);
+    }
+    const letGo = () => {
+      this.keys.clear();
+      this.edge.set(0, 0);
+    };
+    window.addEventListener("blur", letGo);
+    document.addEventListener("visibilitychange", letGo);
+    document.documentElement.addEventListener("pointerleave", () => this.edge.set(0, 0));
     window.addEventListener("resize", this.resize);
   }
 
@@ -178,6 +200,20 @@ export class MapCamera {
     if (event.pointerType !== "touch") this.canvas.classList.add("is-panning");
     this.dragBy(after.x - before.x, after.y - before.y);
     if (before.distance && after.distance) this.zoomAt(after.x, after.y, after.distance / before.distance);
+  };
+
+  private pushAtEdge = (event: PointerEvent) => {
+    this.edge.set(0, 0);
+    // A held button is a drag, whose start must stay where it is on the screen.
+    if (event.pointerType !== "mouse" || event.buttons
+      || !(event.target instanceof Element) || event.target.closest("dialog")) return;
+    const { clientX: x, clientY: y } = event;
+    const overMap = event.target === this.canvas;
+    const band = overMap ? EDGE_BAND : HUD_EDGE_BAND;
+    this.edge.set(
+      edgePush(window.innerWidth - 1 - x, band) - edgePush(x, band),
+      edgePush(overMap ? y - TOP_BAR_HEIGHT : y, band) - edgePush(window.innerHeight - 1 - y, band),
+    );
   };
 
   /** The middle of the held pointers and how far apart the first two are; 0 for a single one. */

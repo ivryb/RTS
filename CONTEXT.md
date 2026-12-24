@@ -4,9 +4,19 @@ Dune77 is a fast browser RTS whose gameplay is developed through focused playabl
 
 ## Language
 
-**Combat proof**:
-A short playable encounter that proves selection, Scout Drone harvesting and construction, time-based unit production, and combat against a preconfigured enemy force and base. It collects Titanium but does not yet price construction or training, or include a strategic AI opponent.
+**Skirmish**:
+The playable match: two sides with equal openings mine Titanium, build, train and fight until one has no Command Center left. The code that lays out its opening still carries the earlier name, combat proof.
 _Avoid_: MVP match, full game loop
+
+**Computer opponent**:
+The player the game controls. It gives the same orders as a person, under the same prices and limits.
+_Avoid_: Bot, enemy guards
+
+**Stockpile**:
+The delivered Titanium a player can spend. Queuing a unit or placing a building takes its price from it; cancelling a queued unit returns the full price.
+
+**Wave**:
+The group of units the computer opponent sends to attack together.
 
 **Scout Drone**:
 The player's unarmed scout, builder, and miner. Its current movement follows ground navigation, despite its hovering appearance. It creates and works on construction sites, harvests Titanium Deposits, and carries ore to completed friendly Command Centers. It is produced by the Command Center.
@@ -22,12 +32,8 @@ Ore carried by a Scout. It enters the player stockpile only after delivery to a 
 A vulnerable, incomplete building created by a Scout Drone's build order. It becomes operational only after a Scout Drone finishes constructing it.
 _Avoid_: Orbital drop, instant building
 
-**Time-based production**:
-The combat proof's temporary production model: the Command Center can train every currently playable unit, with stronger units occupying its production queue for longer. Time substitutes for resource costs until the economy is introduced.
-_Avoid_: Free production, final economy
-
 **Orbital deployment**:
-A deferred alternative in which buildings arrive from orbit instead of being built on the ground. It is not part of the combat proof.
+A deferred alternative in which buildings arrive from orbit instead of being built on the ground. It is not part of the game.
 
 **Elevated mass**:
 A major connected area above the surrounding ground. Its height, landform type, walkability, and material are separate properties.

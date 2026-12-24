@@ -27,7 +27,7 @@ test("the match clock waits for loading, and a restart loads again from 00:00", 
   expect(await atReady()).toEqual({ clock: "00:00", tick: 0 });
   await expect(loading).toBeHidden();
   await waitForSnapshot(page, ({ tick }) => tick > 5);
-  expect((await snapshot(page)).units).toHaveLength(7);
+  expect((await snapshot(page)).units).toHaveLength(8);
 });
 
 test("a match that cannot load says so and offers another try", async ({ page }) => {

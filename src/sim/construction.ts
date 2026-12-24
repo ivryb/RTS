@@ -6,6 +6,7 @@ import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 export const TURRET_TURN_RESPONSIVENESS = 8;
 
 export interface BuildingDefinition {
+  titaniumCost: number;
   maxHealth: number;
   radius: number;
   attackRadius: number;
@@ -20,13 +21,15 @@ export interface BuildingDefinition {
 
 export const BUILDING_DEFINITIONS: Record<BuildingKind, BuildingDefinition> = {
   "command-center": {
+    titaniumCost: 600,
     maxHealth: 2_500,
     radius: 5.58,
     attackRadius: 5,
     constructionSeconds: 60,
   },
   turret: {
-    maxHealth: 900,
+    titaniumCost: 150,
+    maxHealth: 600,
     radius: 1.8,
     attackRadius: 1.5,
     constructionSeconds: 10,

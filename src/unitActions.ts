@@ -14,7 +14,7 @@ export const UNIT_ACTIONS: Record<UnitActionId, {
   build: { hotkey: "KeyB" },
 };
 
-/** The bottom row, in the order of the buttons: `W`, `A`, `S` and `D` pan the camera. */
+/** The keyboard's bottom row, in the order of the buttons. */
 export const TRAIN_HOTKEYS: Record<UnitKind, `Key${string}`> = {
   "scout-drone": "KeyZ",
   ghostrunner: "KeyX",

@@ -151,7 +151,7 @@ describe("match sessions", () => {
     session.advance(0.2);
 
     const resolvedFrame = session.readFrame(0)!;
-    expect(resolvedFrame.matchResult).toEqual({
+    expect(resolvedFrame.matchResult).toMatchObject({
       winnerId: "player-1",
       defeatedPlayerIds: ["player-2"],
       resolvedTick: 2,

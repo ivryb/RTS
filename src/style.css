@@ -176,26 +176,35 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   color: #ddd;
 }
 
-.match-bar summary {
+.match-bar summary, .pause-match {
   display: flex;
   align-items: center;
   gap: 8px;
   list-style: none;
   padding: 8px 0 8px 14px;
+  border: 0;
   border-left: 1px solid #444;
 }
+
+.pause-match {
+  background: none;
+  color: #ddd;
+  font-size: 12px;
+}
+
+.pause-match:disabled { opacity: .4; }
 
 .match-bar summary::-webkit-details-marker {
   display: none;
 }
 
-.match-bar summary svg {
+.match-bar summary svg, .pause-match svg {
   width: 18px;
   height: 18px;
 }
 
 /* The key hint is already a question mark; the icon takes over where the hint is dropped. */
-.help summary svg {
+.help summary svg, .pause-match svg {
   display: none;
 }
 
@@ -281,7 +290,7 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   margin-bottom: 14px;
 }
 
-.settings button, .match-outcome button, #confirm-restart {
+.settings button, .match-outcome button, #confirm-restart, #resume-match {
   background: #e3e3df;
   color: #101010;
   border: 1px solid white;
@@ -500,7 +509,7 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   transition: background 100ms, border-color 100ms;
 }
 
-.action-grid button:hover:not(:disabled), .action-grid button[aria-pressed=true] {
+.action-grid button:hover:not([aria-disabled=true]), .action-grid button[aria-pressed=true] {
   border-color: #eee;
   background: #484848;
 }
@@ -513,13 +522,17 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   background: #fff;
 }
 
-.action-grid button:active:not(:disabled) {
+.action-grid button:active:not([aria-disabled=true]) {
   background: #666;
 }
 
-.action-grid button:disabled {
-  opacity: .35;
+.action-grid button[aria-disabled=true] {
   cursor: not-allowed;
+}
+
+/* The price stays readable on a blocked button: it is what the player waits for. */
+.action-grid button[aria-disabled=true] > :not(b) {
+  opacity: .35;
 }
 
 .action-grid svg {
@@ -556,6 +569,26 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   color: #fff;
   text-shadow: 0 1px 3px #000;
 }
+
+.action-grid b {
+  position: relative;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #000b;
+  color: var(--ore-color);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-grid .is-unaffordable b, #unit-status.is-notice,
+body:has(#unit-status.is-notice) .titanium-stockpile strong {
+  color: var(--attack-color);
+}
+
+/* One line each, so the price above the name clears the time and the key. */
+.action-grid [data-train-kind] span { white-space: nowrap; }
 
 /* Training time, across from its key. */
 .action-grid small {
@@ -672,12 +705,12 @@ kbd {
   font-family: inherit;
 }
 
-.help kbd {
+.help kbd, .pause-match kbd {
   padding: 0 4px;
   border: 1px solid #777;
 }
 
-.restart-confirm {
+.restart-confirm, .pause-menu {
   width: min(340px, calc(100vw - 32px));
   padding: 22px;
   background: #161616;
@@ -686,12 +719,20 @@ kbd {
   box-shadow: 0 20px 70px #0009;
 }
 
-.restart-confirm::backdrop { background: #0005; }
+.restart-confirm::backdrop, .pause-menu::backdrop { background: #0005; }
+
+.pause-menu[open] {
+  display: grid;
+  gap: 18px;
+  text-align: center;
+}
+
+.pause-menu strong { font-size: 24px; font-weight: 500; }
 .restart-confirm strong { font-size: 16px; font-weight: 600; }
 .restart-confirm p { margin: 8px 0 20px; color: #bbb; font-size: 13px; }
 .restart-confirm div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.restart-confirm button {
+.restart-confirm button, #resume-match {
   min-height: 44px;
   font-size: 13px;
 }
@@ -701,7 +742,7 @@ kbd {
   border: 1px solid #666;
 }
 
-.restart-confirm kbd {
+.restart-confirm kbd, .pause-menu kbd {
   margin-left: 6px;
   opacity: .6;
 }
@@ -738,6 +779,22 @@ kbd {
   line-height: 1.6;
 }
 
+.match-outcome dl {
+  margin: 20px 0 24px;
+  border-top: 1px solid #3a3a3a;
+  font-size: 13px;
+}
+
+.match-outcome dl div {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 2px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.match-outcome dt { color: #bbb; }
+.match-outcome dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 .match-outcome kbd {
   margin-left: 10px;
   opacity: .6;
@@ -763,16 +820,16 @@ kbd {
 
 /* A finger needs 44 px. Compact windows get the same sizes, since most of them are touch screens. */
 @media (pointer: coarse), (max-width: 1000px) {
-  .match-bar summary {
+  .match-bar summary, .pause-match {
     min-width: 44px;
     min-height: 44px;
     justify-content: center;
     padding: 0 8px;
   }
-  .match-bar summary kbd {
+  .match-bar summary kbd, .pause-match kbd {
     display: none;
   }
-  .help summary svg {
+  .help summary svg, .pause-match svg {
     display: block;
   }
   .settings button, .settings select, .match-outcome button {
@@ -792,7 +849,7 @@ kbd {
   .production-queue { grid-template-columns: repeat(2, 44px); }
   .production-slot { width: 44px; height: 44px; }
   /* Key hints mean nothing without a keyboard. */
-  .action-grid kbd, .match-outcome kbd, .restart-confirm kbd { display: none; }
+  .action-grid kbd, .match-outcome kbd, .restart-confirm kbd, .pause-menu kbd { display: none; }
 }
 
 @media (pointer: fine) {
@@ -807,7 +864,7 @@ kbd {
     font-size: 14px;
     letter-spacing: .08em;
   }
-  .match-bar summary span, .titanium-label, .force-count {
+  .match-bar summary span, .pause-match span, .titanium-label, .force-count {
     display: none;
   }
   .match-status { gap: 6px; }

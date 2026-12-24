@@ -23,6 +23,11 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let previousTime = performance.now();
 let accumulator = 0;
 
+const stopClock = () => {
+  clearInterval(timer);
+  timer = undefined;
+};
+
 const publishFrame = () => {
   if (!simulation) return;
   const frame: MatchFrame = {
@@ -55,10 +60,7 @@ const pump = () => {
     }
   }
   if (stepped) publishFrame();
-  if (simulation.matchResult && timer) {
-    clearInterval(timer);
-    timer = undefined;
-  }
+  if (simulation.matchResult) stopClock();
 };
 
 scope.onmessage = async ({ data }) => {
@@ -75,6 +77,10 @@ scope.onmessage = async ({ data }) => {
     previousTime = performance.now();
     accumulator = 0;
     timer ??= setInterval(pump, 25);
+    return;
+  }
+  if (data.type === "pause") {
+    stopClock();
     return;
   }
   const result = simulation.dispatch(playerId, data.command);

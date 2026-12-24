@@ -581,7 +581,9 @@ if (shot in stripShots) {
     map,
     [],
     [],
-    new LocalMatchSession("local-player", new LocalUnitSimulation(scouts, [], map)),
+    new LocalMatchSession("local-player", new LocalUnitSimulation(scouts, [], map, {
+      startingTitanium: { "local-player": BUILDING_DEFINITIONS[kind].titaniumCost },
+    })),
     ({ kind: building }) => models.building(building),
     models.unit,
   );
