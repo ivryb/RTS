@@ -82,6 +82,15 @@ export type RallyPoint = SimPoint & { depositId?: string };
 
 export type UnitOrder = "idle" | "move" | "attack-move" | "attack" | "attack-ground" | "build" | "gather";
 
+export type QueuedOrder =
+  /** `slot` is the unit's own place in the formation around the target. */
+  | { type: "move" | "attack-move"; target: SimPoint; slot: SimPoint }
+  | { type: "attack"; targetId: string }
+  | { type: "attack-ground"; target: SimPoint }
+  | { type: "gather"; depositId: string }
+  /** The site is placed and paid for when the order is given, so it may be gone by its turn. */
+  | { type: "build"; buildingId: string };
+
 export interface UnitState {
   id: string;
   kind: UnitKind;
@@ -111,6 +120,10 @@ export interface UnitState {
    * order then "attack" or "attack-ground", until it arrives or is told something else.
    */
   attackMoveTarget?: SimPoint;
+  /** Where a move or an attack-move was ordered to. Each unit of a group heads for its own place around it. */
+  destination?: SimPoint;
+  /** What to do once the current order is over, next first. */
+  queuedOrders?: QueuedOrder[];
   constructionTargetId?: string;
   formationPosition?: SimPoint;
   guardMode?: "hold-position";
@@ -118,7 +131,12 @@ export interface UnitState {
   harvest?: HarvestState;
 }
 
-export interface MoveCommand {
+/** An order that Shift can append to what the units are already doing, instead of replacing it. */
+interface Queueable {
+  queue?: boolean;
+}
+
+export interface MoveCommand extends Queueable {
   type: "move";
   commandId?: string;
   unitIds: string[];
@@ -126,21 +144,21 @@ export interface MoveCommand {
 }
 
 /** Go there and fight every enemy met on the way. Unarmed units ignore it. */
-export interface AttackMoveCommand {
+export interface AttackMoveCommand extends Queueable {
   type: "attack-move";
   commandId?: string;
   unitIds: string[];
   target: SimPoint;
 }
 
-export interface AttackCommand {
+export interface AttackCommand extends Queueable {
   type: "attack";
   commandId?: string;
   unitIds: string[];
   targetId: string;
 }
 
-export interface AttackGroundCommand {
+export interface AttackGroundCommand extends Queueable {
   type: "attack-ground";
   commandId?: string;
   unitIds: string[];
@@ -153,14 +171,14 @@ export interface StopCommand {
   unitIds: string[];
 }
 
-export interface GatherCommand {
+export interface GatherCommand extends Queueable {
   type: "gather";
   commandId?: string;
   unitIds: string[];
   depositId: string;
 }
 
-export interface BuildCommand {
+export interface BuildCommand extends Queueable {
   type: "build";
   commandId?: string;
   unitIds: string[];
@@ -169,7 +187,7 @@ export interface BuildCommand {
   rotation: number;
 }
 
-export interface ResumeConstructionCommand {
+export interface ResumeConstructionCommand extends Queueable {
   type: "resume-construction";
   commandId?: string;
   unitIds: string[];
@@ -320,6 +338,8 @@ const HARVEST_REACH = 1.5 * POSITION_SCALE;
  * that its mining laser is a short beam, and still clear of the path planner's obstacle margin.
  */
 export const HARVEST_APPROACH = 0.3 * POSITION_SCALE;
+/** Between two Scouts at one deposit. They lean in toward its centre and so toward each other, and need the room. */
+const MINING_GAP = 0.8 * POSITION_SCALE;
 const PATH_CLEARANCE = 0.15 * POSITION_SCALE;
 /** How far outside its target's footprint a unit without a ranged weapon stands to strike it, and a Scout to build it. */
 export const MELEE_REACH = 0.55 * POSITION_SCALE;
@@ -349,6 +369,8 @@ const RALLY_CLEARANCE = 5 * POSITION_SCALE;
 const MAX_RALLY_DETOUR = 36 * POSITION_SCALE;
 const COLLISION_PASSES = 4;
 const MAX_COMMAND_HISTORY = 4_096;
+/** Far more than anyone plans ahead. Every state carries the queues, so they need an end. */
+export const MAX_QUEUED_ORDERS = 32;
 /** Buildings beyond this are refused. A tuning choice: navigation has room for a few hundred across all players. */
 export const MAX_BUILDINGS_PER_PLAYER = 100;
 /**
@@ -1000,6 +1022,8 @@ export class LocalUnitSimulation implements GameSimulation {
   private readonly attackWaitingUntil = new Map<string, number>();
   /** When units on attack-move that find no way on give up. */
   private readonly blockedUntil = new Map<string, number>();
+  /** Artillery that has fired on its current target, so it may go on to its next order. */
+  private readonly shelled = new Set<string>();
   /** The order each unit still needs a route for, oldest first. Until then it keeps walking its old route. */
   private readonly pendingOrders = new Map<string, UnitOrderPlan>();
   private readonly surrenderedPlayerIds = new Set<string>();
@@ -1119,7 +1143,7 @@ export class LocalUnitSimulation implements GameSimulation {
 
   private startConstruction(playerId: string, command: BuildCommand) {
     if (!this.seesSite(playerId, command.kind, command.target)) return false;
-    const builders = this.commandedBuilders(playerId, command.unitIds);
+    const builders = this.commandedBuilders(playerId, command);
     const buildings = this.pathingBuildings();
     const owned = buildings.filter((building) => building.ownerId === playerId);
     if (owned.length >= MAX_BUILDINGS_PER_PLAYER) return false;
@@ -1151,7 +1175,7 @@ export class LocalUnitSimulation implements GameSimulation {
       maxHealth: definition.maxHealth,
     };
     if (!this.createBuilding(site)) return false;
-    if (!this.assignConstruction(builders, this.buildings.get(id)!)) {
+    if (!this.assignConstruction(builders, this.buildings.get(id)!, command.queue)) {
       this.buildings.delete(id);
       this.setNavigationObstacles(this.pathingBuildings());
       return false;
@@ -1165,16 +1189,47 @@ export class LocalUnitSimulation implements GameSimulation {
     const site = this.buildings.get(command.buildingId);
     if (!site || site.ownerId !== playerId || site.health <= 0
       || site.lifecycle !== "constructing") return false;
-    return this.assignConstruction(this.commandedBuilders(playerId, command.unitIds), site);
+    return this.assignConstruction(this.commandedBuilders(playerId, command), site, command.queue);
   }
 
-  private commandedBuilders(playerId: string, unitIds: readonly string[]) {
-    return unitIds.flatMap((id) => {
+  private commandedBuilders(playerId: string, command: BuildCommand | ResumeConstructionCommand) {
+    return this.commandedUnits(playerId, command).filter((unit) => unit.kind === "scout-drone");
+  }
+
+  /** The living units of the player's that this order is for, each once. */
+  private commandedUnits(playerId: string, { unitIds, queue }: { unitIds: readonly string[]; queue?: boolean }) {
+    return [...new Set(unitIds)].flatMap((id) => {
       const unit = this.units.get(id);
-      return unit?.ownerId === playerId && unit.health > 0 && unit.kind === "scout-drone"
-        ? [unit]
-        : [];
+      return unit?.ownerId === playerId && unit.health > 0
+        && (!queue || (unit.queuedOrders?.length ?? 0) < MAX_QUEUED_ORDERS) ? [unit] : [];
     });
+  }
+
+  /** Appends an order to each unit's queue. Those with nothing to do start on it at once. */
+  private enqueue(units: readonly UnitState[], orderFor: (index: number) => QueuedOrder) {
+    for (const [index, unit] of units.entries()) (unit.queuedOrders ??= []).push(orderFor(index));
+    for (const unit of units) this.startNextOrder(unit);
+    return units.length > 0;
+  }
+
+  /** Puts an idle unit on its next order, past those that can no longer be carried out. */
+  private startNextOrder(unit: UnitState) {
+    while (unit.order === "idle" && !this.pendingOrders.has(unit.id)) {
+      const next = unit.queuedOrders?.shift();
+      if (!unit.queuedOrders?.length) unit.queuedOrders = undefined;
+      if (!next) return;
+      if (next.type === "gather") {
+        const deposit = this.deposits.get(next.depositId);
+        if (deposit) this.startHarvesting(unit, deposit);
+      } else if (next.type === "build") {
+        const site = this.buildings.get(next.buildingId);
+        const path = site?.lifecycle === "constructing" && this.planConstructionPath(unit, site);
+        if (path) this.sendToBuild(unit, site, path);
+      } else {
+        const command = { ...next, unitIds: [unit.id] };
+        this.giveOrder(command, [unit], "slot" in next ? [next.slot] : []);
+      }
+    }
   }
 
   private queueTraining(playerId: string, command: TrainCommand) {
@@ -1184,8 +1239,7 @@ export class LocalUnitSimulation implements GameSimulation {
       || commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
       || commandCenter.health <= 0) return false;
     const queue = commandCenter.productionQueue ??= [];
-    if (trainingBlocker(playerId, command.kind, queue, this.units.values(), this.buildings.values(),
-      this.titaniumOf(playerId))) return false;
+    if (trainingBlocker(command.kind, queue, this.titaniumOf(playerId))) return false;
     const existingIds = new Set([...this.buildings.values()].flatMap((building) =>
       building.productionQueue?.map((item) => item.id) ?? []));
     let sequence = this.productionSequence + 1;
@@ -1227,21 +1281,24 @@ export class LocalUnitSimulation implements GameSimulation {
     return true;
   }
 
-  /** Sends each drone that can reach the site to build it; false when none can. */
-  private assignConstruction(builders: readonly UnitState[], site: BuildingState) {
-    let assigned = false;
-    for (const builder of builders) {
+  /** Sends each drone that can reach the site to build it, now or after its other orders; false when none can. */
+  private assignConstruction(builders: readonly UnitState[], site: BuildingState, queue = false) {
+    const able = builders.flatMap((builder) => {
       const path = this.planConstructionPath(builder, site);
-      if (!path) continue;
-      this.sendToBuild(builder, site, path);
-      assigned = true;
-    }
-    return assigned;
+      if (!path) return [];
+      if (!queue) {
+        builder.queuedOrders = undefined;
+        this.sendToBuild(builder, site, path);
+      }
+      return [builder];
+    });
+    return queue ? this.enqueue(able, () => ({ type: "build", buildingId: site.id })) : able.length > 0;
   }
 
   private sendToBuild(builder: UnitState, site: BuildingState, path: SimPoint[]) {
     this.pendingOrders.delete(builder.id);
     builder.harvest = undefined;
+    builder.destination = undefined;
     builder.path = path;
     builder.order = "build";
     builder.attackTargetId = undefined;
@@ -1277,29 +1334,29 @@ export class LocalUnitSimulation implements GameSimulation {
   private startGathering(playerId: string, command: GatherCommand) {
     const deposit = this.foundDeposit(playerId, command.depositId);
     if (!deposit) return false;
-    const scouts = [...new Set(command.unitIds)].flatMap((id) => {
-      const unit = this.units.get(id);
-      return unit?.ownerId === playerId && unit.health > 0 && unit.kind === "scout-drone"
-        && (deposit.amount > 0 || (unit.cargoTitanium ?? 0) > 0) ? [unit] : [];
-    }).sort(compareIds);
+    const scouts = this.commandedUnits(playerId, command).filter((unit) => unit.kind === "scout-drone"
+      && (deposit.amount > 0 || (unit.cargoTitanium ?? 0) > 0)).sort(compareIds);
+    if (command.queue) return this.enqueue(scouts, () => ({ type: "gather", depositId: deposit.id }));
     for (const scout of scouts) this.stop(scout);
-    for (const scout of scouts) {
-      if (this.planningBudgetSpent) {
-        this.assignHarvestRoute(scout, {
-          phase: scout.cargoTitanium ? "waiting-dropoff" : "waiting-deposit", depositId: deposit.id,
-        });
-      } else if (scout.cargoTitanium) this.routeToDropoff(scout, deposit);
-      else this.routeToDeposit(scout, deposit);
-    }
+    for (const scout of scouts) this.startHarvesting(scout, deposit);
     return scouts.length > 0;
   }
 
-  private harvestApproach(unit: UnitState, target: CircularObstacle, planner: PathPlanner) {
+  private startHarvesting(scout: UnitState, deposit: TitaniumDepositState) {
+    if (this.planningBudgetSpent) {
+      this.assignHarvestRoute(scout, {
+        phase: scout.cargoTitanium ? "waiting-dropoff" : "waiting-deposit", depositId: deposit.id,
+      });
+    } else if (scout.cargoTitanium) this.routeToDropoff(scout, deposit);
+    else this.routeToDeposit(scout, deposit);
+  }
+
+  private harvestApproach(unit: UnitState, target: CircularObstacle, planner: PathPlanner, gap = UNIT_SEPARATION_GAP) {
     const reservations = [...this.units.values()].flatMap((other) => {
       if (other.id === unit.id || other.health <= 0 || !other.harvest) return [];
       return [{
         position: reservedPosition(other),
-        radius: other.radius + UNIT_SEPARATION_GAP - ATTACK_SEPARATION_GAP,
+        radius: other.radius + gap - ATTACK_SEPARATION_GAP,
       }];
     });
     return planApproachRing(
@@ -1325,10 +1382,10 @@ export class LocalUnitSimulation implements GameSimulation {
   private routeToDeposit(unit: UnitState, deposit: TitaniumDepositState) {
     if (!deposit.amount) {
       if (unit.cargoTitanium) this.routeToDropoff(unit, deposit);
-      else this.stop(unit);
+      else this.finishOrder(unit);
       return;
     }
-    const path = this.harvestApproach(unit, deposit, this.createPathPlanner(unit));
+    const path = this.harvestApproach(unit, deposit, this.createPathPlanner(unit), MINING_GAP);
     this.assignHarvestRoute(unit, path ? {
       phase: "to-deposit",
       depositId: deposit.id,
@@ -1364,7 +1421,7 @@ export class LocalUnitSimulation implements GameSimulation {
     if (unit.order !== "gather" || !harvest) return;
     const deposit = this.deposits.get(harvest.depositId);
     if (!deposit) {
-      this.stop(unit);
+      this.finishOrder(unit);
       return;
     }
     if (harvest.phase === "waiting-deposit" || harvest.phase === "waiting-dropoff") {
@@ -1373,6 +1430,8 @@ export class LocalUnitSimulation implements GameSimulation {
       if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(unit.id)) return;
       if (harvest.phase === "waiting-dropoff") this.routeToDropoff(unit, deposit);
       else this.routeToDeposit(unit, deposit);
+      // With something else to do it does not wait any longer.
+      if (unit.queuedOrders && unit.harvest?.phase === harvest.phase) this.finishOrder(unit);
       return;
     }
     const dropoff = harvest.phase === "to-dropoff"
@@ -1383,7 +1442,7 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     if (harvest.phase !== "to-dropoff" && !deposit.amount) {
       if (unit.cargoTitanium) this.routeToDropoff(unit, deposit);
-      else this.stop(unit);
+      else this.finishOrder(unit);
       return;
     }
     if (unit.moving) {
@@ -1403,7 +1462,9 @@ export class LocalUnitSimulation implements GameSimulation {
       this.addTitanium(unit.ownerId, delivered);
       this.statsOf(unit.ownerId).titaniumMined += delivered;
       unit.cargoTitanium = 0;
-      this.routeToDeposit(unit, deposit);
+      // Mining has no end of its own, so a queued order follows the load that was under way.
+      if (unit.queuedOrders) this.finishOrder(unit);
+      else this.routeToDeposit(unit, deposit);
       return;
     }
     if (distance(unit.position, deposit.position) > deposit.radius + unit.radius + HARVEST_REACH) {
@@ -1481,10 +1542,7 @@ export class LocalUnitSimulation implements GameSimulation {
     if (command.type === "attack" && (!attackTarget || attackTarget.health === 0
       || attackTarget.ownerId === playerId || !this.knows(playerId, attackTarget))) return finish(false);
 
-    const ownedUnits = command.unitIds.flatMap((id) => {
-      const unit = this.units.get(id);
-      return unit?.ownerId === playerId && unit.health > 0 ? [unit] : [];
-    });
+    const ownedUnits = this.commandedUnits(playerId, command);
     const units = command.type === "attack-ground"
       ? ownedUnits.filter((unit) => unit.attackGroundRadius)
       : command.type === "attack-move"
@@ -1494,12 +1552,44 @@ export class LocalUnitSimulation implements GameSimulation {
       for (const unit of units) this.stop(unit);
       return finish(units.length > 0);
     }
+    if (command.queue) return finish(this.enqueueOrder(command, units));
+    for (const unit of units) unit.queuedOrders = undefined;
+    this.giveOrder(command, units);
+    return finish(units.length > 0);
+  }
+
+  private enqueueOrder(command: UnitOrderPlan["command"], units: readonly UnitState[]) {
+    switch (command.type) {
+      case "move":
+      case "attack-move": {
+        // They line up as they will come from where their other orders take them, not from where they are.
+        const slots = formationTargets(command.target, units.map((unit) => {
+          const last = unit.queuedOrders?.filter((order) => "slot" in order).at(-1);
+          return { ...unit, position: last?.slot ?? reservedPosition(unit) };
+        }));
+        return this.enqueue(units, (index) => ({
+          type: command.type, target: { ...command.target }, slot: slots[index]!,
+        }));
+      }
+      case "attack":
+        return this.enqueue(units, () => ({ type: "attack", targetId: command.targetId }));
+      case "attack-ground":
+        return this.enqueue(units, () => ({ type: "attack-ground", target: { ...command.target } }));
+    }
+  }
+
+  /** Replaces what these units are doing, but not what they have queued. */
+  private giveOrder(
+    command: UnitOrderPlan["command"],
+    units: readonly UnitState[],
+    destinations = "target" in command && command.type !== "attack-ground" ? formationTargets(command.target, units) : [],
+  ) {
+    const attackTarget = command.type === "attack" ? this.directTarget(command.targetId) : undefined;
     const commandedIds = new Set(units.map((unit) => unit.id));
     const buildings = this.pathingBuildings();
     this.setNavigationObstacles(buildings);
     const obstacles = this.pathingObstacles(commandedIds, buildings);
     const marches = command.type === "move" || command.type === "attack-move";
-    const destinations = marches ? formationTargets(command.target, units) : [];
     const sharedNavigation = units.length > 0 && units.every((unit) =>
       UNIT_DEFINITIONS[unit.kind].movement === UNIT_DEFINITIONS[units[0]!.kind].movement
     ) ? this.groundNavigation : undefined;
@@ -1507,8 +1597,8 @@ export class LocalUnitSimulation implements GameSimulation {
       && sharedNavigation
       ? formationPaths(command.target, units, destinations, obstacles, sharedNavigation)
       : [];
-    const rangedFormation = command.type === "attack" && !isUnitTarget(attackTarget!)
-      ? rangedFormationFor(units.filter((unit) => unit.attackRange), attackTarget!.position)
+    const rangedFormation = attackTarget && !isUnitTarget(attackTarget)
+      ? rangedFormationFor(units.filter((unit) => unit.attackRange), attackTarget.position)
       : undefined;
     const order: UnitOrderPlan = { command, units, destinations, sharedPaths, rangedFormation };
     for (const unit of units) {
@@ -1519,15 +1609,16 @@ export class LocalUnitSimulation implements GameSimulation {
       this.attackStalls.delete(unit.id);
       this.attackWaitingUntil.delete(unit.id);
       this.blockedUntil.delete(unit.id);
+      this.shelled.delete(unit.id);
       unit.order = "idle";
       unit.attackTargetId = undefined;
       unit.attackGroundTarget = undefined;
       unit.attackMoveTarget = undefined;
+      unit.destination = undefined;
       unit.constructionTargetId = undefined;
       unit.formationPosition = undefined;
     }
     this.routeOrder(order);
-    return finish(units.length > 0);
   }
 
   /** Counts the planning from here on against this player's budget. */
@@ -1570,7 +1661,7 @@ export class LocalUnitSimulation implements GameSimulation {
       }
       this.pendingOrders.delete(unit.id);
       if (command.type === "attack" && !(attackTarget?.health && this.knows(unit.ownerId, attackTarget))) {
-        if (!this.attackMemory(unit, command.targetId)) this.stop(unit);
+        if (!this.attackMemory(unit, command.targetId)) this.finishOrder(unit);
         continue;
       }
       let waiting = false;
@@ -1629,7 +1720,9 @@ export class LocalUnitSimulation implements GameSimulation {
       }
 
       unit.path = path;
-      unit.order = command.type;
+      // A unit already standing there has arrived.
+      unit.order = command.type === "move" && !path.length ? "idle" : command.type;
+      unit.destination = marches && path.length ? { ...command.target } : undefined;
       unit.attackTargetId = command.type === "attack" ? command.targetId : undefined;
       unit.attackGroundTarget = command.type === "attack-ground" ? { ...command.target } : undefined;
       unit.attackMoveTarget = command.type === "attack-move" ? { ...destination! } : undefined;
@@ -1711,8 +1804,11 @@ export class LocalUnitSimulation implements GameSimulation {
 
         if (!unit.path.length) {
           unit.moving = false;
-          if (unit.order === "move") unit.order = "idle";
-          if (unit.order === "attack-move" && !this.engage(unit)) this.stop(unit);
+          if (unit.order === "move") {
+            unit.order = "idle";
+            unit.destination = undefined;
+          }
+          if (unit.order === "attack-move" && !this.engage(unit)) this.finishOrder(unit);
           unit.attacking = unit.order === "attack" || unit.order === "attack-ground";
           const directTarget = unit.attackTargetId && this.directTarget(unit.attackTargetId);
           if (directTarget && this.knows(unit.ownerId, directTarget)) unit.target = { ...directTarget.position };
@@ -1723,6 +1819,7 @@ export class LocalUnitSimulation implements GameSimulation {
       this.stepConstruction(unit);
       this.stepDirectAttack(unit);
       this.stepAttackGround(unit);
+      this.startNextOrder(unit);
     }
     this.stepConstructionSites();
     this.resolveUnitCollisions();
@@ -2044,7 +2141,7 @@ export class LocalUnitSimulation implements GameSimulation {
       if (this.tick < giveUp) return;
     }
     if (!path?.length) {
-      this.stop(unit);
+      this.finishOrder(unit);
       return;
     }
     this.blockedUntil.delete(unit.id);
@@ -2443,7 +2540,7 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     if (!target || lost || target.health === 0 || target.ownerId === attacker.ownerId) {
       if (!attacker.attackMoveTarget) {
-        if (!this.attackMemory(attacker, attacker.attackTargetId)) this.stop(attacker);
+        if (!this.attackMemory(attacker, attacker.attackTargetId)) this.finishOrder(attacker);
       } else if (this.engage(attacker)) this.stepDirectAttack(attacker);
       else this.advance(attacker);
       return;
@@ -2644,6 +2741,14 @@ export class LocalUnitSimulation implements GameSimulation {
       attacker.attacking = false;
       return;
     }
+    // Shelling has no end of its own, so a queued order follows once it has fired and nobody is left there.
+    if (attacker.queuedOrders && !attacker.attackMoveTarget && this.shelled.has(attacker.id)
+      && !this.hostilesNear(attacker, (hostile) => distance(hostile.position, target) <= attacker.attackGroundRadius!
+        + (isUnitTarget(hostile) ? 0 : hostile.attackRadius ?? hostile.radius)).length) {
+      this.finishOrder(attacker);
+      return;
+    }
+    this.shelled.add(attacker.id);
     this.reportShot({
       type: "weapon-fired",
       tick: this.tick,
@@ -2760,7 +2865,7 @@ export class LocalUnitSimulation implements GameSimulation {
     }, target);
     if (health > 0) return;
     for (const unit of this.units.values()) {
-      if (unit.constructionTargetId === target.id) this.stop(unit);
+      if (unit.constructionTargetId === target.id) this.finishOrder(unit);
     }
     this.report({
       type: "building-died",
@@ -2772,11 +2877,19 @@ export class LocalUnitSimulation implements GameSimulation {
     this.setNavigationObstacles(this.pathingBuildings());
   }
 
+  /** Drops the current order and everything queued behind it. */
   private stop(unit: UnitState) {
+    unit.queuedOrders = undefined;
+    this.finishOrder(unit);
+  }
+
+  /** The current order is over. `step` puts the unit on its next one. */
+  private finishOrder(unit: UnitState) {
     unit.harvest = undefined;
     this.pendingOrders.delete(unit.id);
     this.blockedUntil.delete(unit.id);
     unit.attackMoveTarget = undefined;
+    unit.destination = undefined;
     this.halt(unit);
   }
 
@@ -2784,6 +2897,7 @@ export class LocalUnitSimulation implements GameSimulation {
   private halt(unit: UnitState) {
     this.attackStalls.delete(unit.id);
     this.attackWaitingUntil.delete(unit.id);
+    this.shelled.delete(unit.id);
     unit.path = [];
     unit.order = "idle";
     unit.attackTargetId = undefined;
@@ -2801,7 +2915,7 @@ export class LocalUnitSimulation implements GameSimulation {
       ? this.buildings.get(builder.constructionTargetId)
       : undefined;
     if (!site || site.lifecycle !== "constructing" || site.ownerId !== builder.ownerId) {
-      this.stop(builder);
+      this.finishOrder(builder);
       return;
     }
     if (builder.moving) return;
@@ -2809,7 +2923,7 @@ export class LocalUnitSimulation implements GameSimulation {
     if (distance(builder.position, site.position) > workRange) {
       const path = this.planConstructionPath(builder, site);
       if (!path?.length) {
-        this.stop(builder);
+        this.finishOrder(builder);
         return;
       }
       builder.path = path;
@@ -2847,7 +2961,7 @@ export class LocalUnitSimulation implements GameSimulation {
       if (nextWork < totalWork) continue;
       site.lifecycle = "active";
       site.constructionProgress = 1;
-      for (const builder of siteBuilders) this.stop(builder);
+      for (const builder of siteBuilders) this.finishOrder(builder);
     }
   }
 

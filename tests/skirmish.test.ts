@@ -119,6 +119,31 @@ describe("skirmish AI", () => {
     expect(stats[LOCAL_PLAYER_ID]).toMatchObject({ titaniumMined: 0, unitsTrained: 0 });
   }, 30_000);
 
+  test("crews each of its bases with three Scouts, up to nine in all", () => {
+    const scoutsAt = (bases: number, titanium = 10_000) => {
+      const simulation = new LocalUnitSimulation(
+        [],
+        Array.from({ length: bases }, (_, index) => toBuildingState({
+          id: `base-${index}`, kind: "command-center", ownerId: ENEMY_PLAYER_ID, x: index * 60 - 120, z: 0,
+          rotation: 0, health: 2_500, radius: 5.58, attackRadius: 5.58,
+        }, 400)),
+        undefined,
+        {
+          aiPlayerIds: [ENEMY_PLAYER_ID],
+          startingTitanium: { [ENEMY_PLAYER_ID]: titanium },
+          titaniumDeposits: Array.from({ length: bases }, (_, index) => ({
+            id: `ore-${index}`, position: toSimPoint(index * 60 - 120, 20), radius: 4_500, amount: 5_000, initialAmount: 5_000,
+          })),
+        },
+      );
+      run(simulation, 90);
+      const scouts = simulation.snapshot().filter(({ kind }) => kind === "scout-drone").length;
+      simulation.dispose();
+      return scouts;
+    };
+    expect([1, 2, 5].map((bases) => scoutsAt(bases))).toEqual([3, 6, 9]);
+  }, 30_000);
+
   test("two AIs play the same match twice, to a winner", () => {
     const [first, second] = [1, 2].map(() => {
       const simulation = openMatch({ aiPlayerIds: PLAYERS }, 777);

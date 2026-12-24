@@ -51,7 +51,7 @@ There is no Energy, roads, or water yet.
 The opponent gives the same orders a player can, under the same prices and limits, and sees no more than a player would through the fog of war. It decides once a second from the state of the match alone, so equal matches stay equal.
 
 - **Scouting:** with two or more Scout Drones it sends one to explore until it has found an enemy Command Center, and later to find ore to expand to. It remembers bases and deposits, and counts enemy units it saw in the last three minutes. It launches no attack before it knows where to go.
-- **Economy:** it trains up to three Scout Drones, keeps them on the nearest ore, and builds another Command Center when the ore at home runs low or its Titanium piles up.
+- **Economy:** it trains three Scout Drones for each Command Center with ore, up to nine, keeps them on the nearest ore, and builds another Command Center when the ore at home runs low or its Titanium piles up.
 - **Defense:** it builds up to two Turrets once its army has started, and sends whoever is at home against raiders.
 - **Army:** Ghostrunners and Hornets first, Behemoths after three minutes.
 - **Offense:** a first wave of five leaves after three and a half minutes. Each later wave is three units larger, up to twenty, and gathers short of the enemy base before it strikes. Reinforcements follow in groups, and a wave that is clearly losing goes home. With a decisive advantage the whole army attacks.
@@ -71,7 +71,7 @@ On an attack-move, units advance to a point and fight what they meet: anything w
 
 The Behemoth uses attack-ground and damages friendly units and buildings inside its blast. The Hornet fires directly at units and buildings. The Ghostrunner uses model animations for idle, movement, attack, and death.
 
-A player may have at most three Scout Drones alive or queued.
+A player may train as many Scout Drones as they can pay for.
 
 ### Current buildings
 
@@ -101,6 +101,7 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 ### Current controls and presentation
 
 - Left click or drag to select. Shift adds to the selection.
+- Shift with an order queues it behind the ones before it: moving, attack-moving, attacking, mining, placing a building or joining a construction site. While Shift is held, an armed order or building stays armed. Any order without Shift, and Stop, replaces the queue. A queued building is placed and paid for at once. A miner with something queued delivers the load it is on first, and a Behemoth goes on once it has fired and no enemy is left in the area it shells.
 - Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
 - Attack on the ground is an attack-move, and on an enemy an attack on that enemy alone. `G` shells a spot with Behemoths.
 - Move, attack-move and rally orders also work on the minimap.

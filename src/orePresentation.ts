@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createSelectionMarker } from "./groundMarkers";
 import { sampleHeight } from "./map";
 import type { TerrainSurface } from "./terrainWalkability";
-import type { TitaniumDepositState } from "./sim/harvesting";
+import { ORE_SAND_RIM, type TitaniumDepositState } from "./sim/harvesting";
 import { POSITION_SCALE } from "./sim/simulationConstants";
 import { LASER_TRAIL_SECONDS, laserSeed, type ScoutLasers } from "./scoutLaser";
 
@@ -21,14 +21,17 @@ const WORKFACE_DEPTH = 0.9;
 /** The face starts this far above the ground, clear of the sand the rock stands in. */
 const WORKFACE_GROUND_CLEARANCE = 0.12;
 /**
- * Where a beam aims, in footprint radii to the side of the deposit's centre. The centre comes
- * first; the others are tried when it shows a gap between rocks or only a sliver of face. They stay
- * close to the centre because the drone faces the centre, and a beam should leave its nose
- * nearly straight.
+ * Where a beam aims, in model radii to the side of the deposit's centre. The centre comes
+ * first; the others are tried when it shows a gap between rocks, only a sliver of face or a rock
+ * far behind the nearest. They stay close to the centre because the drone faces the centre, and a
+ * beam should leave its nose nearly straight.
  */
-const WORKFACE_AIMS = [0, 0.2, -0.2];
-/** A face this tall is worth sweeping, so no other aim is tried. */
+const WORKFACE_AIMS = [0, 0.2, -0.2, 0.4, -0.4];
+/** A face this tall is worth sweeping, and one this near keeps the beam short, so no other aim is tried. */
 const WORKFACE_TALL_ENOUGH = 0.5;
+const WORKFACE_NEAR_ENOUGH = 1.5;
+/** How much less tall a face may be, in metres, for each metre it is nearer. */
+const WORKFACE_NEARNESS = 0.1;
 /**
  * How steeply a beam may leave the nose, as rise over run. A beam aimed sharply down at the foot of
  * a near rock points along the camera's line of sight and shrinks to a dot on the drone.
@@ -141,8 +144,8 @@ interface OreDeposit extends OreModel {
   ring: THREE.Mesh;
   /** The meshes of the state shown, which workfaces are traced on. */
   meshes: THREE.Mesh[];
-  /** Footprint radius in world units; the model is scaled to fit inside it. */
-  radius: number;
+  /** How far the model reaches in world units: its footprint, and the sand around that. */
+  reach: number;
 }
 
 /** Owns ore models and selection overlays; amounts always come from the simulation. */
@@ -191,9 +194,9 @@ export class OrePresentation {
     deposits.forEach((deposit, index) => {
       const variant = index % sources.length;
       const source = sources[variant]!;
-      const radius = deposit.radius / POSITION_SCALE;
+      const reach = deposit.radius / POSITION_SCALE + ORE_SAND_RIM;
       const visual = new THREE.Group();
-      visual.scale.setScalar(radius / reaches[variant]!);
+      visual.scale.setScalar(reach / reaches[variant]!);
       const root = new THREE.Group();
       root.name = "Titanium deposit";
       root.userData.resourceId = deposit.id;
@@ -201,14 +204,14 @@ export class OrePresentation {
       const z = deposit.position.z / POSITION_SCALE;
       const y = sampleHeight(map, x, z);
       // The golden ratio spreads the turns, so two deposits of one variant never stand alike.
-      seat(visual, map, x, z, radius, ((index * 0.618 + 0.5) % 1 - 0.5) * 2 * LARGEST_TURN);
+      seat(visual, map, x, z, reach, ((index * 0.618 + 0.5) % 1 - 0.5) * 2 * LARGEST_TURN);
       root.position.set(x, y, z);
-      const ring = createSelectionMarker("footprint", radius);
+      const ring = createSelectionMarker("footprint", reach);
       root.add(visual, ring);
       this.root.add(root);
       root.updateMatrixWorld(true);
       this.deposits.set(deposit.id, {
-        root, visual, ring, meshes: [], radius, full: source.full.clone(true), depleted: source.depleted.clone(true),
+        root, visual, ring, meshes: [], reach, full: source.full.clone(true), depleted: source.depleted.clone(true),
       });
       this.selectables.push(root);
     });
@@ -237,6 +240,33 @@ export class OrePresentation {
     });
   }
 
+  /**
+   * How far a Scout Drone that stands here can go toward the deposit's centre before its hull, `halfWidth`
+   * to either side, meets rock above `underside`. Undefined until the model has loaded.
+   */
+  roomAhead(id: string, stand: { x: number; z: number }, halfWidth: number, underside: number) {
+    const deposit = this.deposits.get(id);
+    if (!deposit) return undefined;
+    let room = Infinity;
+    deposit.root.updateWorldMatrix(true, true);
+    const center = deposit.root.position;
+    const reach = Math.hypot(center.x - stand.x, center.z - stand.z) || 1;
+    const forwardX = (center.x - stand.x) / reach;
+    const forwardZ = (center.z - stand.z) / reach;
+    const point = this.crossingPoint;
+    for (const mesh of deposit.meshes) {
+      const positions = mesh.geometry.getAttribute("position");
+      for (let vertex = 0; vertex < positions.count; vertex += 1) {
+        point.fromBufferAttribute(positions, vertex).applyMatrix4(mesh.matrixWorld);
+        if (point.y < underside) continue;
+        const x = point.x - stand.x;
+        const z = point.z - stand.z;
+        if (Math.abs(x * forwardZ - z * forwardX) <= halfWidth) room = Math.min(room, x * forwardX + z * forwardZ);
+      }
+    }
+    return room;
+  }
+
   /** Which state of its model a deposit shows, once the model has loaded. For diagnostics. */
   shownState(id: string) {
     const deposit = this.deposits.get(id);
@@ -262,17 +292,21 @@ export class OrePresentation {
     const center = deposit.root.position;
     const acrossX = center.z - origin.z;
     const acrossZ = origin.x - center.x;
-    const side = deposit.radius / (Math.hypot(acrossX, acrossZ) || 1);
-    let tallest = -1;
+    const side = deposit.reach / (Math.hypot(acrossX, acrossZ) || 1);
+    let best = -Infinity;
     for (const aim of WORKFACE_AIMS) {
       const height = this.traceSlice(
         deposit, origin, center.x + acrossX * side * aim, center.z + acrossZ * side * aim, this.candidate);
-      if (height > tallest) {
-        tallest = height;
+      if (height < 0) continue;
+      const { points } = this.candidate;
+      const away = Math.hypot(points[0]! - origin.x, points[2]! - origin.z);
+      const worth = Math.min(height, WORKFACE_TALL_ENOUGH) - away * WORKFACE_NEARNESS;
+      if (worth > best) {
+        best = worth;
         face.points.set(this.candidate.points);
         face.count = this.candidate.count;
       }
-      if (tallest >= WORKFACE_TALL_ENOUGH) break;
+      if (height >= WORKFACE_TALL_ENOUGH && away <= WORKFACE_NEAR_ENOUGH) break;
     }
     return face.count > 0;
   }
@@ -290,7 +324,7 @@ export class OrePresentation {
     for (const mesh of deposit.meshes) segmentCount = this.cutMesh(mesh, origin, forwardX, forwardZ, segmentCount);
 
     // Rays fan between the lowest and highest rock the plane shows above the ground.
-    const far = reach + deposit.radius;
+    const far = reach + deposit.reach;
     const ground = deposit.root.position.y + WORKFACE_GROUND_CLEARANCE - origin.y;
     const segments = this.segments;
     let lowest = Infinity;
@@ -450,6 +484,16 @@ export class OrePresentation {
 }
 
 const SWEEP_SECONDS = 1.9;
+/** The hull, in metres: from its middle to its nose and to its sides, and how high its underside hovers. */
+const HULL = { nose: 0.5, side: 0.4, underside: 0.5 };
+/** Metres the nose stays from the rock. */
+const STANDOFF = 0.55;
+/**
+ * Metres the drone leans in to get that near, at most. A deposit blocks a circle, but its rock is
+ * longer than it is wide, so beside its flat sides the simulation stands a drone well away from it.
+ */
+const LONGEST_LEAN = 1.2;
+const LEAN_RESPONSIVENESS = 6;
 
 /** A Scout's extraction made visible: a cutting laser from its nozzle onto the rock face. */
 export class ScoutHarvestPresentation {
@@ -459,6 +503,9 @@ export class ScoutHarvestPresentation {
   readonly emitter = new THREE.Vector3();
   readonly contact = new THREE.Vector3();
   private readonly face = new Workface();
+  private lean = 0;
+  /** How far it leans in at the deposit it last worked, from the place it worked at. */
+  private leanAt?: { depositId: string; x: number; z: number; lean: number };
   private readonly trail = new THREE.Vector3();
   private readonly seed: number;
   private readonly sweepSeconds: number;
@@ -480,11 +527,15 @@ export class ScoutHarvestPresentation {
   }
 
   /**
-   * Fires the laser at `depositId` for this frame when one is given. Call it after the drone's
-   * model has been posed for the frame.
+   * Leans the drone in to `depositId` and fires the laser at it for this frame when one is given.
+   * `stand` is where the simulation has the drone, and `body` its model group. Call it after the
+   * drone's model has been posed for the frame.
    */
-  update(depositId: string | undefined) {
+  update(depositId: string | undefined, stand: THREE.Vector3, deltaSeconds: number, body: THREE.Object3D) {
     this.firing = false;
+    const lean = depositId === undefined ? 0 : this.leanFor(depositId, stand);
+    this.lean += (lean - this.lean) * (1 - Math.exp(-LEAN_RESPONSIVENESS * deltaSeconds));
+    body.position.z += this.lean;
     if (depositId === undefined) return;
     // Read from the model, not worked out from the drone's position: the nozzle bobs and sways
     // with the hovering body, and a beam that starts beside it looks detached.
@@ -497,6 +548,17 @@ export class ScoutHarvestPresentation {
       this.seed,
     );
     this.firing = true;
+  }
+
+  /** The rock and the drone at work both stand still, so this is worked out once for each load. */
+  private leanFor(depositId: string, { x, y, z }: THREE.Vector3) {
+    const known = this.leanAt;
+    if (known && known.depositId === depositId && known.x === x && known.z === z) return known.lean;
+    const room = this.ore.roomAhead(depositId, { x, z }, HULL.side, y + HULL.underside);
+    if (room === undefined) return 0;
+    const lean = THREE.MathUtils.clamp(room - HULL.nose - STANDOFF, 0, LONGEST_LEAN);
+    this.leanAt = { depositId, x, z, lean };
+    return lean;
   }
 
   /**
@@ -512,5 +574,6 @@ export class ScoutHarvestPresentation {
   /** For a Scout that is no longer drawn, and so no longer updated. */
   hide() {
     this.firing = false;
+    this.lean = 0;
   }
 }

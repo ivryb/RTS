@@ -12,7 +12,7 @@ import {
 import type { UnitSystem } from "./unitSystem";
 import { POSITION_SCALE, type BuildingKind } from "./sim/units";
 import { BUILDING_DEFINITIONS } from "./sim/construction";
-import { MAX_SCOUT_DRONES, TRAINING_SECONDS, type TrainingBlocker } from "./sim/production";
+import { TRAINING_SECONDS, type TrainingBlocker } from "./sim/production";
 import { UNIT_DEFINITIONS } from "./sim/unitDefinitions";
 import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
@@ -42,16 +42,17 @@ export function resolveAttackTarget(
   mode: AttackTargetMode,
   targetId?: string,
   point?: GroundPoint,
+  queue?: boolean,
 ) {
   if (mode === "attack" && targetId) {
-    const attacked = system.attackSelected(targetId);
-    const shelled = point ? system.attackGroundSelected(point.x, point.z) : false;
+    const attacked = system.attackSelected(targetId, queue);
+    const shelled = point ? system.attackGroundSelected(point.x, point.z, queue) : false;
     return attacked || shelled;
   }
   if (!point) return false;
   return mode === "attack"
-    ? system.attackMoveSelected(point.x, point.z)
-    : system.attackGroundSelected(point.x, point.z);
+    ? system.attackMoveSelected(point.x, point.z, queue)
+    : system.attackGroundSelected(point.x, point.z, queue);
 }
 
 /** Tells the player what a unit or building waits for. */
@@ -117,6 +118,8 @@ export class UnitInput {
   private buildPending = false;
   /** The building would stand on ground the player does not see. */
   private placementUnseen = false;
+  /** Shift keeps the armed order for the next click, so letting go of it puts the order away. */
+  private armedByShift = false;
   private pointerInside = false;
   /** What the view centred on when the aim was last drawn. */
   private readonly aimedFrom = new THREE.Vector3();
@@ -238,6 +241,7 @@ export class UnitInput {
     canvas.addEventListener("pointercancel", this.cancelSelection);
     canvas.addEventListener("contextmenu", this.onContextMenu);
     window.addEventListener("keydown", this.onKeyDown, true);
+    window.addEventListener("keyup", this.onKeyUp, true);
   }
 
   setWorld(world: THREE.Group) {
@@ -587,6 +591,12 @@ export class UnitInput {
     }
   };
 
+  private onKeyUp = (event: KeyboardEvent) => {
+    if (event.key !== "Shift" || !this.armedByShift) return;
+    this.cancelOrder();
+    this.update();
+  };
+
   private onPointerDown = (event: PointerEvent) => {
     if (this.matchResolved()) return;
     this.touching = event.pointerType === "touch";
@@ -650,8 +660,8 @@ export class UnitInput {
     }
     const dragged = this.dragged;
     this.cancelSelection();
-    if (this.targetMode) this.issueTarget(event.clientX, event.clientY);
-    else if (this.placementKind) this.issueConstruction(event.clientX, event.clientY);
+    if (this.targetMode) this.issueTarget(event);
+    else if (this.placementKind) this.issueConstruction(event);
     else if (!dragged) this.click(event);
     else if (!this.dragPans) this.boxSelect(event);
   };
@@ -673,7 +683,7 @@ export class UnitInput {
     if (again && this.selectKindOnScreen(system, id, event.shiftKey)) return;
     // A finger has no right button: with units selected, tapping gives the order a right click would.
     if (this.touching && system.selectedCommandableUnits().length
-      && (id === undefined ? this.moveTo(clientX, clientY) : this.orderOn(id, clientX, clientY))) {
+      && (id === undefined ? this.moveTo(event) : this.orderOn(id, event))) {
       this.update();
       return;
     }
@@ -712,26 +722,26 @@ export class UnitInput {
       if (point) system.setRallyPointSelected(point.x, point.z);
     } else if (system.selectedCommandableUnits().length) {
       const id = selectableEntityId(this.pick(system.selectables, clientX, clientY)?.object);
-      if (!this.orderOn(id, clientX, clientY)) this.moveTo(clientX, clientY);
+      if (!this.orderOn(id, event)) this.moveTo(event);
     }
     this.update();
   };
 
   /** Resumes, gathers or attacks, whichever the thing under the pointer calls for. */
-  private orderOn(id: string | undefined, clientX: number, clientY: number) {
+  private orderOn(id: string | undefined, { clientX, clientY, shiftKey }: MouseEvent) {
     const system = this.unitSystem();
     if (!system) return false;
-    if (id && (system.resumeConstructionSelected(id) || system.gatherSelected(id))) return true;
+    if (id && (system.resumeConstructionSelected(id, shiftKey) || system.gatherSelected(id, shiftKey))) return true;
     const target = this.pickAttackTarget(system, clientX, clientY);
     // A tapped friendly unit is selected, even when an enemy stands behind it.
     if (!target || this.touching && target.id !== id) return false;
-    return resolveAttackTarget(system, "attack", target.id, this.groundPoint(clientX, clientY));
+    return resolveAttackTarget(system, "attack", target.id, this.groundPoint(clientX, clientY), shiftKey);
   }
 
-  private moveTo(clientX: number, clientY: number) {
+  private moveTo({ clientX, clientY, shiftKey }: MouseEvent) {
     const system = this.unitSystem();
     const point = system && this.destination(system, clientX, clientY);
-    return Boolean(point && system.moveSelected(point.x, point.z));
+    return Boolean(point && system.moveSelected(point.x, point.z, shiftKey));
   }
 
   /** Where an order to go somewhere points: at the ore under the pointer, or else at the ground there. */
@@ -741,14 +751,14 @@ export class UnitInput {
   }
 
   /** Gives the order a right click on this point of the map would, without a view of what stands there. */
-  orderAt({ x, z }: GroundPoint) {
+  orderAt({ x, z }: GroundPoint, queue: boolean) {
     if (this.matchResolved()) return;
     this.cancelOrder();
     const system = this.unitSystem();
     if (!system) return;
     const deposit = system.depositAt(x, z);
     if (system.selectedCommandCenter()) system.setRallyPointSelected(x, z);
-    else if (!deposit || !system.gatherSelected(deposit.id)) system.moveSelected(x, z);
+    else if (!deposit || !system.gatherSelected(deposit.id, queue)) system.moveSelected(x, z, queue);
     this.update();
   }
 
@@ -756,9 +766,9 @@ export class UnitInput {
    * Gives the armed order at this point of the map; false when no order waits for a target. An order
    * to go somewhere leads to `destination`, the ore the click meant, and shells to the point itself.
    */
-  issueAt(point: GroundPoint, destination: GroundPoint) {
+  issueAt(point: GroundPoint, destination: GroundPoint, queue: boolean) {
     if (this.matchResolved() || !this.targetMode) return false;
-    this.issue(this.targetMode, this.targetMode === "attack-ground" ? point : destination);
+    this.issue(this.targetMode, queue, this.targetMode === "attack-ground" ? point : destination);
     return true;
   }
 
@@ -769,7 +779,6 @@ export class UnitInput {
       const { name } = UNIT_CATALOG[kind];
       const reasons: Record<TrainingBlocker, string> = {
         "queue-full": "The training queue is full",
-        "scout-limit": `${MAX_SCOUT_DRONES} Scout Drones is the limit`,
         titanium: titaniumShortfall(name, UNIT_DEFINITIONS[kind].titaniumCost, system.titanium),
       };
       this.showNotice(reasons[blocker], blocker === "titanium");
@@ -844,7 +853,7 @@ export class UnitInput {
     return this.touching && this.touchDrag === "pan";
   }
 
-  private issueTarget(clientX: number, clientY: number) {
+  private issueTarget({ clientX, clientY, shiftKey }: PointerEvent) {
     const system = this.unitSystem();
     const mode = this.targetMode;
     if (!system || !mode) return;
@@ -853,18 +862,21 @@ export class UnitInput {
     const point = target || mode === "attack-ground"
       ? this.groundPoint(clientX, clientY)
       : this.destination(system, clientX, clientY);
-    this.issue(mode, point, target?.id);
+    this.issue(mode, shiftKey, point, target?.id);
   }
 
-  private issue(mode: TargetMode, point?: GroundPoint, targetId?: string) {
+  private issue(mode: TargetMode, queue: boolean, point?: GroundPoint, targetId?: string) {
     const system = this.unitSystem();
     if (!system) return;
     if (mode === "move") {
-      if (point) system.moveSelected(point.x, point.z);
+      if (point) system.moveSelected(point.x, point.z, queue);
     } else if (mode === "rally") {
       if (point) system.setRallyPointSelected(point.x, point.z);
-    } else resolveAttackTarget(system, mode, targetId, point);
-    this.setTargetMode();
+    } else resolveAttackTarget(system, mode, targetId, point, queue);
+    if (queue && mode !== "rally") {
+      this.armedByShift = true;
+      this.showAttackGroundPreview();
+    } else this.setTargetMode();
     this.update();
   }
 
@@ -891,6 +903,7 @@ export class UnitInput {
       return;
     }
     this.targetMode = undefined;
+    this.armedByShift = false;
     this.canvas.classList.remove("is-attacking");
     this.placementKind = kind;
     this.buildMenuOpen = true;
@@ -913,7 +926,7 @@ export class UnitInput {
     this.renderedHudState = "";
   }
 
-  private issueConstruction(clientX: number, clientY: number) {
+  private issueConstruction({ clientX, clientY, shiftKey }: PointerEvent) {
     const system = this.unitSystem();
     const kind = this.placementKind;
     if (!system || !kind || this.buildPending) return;
@@ -931,13 +944,15 @@ export class UnitInput {
       return;
     }
     this.buildPending = true;
+    this.armedByShift = shiftKey;
     const submitted = system.buildSelected(kind, point.x, point.z, (accepted) => {
       this.buildPending = false;
-      if (accepted) this.cancelBuild();
+      if (shiftKey) this.showConstructionPreview();
+      else if (accepted) this.cancelBuild();
       sound.play(accepted ? "place" : "denied");
       this.renderedHudState = "";
       this.update();
-    });
+    }, shiftKey);
     if (!submitted) {
       this.buildPending = false;
       sound.play("denied");
@@ -954,6 +969,7 @@ export class UnitInput {
       this.unitSystem()?.hideConstructionPreview();
     }
     this.targetMode = mode;
+    this.armedByShift = false;
     this.canvas.classList.toggle("is-attacking", Boolean(mode?.startsWith("attack")));
     this.canvas.classList.toggle("is-targeting", Boolean(mode));
     this.buttons && Object.entries(this.buttons).forEach(([action, button]) => {

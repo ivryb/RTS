@@ -1,10 +1,9 @@
 import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import { SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import { POSITION_SCALE } from "./simulationConstants";
-import type { BuildingState, SimPoint, UnitState } from "./units";
+import type { SimPoint, UnitState } from "./units";
 
 export const MAX_PRODUCTION_QUEUE = 5;
-export const MAX_SCOUT_DRONES = 3;
 
 export interface TrainingQueueItem {
   id: string;
@@ -23,39 +22,15 @@ export const TRAINING_SECONDS: Record<UnitKind, number> = {
 export const trainingTicks = (kind: UnitKind) =>
   Math.round(TRAINING_SECONDS[kind] / SIMULATION_TICK_SECONDS);
 
-type ProductionUnit = Pick<UnitState, "kind" | "ownerId" | "health">;
-type ProductionBuilding = Pick<BuildingState, "ownerId" | "productionQueue">;
-
-export const scoutDroneCommitment = (
-  ownerId: string,
-  units: Iterable<ProductionUnit>,
-  buildings: Iterable<ProductionBuilding>,
-) => {
-  let commitment = 0;
-  for (const unit of units) {
-    if (unit.ownerId === ownerId && unit.kind === "scout-drone" && unit.health > 0) commitment += 1;
-  }
-  for (const building of buildings) {
-    if (building.ownerId !== ownerId) continue;
-    commitment += building.productionQueue?.filter((item) => item.kind === "scout-drone").length ?? 0;
-  }
-  return commitment;
-};
-
-export type TrainingBlocker = "queue-full" | "scout-limit" | "titanium";
+export type TrainingBlocker = "queue-full" | "titanium";
 
 /** Why a player cannot queue this unit now; undefined when they can. The HUD and the simulation share it. */
 export const trainingBlocker = (
-  ownerId: string,
   kind: UnitKind,
   queue: readonly TrainingQueueItem[],
-  units: Iterable<ProductionUnit>,
-  buildings: Iterable<ProductionBuilding>,
   titanium: number,
 ): TrainingBlocker | undefined => {
   if (queue.length >= MAX_PRODUCTION_QUEUE) return "queue-full";
-  if (kind === "scout-drone"
-    && scoutDroneCommitment(ownerId, units, buildings) >= MAX_SCOUT_DRONES) return "scout-limit";
   if (titanium < UNIT_DEFINITIONS[kind].titaniumCost) return "titanium";
   return undefined;
 };

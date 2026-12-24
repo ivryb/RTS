@@ -231,40 +231,19 @@ describe("unit simulation", () => {
       .toEqual(["player-1-training-1", "player-1-training-2"]);
   });
 
-  test("limits each player to three living or queued Scout Drones", () => {
-    const first = commandCenterAt("command-center-1", 0, 0);
-    const second = commandCenterAt("command-center-2", 20, 0);
-    const livingScout = unitAt("scout-1", 0, 10);
-    const deadScout = { ...unitAt("scout-dead", 20, 10), health: 0 };
-    const simulation = new LocalUnitSimulation([livingScout, deadScout], [first, second], undefined, WEALTHY);
+  test("trains Scout Drones past the three a player starts with", () => {
+    const commandCenter = commandCenterAt("command-center-1", 0, 0);
+    const scouts = [1, 2, 3].map((index) => unitAt(`scout-${index}`, index * 3, 12));
+    const simulation = new LocalUnitSimulation(scouts, [commandCenter], undefined, WEALTHY);
+    for (let index = 0; index < 3; index += 1) {
+      expect(simulation.dispatch("player-1", {
+        type: "train", buildingId: commandCenter.id, kind: "scout-drone",
+      }).accepted).toBe(true);
+    }
 
-    expect(simulation.dispatch("player-1", {
-      type: "train",
-      buildingId: first.id,
-      kind: "scout-drone",
-    }).accepted).toBe(true);
-    expect(simulation.dispatch("player-1", {
-      type: "train",
-      buildingId: second.id,
-      kind: "scout-drone",
-    }).accepted).toBe(true);
-    expect(simulation.dispatch("player-1", {
-      type: "train",
-      buildingId: second.id,
-      kind: "scout-drone",
-    }).accepted).toBe(false);
+    for (let tick = 0; tick < 3 * trainingTicks("scout-drone") + 50; tick += 1) simulation.step();
 
-    const queuedScout = simulation.buildingSnapshot()[0]!.productionQueue![0]!;
-    simulation.dispatch("player-1", {
-      type: "cancel-training",
-      buildingId: first.id,
-      itemId: queuedScout.id,
-    });
-    expect(simulation.dispatch("player-1", {
-      type: "train",
-      buildingId: second.id,
-      kind: "scout-drone",
-    }).accepted).toBe(true);
+    expect(simulation.snapshot().filter(({ kind }) => kind === "scout-drone")).toHaveLength(6);
   });
 
   test("advances additional Command Center queues independently", () => {

@@ -17,7 +17,7 @@ Every deposit is a **Three knuckles** outcrop, after the concept image `art/work
 | State | What the player sees |
 | --- | --- |
 | Full | Three boulders about 2.5 m tall. The grey ore is what sets them apart from every other rock on the map. |
-| Being mined | The same model. A Scout Drone stands 0.3 m outside the blocked circle and its laser ends on the nearest rock. The rock does not change while it is mined. |
+| Being mined | The same model. A Scout Drone stands 0.3 m outside the blocked circle, leans in until its nose is about half a metre from the rock, by at most 1.2 m, and its laser ends on the nearest rock. Drones at one deposit stand at least 0.8 m apart. The rock does not change while it is mined. |
 | Depleted | The same three boulders, a fifth lower and all sandstone, stepped back in blocks where the ore was. At gameplay zoom it reads as ordinary terrain rock. The game swaps to this model when the deposit's amount reaches zero. |
 
 Two states, full and depleted, with no steps in between.
@@ -55,7 +55,7 @@ From `assets/models/titanium-manifest.json`:
 
 `src/orePresentation.ts` loads the four files once a match. Every deposit shows a clone that shares its variant's geometry, materials and textures. A deposit's variant is its index modulo four, in the order seeds 5, 1, 3, 9, and each is turned up to 30 degrees either way, so two of one variant do not look alike while their ore still faces the camera.
 
-The model is scaled so the full mesh's widest reach equals the deposit's radius, tilted onto the slope under it, and sunk 0.08 m plus half the depth of the ground's hollows. Nothing in the simulation reads it: the blocked footprint and the mining positions come from the deposit's radius alone.
+The model is scaled so the full mesh reaches 1 m past the deposit's radius (`ORE_SAND_RIM` in `src/sim/harvesting.ts`): the outer metre is only sand and pebbles, and blocking it kept miners far from the rock. It is tilted onto the slope under it, and sunk 0.08 m plus half the depth of the ground's hollows. Nothing in the simulation reads it: the blocked footprint and the mining positions come from the deposit's radius alone. The rock is longer than it is wide, so beside its flat sides a drone still stands well away from it; the lean, which only the presentation knows, closes that gap.
 
 When a deposit's amount reaches zero, its `full` mesh is taken out of the scene and its `depleted` mesh put in its place, at the same scale. The swap costs one comparison per deposit on each simulation frame and allocates nothing.
 

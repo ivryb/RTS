@@ -59,26 +59,27 @@ const parseUnitCommand = (input: Fields): PlayerCommand | undefined => {
   const unitIds = parseUnitIds(input.unitIds);
   if (!unitIds) return undefined;
   const target = parsePoint(input.target);
+  const queue = input.queue === true ? { queue: true } : {};
   switch (input.type) {
     case "move":
     case "attack-move":
     case "attack-ground":
-      return target && { type: input.type, unitIds, target };
+      return target && { type: input.type, unitIds, target, ...queue };
     case "attack":
-      return isId(input.targetId) ? { type: "attack", unitIds, targetId: input.targetId } : undefined;
+      return isId(input.targetId) ? { type: "attack", unitIds, targetId: input.targetId, ...queue } : undefined;
     case "stop":
       return { type: "stop", unitIds };
     case "gather":
-      return isId(input.depositId) ? { type: "gather", unitIds, depositId: input.depositId } : undefined;
+      return isId(input.depositId) ? { type: "gather", unitIds, depositId: input.depositId, ...queue } : undefined;
     case "build": {
       const { kind, rotation } = input;
       return target && isBuildingKind(kind) && typeof rotation === "number" && Number.isFinite(rotation)
-        ? { type: "build", unitIds, kind, target, rotation }
+        ? { type: "build", unitIds, kind, target, rotation, ...queue }
         : undefined;
     }
     case "resume-construction":
       return isId(input.buildingId)
-        ? { type: "resume-construction", unitIds, buildingId: input.buildingId }
+        ? { type: "resume-construction", unitIds, buildingId: input.buildingId, ...queue }
         : undefined;
     default:
       return undefined;
@@ -120,8 +121,8 @@ const ownUnit = ({ path: _path, formationPosition: _formationPosition, ...unit }
 
 const opponentUnit = (unit: UnitState): Dune77UnitView => {
   const {
-    target, attackTargetId: _targetId, attackGroundTarget: _groundTarget, attackMoveTarget: _destination,
-    harvest, constructionTargetId, ...seen
+    target, attackTargetId: _targetId, attackGroundTarget: _groundTarget, attackMoveTarget: _attackMove,
+    destination: _destination, queuedOrders: _queuedOrders, harvest, constructionTargetId, ...seen
   } = ownUnit(unit);
   return {
     ...seen,

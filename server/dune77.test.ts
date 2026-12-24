@@ -155,6 +155,16 @@ describe("commands from the network", () => {
     }
   });
 
+  test("only `queue: true` appends an order, and only one that has to do with units", () => {
+    const appended = valid.filter((command) => "queue" in game.parseCommand({ ...command, queue: true })!);
+    expect(appended.map(({ type }) => type)).toEqual([
+      "move", "attack-move", "attack", "attack-ground", "gather", "build", "resume-construction",
+    ]);
+    for (const queue of [false, 1, "true", null]) {
+      expect(game.parseCommand({ type: "move", unitIds, target, queue })).toEqual({ type: "move", unitIds, target });
+    }
+  });
+
   test.each<[string, unknown]>([
     ["text", "move"],
     ["an array", [{ type: "move" }]],
@@ -234,11 +244,15 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   match.apply(0, { type: "move", unitIds: soldiers.slice(0, 1), target: inFrontOf(enemy) }, "move");
   match.apply(0, { type: "attack", unitIds: soldiers.slice(1), targetId: enemy.id }, "attack");
   match.apply(0, { type: "gather", unitIds: [scout!], depositId: deposit }, "gather");
+  match.apply(0, { type: "attack-move", unitIds: soldiers, target: rallyPoint, queue: true }, "queued");
   match.step();
 
   const [own, seen] = [match.view(0), match.view(1)];
   expect(own.buildings[base]).toMatchObject({ rallyPoint, productionQueue: [{ kind: "hornet" }] });
-  expect(own.units[soldiers[0]!]).toMatchObject({ moving: true, target: expect.any(Object) });
+  expect(own.units[soldiers[0]!]).toMatchObject({
+    moving: true, target: expect.any(Object), destination: inFrontOf(enemy),
+    queuedOrders: [{ type: "attack-move", target: rallyPoint }],
+  });
   expect(own.units[soldiers[1]!]).toMatchObject({ attackTargetId: enemy.id });
   expect(own.units[scout!]).toMatchObject({ harvest: { phase: "to-deposit", workPosition: expect.any(Object) } });
 
@@ -247,7 +261,7 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   expect(seen.buildings[base]).toBeUndefined();
   for (const id of [scout!, ...soldiers]) {
     expect(seen.units[id]).toMatchObject({ moving: true, position: own.units[id]!.position });
-    for (const plan of ["target", "attackTargetId", "attackGroundTarget", "constructionTargetId", "harvest"]) {
+    for (const plan of ["target", "attackTargetId", "attackGroundTarget", "constructionTargetId", "harvest", "destination", "queuedOrders"]) {
       expect(seen.units[id]).not.toHaveProperty(plan);
     }
   }

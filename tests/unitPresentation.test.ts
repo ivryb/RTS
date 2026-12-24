@@ -382,7 +382,127 @@ describe("where an order goes", () => {
   });
 });
 
-// A box of rock scaled to the deposit's 3 m footprint: flat faces 2.12 m from its centre, 1.65 m tall.
+describe("queued orders", () => {
+  const deposit = { id: "ore-1", position: toSimPoint(20, 0), radius: 3000, amount: 200, initialAmount: 200 };
+  const site = { ...activeBuilding("site", "turret", { ownerId: "local-player" }), position: toSimPoint(-15, 0),
+    lifecycle: "constructing" as const, constructionProgress: 0.2 };
+  const scene = async () => {
+    const idle = { ...unit("scout-drone"), order: "idle" as const, attacking: false, attackTargetId: undefined };
+    const scouts = ["a", "b"].map((id) => ({ ...idle, id }));
+    const world = new THREE.Group();
+    const session = new TestSession({ ...frame(1, scouts, site), titaniumDeposits: [deposit] });
+    const system = new UnitSystem(world, { ...map, titaniumDeposits: [deposit] } as GeneratedMap, [], [], session,
+      undefined, undefined, boxRock);
+    await kitLoaded();
+    for (const { id } of scouts) system.attachScoutDrone(id, new THREE.Group(), new THREE.Group(), options);
+    system.attachBuilding(site.id, new THREE.Group());
+    system.select(["a", "b"]);
+    let version = 1;
+    const shows = (name: string) => Boolean(world.getObjectByName(name)?.visible);
+    return {
+      system, session,
+      marked: (id: string) => system.selectables.some((root) => (root.userData.resourceId ?? root.userData.buildingId) === id
+        && root.children.some((child) => child.name === "Selection ring" && child.visible)),
+      flag: () => shows("Destination flag"),
+      chain: () => shows("Queued orders"),
+      waypoints: () => world.getObjectByName("Queued orders")!.children
+        .filter((child) => child.name === "Selection ring" && child.visible).map(({ position: { x, z } }) => [x, z]),
+      next: (changes: Partial<UnitState>, buildings: BuildingState[] = [site]) => {
+        version += 1;
+        session.frames.push({
+          ...frame(version, scouts.map((scout) => ({ ...scout, ...changes })), buildings), titaniumDeposits: [deposit],
+        });
+        system.update(0.1);
+      },
+    };
+  };
+  const walking = { order: "move" as const, moving: true, destination: toSimPoint(-5, 5) };
+  const at = (x: number, z: number) => ({ target: toSimPoint(x, z), slot: toSimPoint(x, z) });
+
+  test("Shift marks every order as one to append", async () => {
+    const { system, session } = await scene();
+    system.moveSelected(1, 1, true);
+    system.gatherSelected(deposit.id, true);
+    system.resumeConstructionSelected(site.id, true);
+    system.buildSelected("turret", 0, 20, undefined, true);
+    expect(session.commands.map(({ type, ...command }) => [type, "queue" in command && command.queue])).toEqual([
+      ["move", true], ["gather", true], ["resume-construction", true], ["build", true],
+    ]);
+  });
+
+  test("the chain marks every stop once for the whole group, and goes with the last order", async () => {
+    const { flag, chain, waypoints, marked, next } = await scene();
+    next({ ...walking, queuedOrders: [
+      { type: "move", ...at(5, 5) }, { type: "attack-move", ...at(5, -5) },
+      { type: "gather", depositId: deposit.id }, { type: "build", buildingId: site.id },
+    ] });
+    expect([flag(), chain(), marked(deposit.id), marked(site.id)]).toEqual([true, true, true, true]);
+    expect(waypoints()).toEqual([[5, 5], [5, -5]]);
+    next({ ...walking, destination: toSimPoint(5, 5), queuedOrders: undefined });
+    expect([flag(), chain(), marked(deposit.id), marked(site.id)]).toEqual([true, true, false, false]);
+    expect(waypoints()).toEqual([]);
+    next({});
+    expect([flag(), chain()]).toEqual([false, false]);
+  });
+
+  test("a plain order replaces the chain at once, though the match answers late", async () => {
+    const { system, flag, chain, marked, next } = await scene();
+    const queued = { ...walking, queuedOrders: [{ type: "build" as const, buildingId: site.id }] };
+    next(queued);
+    expect(chain()).toBe(true);
+    system.gatherSelected(deposit.id);
+    next(queued);
+    expect([flag(), chain(), marked(site.id), marked(deposit.id)]).toEqual([false, false, false, true]);
+  });
+
+  test("an order that waits its turn leaves the current one's flag", async () => {
+    const { system, flag, marked, next } = await scene();
+    system.moveSelected(-5, 5);
+    next(walking);
+    system.gatherSelected(deposit.id, true);
+    expect([flag(), marked(deposit.id)]).toEqual([true, false]);
+    next({ ...walking, queuedOrders: [{ type: "gather", depositId: deposit.id }] });
+    expect([flag(), marked(deposit.id)]).toEqual([true, true]);
+  });
+
+  test("the chain belongs to the selection", async () => {
+    const { system, chain, marked, next } = await scene();
+    next({ ...walking, queuedOrders: [{ type: "build", buildingId: site.id }] });
+    system.select([]);
+    expect([chain(), marked(site.id)]).toEqual([false, false]);
+    system.select(["b"]);
+    system.update(0);
+    expect([chain(), marked(site.id)]).toEqual([true, true]);
+  });
+
+  test("joining a construction site marks it and is heard, until the Scouts leave it", async () => {
+    const { system, session, marked, next } = await scene();
+    const play = spyOn(sound, "play");
+    const answer = spyOn(sound, "answer");
+    try {
+      expect(marked(site.id)).toBe(false);
+      expect(system.resumeConstructionSelected(site.id)).toBe(true);
+      expect(session.commands).toEqual([{ type: "resume-construction", unitIds: ["a", "b"], buildingId: site.id }]);
+      expect(marked(site.id)).toBe(true);
+      expect(play.mock.calls).toEqual([["order"]]);
+      expect(answer.mock.calls).toEqual([["work", ["scout-drone"]]]);
+      system.update(1);
+      expect(marked(site.id)).toBe(false);
+      system.resumeConstructionSelected(site.id);
+      next({ order: "build", constructionTargetId: site.id });
+      system.update(1);
+      expect(marked(site.id)).toBe(true);
+      next({}, [{ ...site, lifecycle: "active", constructionProgress: 1 }]);
+      system.update(1);
+      expect(marked(site.id)).toBe(false);
+    } finally {
+      play.mockRestore();
+      answer.mockRestore();
+    }
+  });
+});
+
+// A box of rock scaled to reach 3 m, a metre past the deposit's 2 m footprint: flat faces 2.12 m from its centre, 1.65 m tall.
 const boxRock: OreModelLoader = async () => {
   const box = () => new THREE.Group().add(
     new THREE.Mesh(new THREE.BoxGeometry(10, 4, 10).translate(0, 2, 0), new THREE.MeshStandardMaterial()));
@@ -396,7 +516,7 @@ const ROCK_TOP = 4 * 3 / (5 * Math.SQRT2) - 0.05;
  * have turned to face it, unless `facing` is false.
  */
 const miningScene = async (scoutCount = 1, facing = true) => {
-  const deposit = { id: "ore-1", position: toSimPoint(0, 0), radius: 3000, amount: 200, initialAmount: 200 };
+  const deposit = { id: "ore-1", position: toSimPoint(0, 0), radius: 2000, amount: 200, initialAmount: 200 };
   const scouts = Array.from({ length: scoutCount }, (_, index) => {
     const position = toSimPoint(Math.round(Math.cos(index * Math.PI / 2)) * 4.5, Math.round(Math.sin(index * Math.PI / 2)) * 4.5);
     return {
@@ -433,13 +553,29 @@ test("a Scout extracting Titanium fires a laser from its nozzle onto the rock fa
   const beam = laser();
   expect(lasersDrawn()).toBe(true);
   expect(beam).toBeDefined();
-  // It leaves the nozzle, half a metre ahead of the drone, which stands at x 4.5 and faces the
-  // rock. It ends on the face, not in or past it.
-  expect(beam!.from[0]).toBeCloseTo(4, 1);
+  // It leaves the nozzle, ahead of the drone, which stands at x 4.5, faces the rock and is leaning
+  // in to it. It ends on the face, not in or past it.
+  expect(beam!.from[0]).toBeLessThan(3.9);
+  expect(beam!.from[0]).toBeGreaterThan(ROCK_FACE + 0.5);
   expect(beam!.from[2]).toBeCloseTo(0, 1);
   expect(beam!.to[0]).toBeCloseTo(ROCK_FACE, 4);
   expect(beam!.to[2]).toBeCloseTo(0, 1);
   expect(world.getObjectByName("Scout mineral cutter")).toBeUndefined();
+  system.dispose();
+});
+
+test("a mining Scout leans in to the rock, stops short of it, and straightens up when it leaves", async () => {
+  const { system, scouts, laser, advance } = await miningScene();
+  const nose = () => Math.min(...system.inspect().units.map(({ miningLaser }) => miningLaser?.from[0] ?? Infinity));
+  for (let step = 0; step < 30; step += 1) system.update(0.1);
+  expect(nose()).toBeGreaterThan(ROCK_FACE + 0.4);
+  expect(nose()).toBeLessThan(ROCK_FACE + 0.8);
+  scouts[0] = { ...scouts[0]!, order: "idle", harvest: undefined };
+  advance();
+  expect(laser()).toBeUndefined();
+  for (let step = 0; step < 30; step += 1) system.update(0.1);
+  const nozzle = system.selectables.flatMap((root) => root.getObjectByName("ScoutLaserNozzle") ?? [])[0]!;
+  expect(nozzle.getWorldPosition(new THREE.Vector3()).x).toBeCloseTo(4, 0);
   system.dispose();
 });
 
@@ -463,8 +599,8 @@ test("the laser's contact sweeps up and down the rock face and never leaves it",
   }
   expect(Math.min(...heights)).toBeGreaterThan(0.1);
   expect(Math.max(...heights)).toBeLessThan(ROCK_TOP + 0.001);
-  // The face is 1.65 m tall; the strokes cover most of it.
-  expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.8);
+  // The face is 1.65 m tall, and from this near the nose reaches the middle of it.
+  expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.6);
   const turns = heights.slice(2).filter((height, index) =>
     Math.sign(height - heights[index + 1]!) !== Math.sign(heights[index + 1]! - heights[index]!));
   expect(turns.length).toBeGreaterThanOrEqual(2);
@@ -478,7 +614,7 @@ test("drones mining one deposit do not sweep in step", async () => {
     system.update(0.05);
     widestGap = Math.max(widestGap, Math.abs(laser("scout-drone-1")!.to[1] - laser("scout-drone-2")!.to[1]));
   }
-  expect(widestGap).toBeGreaterThan(0.4);
+  expect(widestGap).toBeGreaterThan(0.25);
   system.dispose();
 });
 

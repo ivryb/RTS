@@ -78,7 +78,7 @@ broke the first time — use them instead of raw Playwright calls:
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
   match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
-  harvest, miningLaser, buildingWork, attackMoveTarget`),
+  harvest, miningLaser, buildingWork, attackMoveTarget, destination, queuedOrders`),
   `buildings[]` (`id, kind, ownerId, lifecycle, constructionProgress, health,
   productionQueue, rallyPoint` — with a `depositId` when it is on ore — and
   `remembered` for an enemy building out of sight),

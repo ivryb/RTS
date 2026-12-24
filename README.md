@@ -34,9 +34,10 @@ With a mouse or trackpad:
 | --- | --- |
 | Click, drag | Select, box-select. Hold Shift to add to the selection. |
 | Double-click a unit | Select every friendly unit of its kind in view. |
-| Right-click | Move, attack, mine ore with Scouts or resume construction. With a Command Center selected, set its rally point; on ore, new Scouts start mining it on their own. On the minimap it moves, mines and sets the rally point. |
+| Right-click | Move, attack, mine ore with Scouts or join a construction site. With a Command Center selected, set its rally point; on ore, new Scouts start mining it on their own. On the minimap it moves, mines and sets the rally point. |
 | `A`, then the ground | Advance there and fight every enemy on the way. On the minimap too. |
 | `A`, then an enemy | Attack that enemy only. |
+| Shift with any order | Do it after the orders before it. Hold Shift to give several in a row, or to place several buildings; a dashed line shows the plan. Not for the rally point. In Firefox, Shift with a right-click opens the browser's own menu, so arm the order first (`M`, `A`) and click. |
 | `M` `S` `B` | Move, Stop, Build (then `T` Turret or `C` Command Center). |
 | `G`, then the ground | Shell that spot with Behemoths. |
 | `Z` `X` `C` `V` | With a Command Center selected, train a Scout Drone, Ghostrunner, Hornet or Behemoth. |

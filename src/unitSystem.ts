@@ -3,6 +3,7 @@ import { sound } from "./audio";
 import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import { createSelectionMarker, PlacementCursor } from "./groundMarkers";
 import * as THREE from "three";
+import { distinctMarks, OrderChain, orderLegs, type OrderMark, type UnitOrders } from "./orderChain";
 import { DestinationFlag, FLAG_CLEARANCE } from "./orderMarker";
 import { attachLaserNozzle, miningLook, ScoutLasers } from "./scoutLaser";
 import { OrePresentation, ScoutHarvestPresentation, type OreModelLoader } from "./orePresentation";
@@ -55,6 +56,8 @@ import {
   type BuildingState,
   type MatchResult,
   type PlayerCommand,
+  type QueuedOrder,
+  type SimPoint,
   type SimulationEvent,
   type SimulationOptions,
   type UnitState,
@@ -172,6 +175,8 @@ interface UnitFrame {
   attackTargetId?: string;
   attackGroundTarget?: UnitState["attackGroundTarget"];
   attackMoveTarget?: UnitState["attackMoveTarget"];
+  destination?: UnitState["destination"];
+  queuedOrders?: UnitState["queuedOrders"];
   constructionTargetId?: string;
   cargoTitanium: number;
   harvest?: UnitState["harvest"];
@@ -300,6 +305,8 @@ interface PendingGroundShot {
 
 /** A Scout Drone sent this close to an enemy says it has seen one. */
 const ENEMY_NEAR_METRES = 10;
+/** Seconds an order's marks stand before the units have to show that they follow it: a match in a worker or on a server answers late. */
+const ORDER_GRACE = 0.7;
 const RECENT_COMBAT_TICKS = Math.round(3 / SIMULATION_TICK_SECONDS);
 const UNSEEN_MODEL_TICKS = Math.round(10 / SIMULATION_TICK_SECONDS);
 
@@ -324,6 +331,8 @@ const toFrame = (unit: UnitState): UnitFrame => ({
   attackTargetId: unit.attackTargetId,
   attackGroundTarget: unit.attackGroundTarget && { ...unit.attackGroundTarget },
   attackMoveTarget: unit.attackMoveTarget,
+  destination: unit.destination,
+  queuedOrders: unit.queuedOrders && [...unit.queuedOrders],
   constructionTargetId: unit.constructionTargetId,
   cargoTitanium: unit.cargoTitanium ?? 0,
   harvest: unit.harvest,
@@ -759,8 +768,14 @@ export class UnitSystem {
   private orderedDepositId?: string;
   private destinationUnitIds: readonly string[] = [];
   private destinationAge = 0;
+  /** The enemy, or the construction site, that the last order was about. */
   private feedbackTargetId?: string;
   private feedbackAge = 0;
+  private readonly orderChain: OrderChain;
+  /** Seconds until the chain may show, while the units may still hold the queue that a new order replaced. */
+  private chainDelay = 0;
+  /** What the chain leads to besides open ground. Each shows its own brackets. */
+  private chainTargetIds: ReadonlySet<string> = new Set();
   private readonly rallyFlag = new DestinationFlag();
   private readonly attackGroundPreview = createAttackGroundIndicator();
   private readonly attackGroundMarker = new AttackAreaMarker();
@@ -895,9 +910,11 @@ export class UnitSystem {
     this.combinedRangeIndicator.visible = false;
     this.attackGroundPreview.name = "Ground attack preview";
     this.rallyFlag.name = "Rally point";
+    this.orderChain = new OrderChain((x, z) => sampleHeight(map, x, z));
     this.world.add(
       this.destinationFlag,
       this.rallyFlag,
+      this.orderChain,
       this.attackGroundPreview,
       this.attackGroundMarker,
       this.placementCursor,
@@ -1335,6 +1352,7 @@ export class UnitSystem {
     const changed = previousIds.size !== this.selectedIds.size
       || [...previousIds].some((id) => !this.selectedIds.has(id));
     if (!changed) return this.selectedIds.size;
+    if (this.orderChain.visible) this.clearOrderFeedback();
     this.refreshSelectionRings();
     this.refreshSelectionCache();
     this.updateOre();
@@ -1343,11 +1361,12 @@ export class UnitSystem {
     return this.selectedIds.size;
   }
 
-  moveSelected(x: number, z: number) {
+  /** With `queue`, this and the other orders wait for what the units already have to do. */
+  moveSelected(x: number, z: number, queue?: boolean) {
     const units = this.selectedCommandableUnits();
     const unitIds = units.map((unit) => unit.id);
-    if (!unitIds.length || !this.submit({ type: "move", unitIds, target: toSimPoint(x, z) })) return false;
-    this.showDestination(unitIds, x, z);
+    if (!unitIds.length || !this.submit({ type: "move", unitIds, target: toSimPoint(x, z), queue })) return false;
+    if (this.startsNow(units, queue)) this.showDestination(unitIds, x, z);
     sound.play("order");
     const unarmed = units.every(({ kind }) => UNIT_CATALOG[kind].attack === "none");
     sound.answer(unarmed && this.enemyNear(x, z) ? "approach" : "move", units.map(({ kind }) => kind));
@@ -1355,33 +1374,45 @@ export class UnitSystem {
   }
 
   /** Sends the armed units there to fight whatever they meet. Scout Drones keep at what they are doing. */
-  attackMoveSelected(x: number, z: number) {
+  attackMoveSelected(x: number, z: number, queue?: boolean) {
     const units = this.selectedCommandableUnits().filter((unit) => UNIT_CATALOG[unit.kind].attack !== "none");
     const unitIds = units.map((unit) => unit.id);
-    if (!unitIds.length || !this.submit({ type: "attack-move", unitIds, target: toSimPoint(x, z) })) return false;
-    this.showDestination(unitIds, x, z, UI_ATTACK_COLOR);
+    if (!unitIds.length || !this.submit({ type: "attack-move", unitIds, target: toSimPoint(x, z), queue })) return false;
+    if (this.startsNow(units, queue)) this.showDestination(unitIds, x, z, UI_ATTACK_COLOR);
     sound.play("attack-order");
     sound.answer("attack", units.map(({ kind }) => kind));
     return true;
   }
 
-  /** Brackets mark what is selected, and the enemy that was ordered attacked. */
+  /** Brackets mark what is selected, and the enemies and construction sites that units were sent to. */
   private refreshSelectionRings() {
     for (const presentations of [this.presentations, this.buildingById]) {
       for (const [id, { selectionRing }] of presentations) {
-        selectionRing.visible = this.selectedIds.has(id) || id === this.feedbackTargetId;
+        selectionRing.visible = this.selectedIds.has(id) || id === this.feedbackTargetId
+          || this.chainTargetIds.has(id);
       }
     }
   }
 
-  private markAttackTarget(targetId?: string) {
+  private markTarget(targetId?: string) {
+    this.feedbackAge = 0;
     if (this.feedbackTargetId === targetId) return;
     this.feedbackTargetId = targetId;
     this.refreshSelectionRings();
   }
 
-  private showDestination(unitIds: readonly string[], x: number, z: number, color = UI_SELECTION_COLOR) {
+  /**
+   * Whether an order just given to these units, as they were before it, is what they do next. Then
+   * its marks replace the last order's. One that waits its turn shows in the chain instead.
+   */
+  private startsNow(units: readonly UnitFrame[], queue?: boolean) {
+    this.chainDelay = queue ? 0 : ORDER_GRACE;
+    if (queue && units.some((unit) => unit.order !== "idle")) return false;
     this.clearOrderFeedback();
+    return true;
+  }
+
+  private showDestination(unitIds: readonly string[], x: number, z: number, color = UI_SELECTION_COLOR) {
     this.destinationUnitIds = unitIds;
     this.destinationAge = 0;
     this.orderedDepositId = this.depositAt(x, z)?.id;
@@ -1397,7 +1428,8 @@ export class UnitSystem {
 
   private clearOrderFeedback() {
     this.clearDestination();
-    this.markAttackTarget();
+    this.markTarget();
+    this.hideOrderChain();
     this.attackGroundPreview.visible = false;
     this.attackGroundMarker.visible = false;
     this.groundFeedbackGrace = 0;
@@ -1424,18 +1456,20 @@ export class UnitSystem {
   private updateOre() {
     const rallied = this.selectedCommandCenter()?.rallyPoint?.depositId;
     this.ore.update([...this.currentDeposits.values()], new Set(
-      [...this.selectedIds, this.orderedDepositId, rallied].filter((id) => id !== undefined),
+      [...this.selectedIds, ...this.chainTargetIds, this.orderedDepositId, rallied].filter((id) => id !== undefined),
     ), this.hiddenDeposits);
   }
 
-  gatherSelected(depositId: string) {
+  gatherSelected(depositId: string, queue?: boolean) {
     const deposit = this.currentDeposits.get(depositId);
     if (!deposit) return false;
     const scouts = this.selectedCommandableUnits().filter(unit => unit.kind === "scout-drone");
     if (deposit.amount <= 0 && !scouts.some(unit => unit.cargoTitanium > 0)) return false;
     const unitIds = scouts.map(unit => unit.id);
-    if (!unitIds.length || !this.submit({ type: "gather", unitIds, depositId })) return false;
-    this.showDestination(unitIds, deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
+    if (!unitIds.length || !this.submit({ type: "gather", unitIds, depositId, queue })) return false;
+    if (this.startsNow(scouts, queue)) {
+      this.showDestination(unitIds, deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
+    }
     sound.play("order");
     sound.answer("work", scouts.map(({ kind }) => kind));
     return true;
@@ -1476,12 +1510,11 @@ export class UnitSystem {
     x: number,
     z: number,
     onResolved?: (accepted: boolean) => void,
+    queue?: boolean,
   ) {
     if (this.result) return false;
-    const unitIds = [...this.selectedIds].filter((id) => {
-      const unit = this.current.get(id);
-      return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
-    });
+    const scouts = this.selectedCommandableUnits().filter((unit) => unit.kind === "scout-drone");
+    const unitIds = scouts.map((unit) => unit.id);
     if (!unitIds.length || this.titanium < BUILDING_DEFINITIONS[kind].titaniumCost
       || !this.seesSite(kind, x, z) || !this.constructionPlacementValid(kind, x, z)) return false;
     const submission = this.session.submit({
@@ -1490,6 +1523,7 @@ export class UnitSystem {
       kind,
       target: toSimPoint(x, z),
       rotation: BUILDING_CATALOG[kind].defaultRotation,
+      queue,
     });
     if (submission.status === "rejected") {
       onResolved?.(false);
@@ -1499,6 +1533,7 @@ export class UnitSystem {
     const resolve = (accepted: boolean) => {
       if (accepted) {
         this.hideConstructionPreview();
+        this.startsNow(scouts, queue);
         sound.answer("work", ["scout-drone"]);
       }
       onResolved?.(accepted);
@@ -1508,21 +1543,20 @@ export class UnitSystem {
     return true;
   }
 
-  resumeConstructionSelected(buildingId: string) {
+  resumeConstructionSelected(buildingId: string, queue?: boolean) {
     const building = this.currentBuildings.get(buildingId);
     if (!building || building.ownerId !== this.localPlayerId
       || building.lifecycle !== "constructing") return false;
-    const unitIds = [...this.selectedIds].filter((id) => {
-      const unit = this.current.get(id);
-      return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
-    });
-    if (!unitIds.length) return false;
-    const accepted = this.confirmed(this.submit({ type: "resume-construction", unitIds, buildingId }));
-    if (accepted) sound.answer("work", ["scout-drone"]);
-    return accepted;
+    const scouts = this.selectedCommandableUnits().filter((unit) => unit.kind === "scout-drone");
+    const unitIds = scouts.map((unit) => unit.id);
+    if (!unitIds.length || !this.submit({ type: "resume-construction", unitIds, buildingId, queue })) return false;
+    if (this.startsNow(scouts, queue)) this.markTarget(buildingId);
+    sound.play("order");
+    sound.answer("work", ["scout-drone"]);
+    return true;
   }
 
-  attackSelected(targetId: string) {
+  attackSelected(targetId: string, queue?: boolean) {
     const attackers = this.selectedCommandableUnits()
       .filter((unit) => this.presentations.get(unit.id)?.attack === "direct");
     if (!attackers.length) return false;
@@ -1530,17 +1564,16 @@ export class UnitSystem {
       type: "attack",
       unitIds: attackers.map((unit) => unit.id),
       targetId,
+      queue,
     });
     if (!accepted) return false;
-    this.clearOrderFeedback();
-    this.markAttackTarget(targetId);
-    this.feedbackAge = 0;
+    if (this.startsNow(attackers, queue)) this.markTarget(targetId);
     sound.play("attack-order");
     sound.answer("attack", attackers.map(({ kind }) => kind));
     return true;
   }
 
-  attackGroundSelected(x: number, z: number) {
+  attackGroundSelected(x: number, z: number, queue?: boolean) {
     const attackers = this.selectedCommandableUnits()
       .filter((unit) => this.presentations.get(unit.id)?.attack === "ground");
     if (!attackers.length) return false;
@@ -1548,13 +1581,15 @@ export class UnitSystem {
       type: "attack-ground",
       unitIds: attackers.map((unit) => unit.id),
       target: toSimPoint(x, z),
+      queue,
     });
     if (!accepted) return false;
-    this.clearOrderFeedback();
-    this.groundFeedbackGrace = .7;
-    this.attackGroundMarker.position.set(x, 0, z);
-    placeGroundOverlay(this.attackGroundMarker, this.map, { x, y: 0, z });
-    this.attackGroundMarker.visible = true;
+    if (this.startsNow(attackers, queue)) {
+      this.groundFeedbackGrace = ORDER_GRACE;
+      this.attackGroundMarker.position.set(x, 0, z);
+      placeGroundOverlay(this.attackGroundMarker, this.map, { x, y: 0, z });
+      this.attackGroundMarker.visible = true;
+    }
     sound.play("attack-order");
     sound.answer("attack", attackers.map(({ kind }) => kind));
     return true;
@@ -1571,14 +1606,15 @@ export class UnitSystem {
   }
 
   stopSelected() {
-    const unitIds = this.selectedCommandableUnits().map((unit) => unit.id);
+    const units = this.selectedCommandableUnits();
+    const unitIds = units.map((unit) => unit.id);
     if (!unitIds.length) return false;
     const accepted = this.submit({
       type: "stop",
       unitIds,
     });
     if (!accepted) return false;
-    this.clearOrderFeedback();
+    this.startsNow(units);
     sound.play("order");
     return true;
   }
@@ -1662,14 +1698,7 @@ export class UnitSystem {
 
   /** Why the selected Command Center cannot train this unit now; undefined when it can. */
   trainingBlockerSelected(kind: UnitKind) {
-    return trainingBlocker(
-      this.localPlayerId,
-      kind,
-      this.selectedCommandCenter()?.productionQueue ?? [],
-      this.current.values(),
-      this.currentBuildings.values(),
-      this.titanium,
-    );
+    return trainingBlocker(kind, this.selectedCommandCenter()?.productionQueue ?? [], this.titanium);
   }
 
   cancelTrainingSelected(itemId: string) {
@@ -1869,10 +1898,10 @@ export class UnitSystem {
     this.updateMuzzleFlashes(deltaSeconds);
     this.behemothBarrage.update(deltaSeconds);
 
-    if (this.destinationFlag.visible || this.orderedDepositId) {
+    this.updateOrderChain(deltaSeconds);
+    if (!this.orderChain.visible && (this.destinationFlag.visible || this.orderedDepositId)) {
       this.destinationAge += deltaSeconds;
-      // Worker acknowledgement can arrive after the first rendered frame.
-      if (this.destinationAge > .7 && !this.destinationUnitIds.some((id) => {
+      if (this.destinationAge > ORDER_GRACE && !this.destinationUnitIds.some((id) => {
         const unit = this.selectedIds.has(id) && this.current.get(id);
         return unit && (unit.moving || unit.attackMoveTarget || unit.harvest?.phase === "extracting");
       })) this.clearDestination();
@@ -1880,11 +1909,105 @@ export class UnitSystem {
     this.feedbackAge += deltaSeconds;
     if (this.feedbackTargetId) {
       const target = this.current.get(this.feedbackTargetId) ?? this.currentBuildings.get(this.feedbackTargetId);
-      const ordered = this.selectedUnits().some((unit) => unit.attackTargetId === this.feedbackTargetId);
-      if (!target?.health || this.feedbackAge > .7 && !ordered) this.markAttackTarget();
+      const ordered = this.selectedUnits().some((unit) => unit.attackTargetId === this.feedbackTargetId
+        || unit.constructionTargetId === this.feedbackTargetId);
+      if (!target?.health || this.feedbackAge > ORDER_GRACE && !ordered) this.markTarget();
     }
     this.updateGroundAttackIndicator(deltaSeconds);
     this.attackGroundMarker.animate(deltaSeconds);
+  }
+
+  /**
+   * Shows the selected units' orders as a chain once one of them has an order waiting, and until
+   * they have carried out the last one.
+   */
+  private updateOrderChain(deltaSeconds: number) {
+    this.chainDelay = Math.max(0, this.chainDelay - deltaSeconds);
+    if (this.result || this.chainDelay > 0) return;
+    const units = this.selectedCommandableUnits();
+    if (!this.orderChain.visible) {
+      if (!units.some((unit) => unit.queuedOrders)) return;
+      // From here on the chain marks what the units are doing now as well.
+      this.clearDestination();
+      this.markTarget();
+    } else if (units.every((unit) => unit.order === "idle")) {
+      this.clearDestination();
+      this.hideOrderChain();
+      return;
+    }
+    const orders = units.map((unit): UnitOrders => {
+      const { x, z } = this.presentations.get(unit.id)?.root.position ?? unit;
+      return {
+        x,
+        z,
+        // A Scout goes back and forth to its deposit, for good when nothing is queued behind it.
+        travelling: unit.moving && (!unit.harvest || unit.harvest.phase === "to-deposit" && Boolean(unit.queuedOrders)),
+        current: this.currentOrderMark(unit),
+        queued: unit.queuedOrders?.flatMap((order) => this.orderMark(order) ?? []) ?? [],
+      };
+    });
+    // The first open ground on the way gets the flag, as it would without a queue. An area under
+    // fire has a marker of its own.
+    const going = units.flatMap((unit, index) => unit.destination && orders[index]!.current || []);
+    const flag = going.find((mark) => !mark.entityId);
+    if (flag) this.destinationFlag.show(flag.x, sampleHeight(this.map, flag.x, flag.z), flag.z, flag.color);
+    else this.destinationFlag.visible = false;
+    const stops = distinctMarks([...going, ...orders.flatMap((order) => order.queued)])
+      .filter((mark) => !mark.entityId && !(mark.x === flag?.x && mark.z === flag.z));
+    this.orderChain.show(orderLegs(orders), stops);
+    this.markChainTargets(orders.flatMap(({ current, queued }) =>
+      [current, ...queued].flatMap((mark) => mark?.entityId ?? [])));
+  }
+
+  private hideOrderChain() {
+    this.orderChain.visible = false;
+    this.markChainTargets([]);
+  }
+
+  private markChainTargets(ids: readonly string[]) {
+    const next = new Set(ids);
+    if (next.size === this.chainTargetIds.size && ids.every((id) => this.chainTargetIds.has(id))) return;
+    this.chainTargetIds = next;
+    this.refreshSelectionRings();
+    this.updateOre();
+  }
+
+  private currentOrderMark(unit: UnitFrame) {
+    if (unit.harvest) return this.orderMark({ type: "gather", depositId: unit.harvest.depositId });
+    if (unit.destination) return this.groundMark(unit.destination, unit.attackMoveTarget ? UI_ATTACK_COLOR : UI_SELECTION_COLOR);
+    if (unit.constructionTargetId) return this.orderMark({ type: "build", buildingId: unit.constructionTargetId });
+    if (unit.attackGroundTarget) return this.groundMark(unit.attackGroundTarget, UI_ATTACK_COLOR);
+    if (unit.attackTargetId) return this.orderMark({ type: "attack", targetId: unit.attackTargetId });
+    return undefined;
+  }
+
+  /** Undefined for a target that is gone, which its units will pass over. */
+  private orderMark(order: QueuedOrder): OrderMark | undefined {
+    switch (order.type) {
+      case "move": return this.groundMark(order.target, UI_SELECTION_COLOR);
+      case "attack-move":
+      case "attack-ground": return this.groundMark(order.target, UI_ATTACK_COLOR);
+      case "gather": {
+        const centre = this.depositCentre(order.depositId);
+        return centre && { ...centre, color: UI_SELECTION_COLOR, entityId: order.depositId };
+      }
+      case "build": {
+        const site = this.currentBuildings.get(order.buildingId);
+        return site && { ...this.groundMark(site.position, UI_SELECTION_COLOR), entityId: site.id };
+      }
+      case "attack": {
+        const { targetId } = order;
+        const target = (this.presentations.get(targetId) ?? this.buildingById.get(targetId))?.root.position;
+        return target && (this.current.has(targetId) || this.currentBuildings.has(targetId))
+          ? { x: target.x, z: target.z, color: UI_ATTACK_COLOR, entityId: targetId } : undefined;
+      }
+    }
+  }
+
+  private groundMark(point: SimPoint, color: number): OrderMark {
+    const x = point.x / POSITION_SCALE;
+    const z = point.z / POSITION_SCALE;
+    return { x, z, color, entityId: this.depositAt(x, z)?.id };
   }
 
   private updateGroundAttackIndicator(deltaSeconds: number) {
@@ -2874,8 +2997,6 @@ export class UnitSystem {
         deltaSeconds,
       );
     }
-    // The laser waits for the drone to face the rock, so it never leaves the nozzle sideways.
-    presentation.harvesting?.update(facingTarget ? miningDeposit?.id : undefined);
     // The same wait before a building drone's tools come out. After that the nose trails their work a little.
     presentation.builderWork?.update(
       constructionSite && (facingTarget || worked) ? site : undefined,
@@ -2884,12 +3005,17 @@ export class UnitSystem {
       deltaSeconds,
       presentation.visualRoot,
     );
+    // The laser waits for the drone to face the rock, so it never leaves the nozzle sideways.
+    presentation.harvesting?.update(
+      facingTarget ? miningDeposit?.id : undefined, presentation.root.position, deltaSeconds, presentation.visualRoot,
+    );
     if (presentation.hover?.lift) {
-      // A drone leans in to its site by up to its own length. Its health bar and click target go with it.
+      // A drone leans in to its site or its ore by up to its own length. All that marks it goes with it.
       const lean = presentation.visualRoot.position.z - presentation.hover.lift.lean;
       presentation.hover.lift.lean += lean;
       presentation.healthBar.root.position.z += lean;
       presentation.selectionHitbox.position.z += lean;
+      presentation.selectionRing.position.z += lean;
     }
     if (presentation.tracks) {
       const tracks = presentation.tracks;
