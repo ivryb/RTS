@@ -271,6 +271,25 @@ describe("Scout titanium harvesting", () => {
       expect(sim.buildingSnapshot()[0]!.rallyPoint).toMatchObject({ depositId: "ore" });
     });
 
+    test("lets units out that cannot get there", () => {
+      // A closed ring of mountains around the ore.
+      const segments = 120;
+      const row = segments + 1;
+      const mountainMask = Float32Array.from({ length: row ** 2 }, (_, index) => {
+        const x = index % row - 60;
+        const z = Math.floor(index / row) - 60;
+        const out = Math.hypot(x, z);
+        return out >= 9 && out <= 13 ? 1 : 0;
+      });
+      const terrain = { size: 120, segments, heights: new Float32Array(row ** 2), mountainMask };
+      const sim = simulation([], [center("center", 32)], ore(5_000), terrain, { player: 5_000 });
+      sim.dispatch("player", { type: "set-rally-point", buildingId: "center", target: { depositId: "ore" } });
+      sim.dispatch("player", { type: "train", buildingId: "center", kind: "behemoth" });
+      sim.dispatch("player", { type: "train", buildingId: "center", kind: "scout-drone" });
+      until(sim, () => sim.snapshot().length === 2);
+      for (const unit of sim.snapshot()) expect(awayFromOre(unit)).toBeGreaterThan(9_000);
+    });
+
     test("is where a new Command Center rallies by itself when ore is in front of it", () => {
       const beside = center();
       // Its units would gather on the side that faces the middle of the map.

@@ -3,7 +3,7 @@ import { sound } from "./audio";
 import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import { createSelectionMarker, PlacementCursor } from "./groundMarkers";
 import * as THREE from "three";
-import { AttackTargetMarker, DestinationFlag, FLAG_CLEARANCE } from "./orderMarker";
+import { DestinationFlag, FLAG_CLEARANCE } from "./orderMarker";
 import { attachLaserNozzle, miningLook, ScoutLasers } from "./scoutLaser";
 import { OrePresentation, ScoutHarvestPresentation, type OreModelLoader } from "./orePresentation";
 import { SCOUT_TITANIUM_CAPACITY, type TitaniumDepositState } from "./sim/harvesting";
@@ -745,7 +745,6 @@ export class UnitSystem {
   private orderedDepositId?: string;
   private destinationUnitIds: readonly string[] = [];
   private destinationAge = 0;
-  private readonly attackFeedback = new AttackTargetMarker();
   private feedbackTargetId?: string;
   private feedbackAge = 0;
   private readonly rallyFlag = new DestinationFlag();
@@ -880,7 +879,6 @@ export class UnitSystem {
     this.rallyFlag.name = "Rally point";
     this.world.add(
       this.destinationFlag,
-      this.attackFeedback,
       this.rallyFlag,
       this.attackGroundPreview,
       this.attackGroundMarker,
@@ -1319,13 +1317,7 @@ export class UnitSystem {
     const changed = previousIds.size !== this.selectedIds.size
       || [...previousIds].some((id) => !this.selectedIds.has(id));
     if (!changed) return this.selectedIds.size;
-    for (const [unitId, presentation] of this.presentations) {
-      const selected = this.selectedIds.has(unitId);
-      presentation.selectionRing.visible = selected;
-    }
-    for (const [buildingId, presentation] of this.buildingById) {
-      presentation.selectionRing.visible = this.selectedIds.has(buildingId);
-    }
+    this.refreshSelectionRings();
     this.refreshSelectionCache();
     this.updateOre();
     this.refreshRangeSelection();
@@ -1352,6 +1344,21 @@ export class UnitSystem {
     return true;
   }
 
+  /** Brackets mark what is selected, and the enemy that was ordered attacked. */
+  private refreshSelectionRings() {
+    for (const presentations of [this.presentations, this.buildingById]) {
+      for (const [id, { selectionRing }] of presentations) {
+        selectionRing.visible = this.selectedIds.has(id) || id === this.feedbackTargetId;
+      }
+    }
+  }
+
+  private markAttackTarget(targetId?: string) {
+    if (this.feedbackTargetId === targetId) return;
+    this.feedbackTargetId = targetId;
+    this.refreshSelectionRings();
+  }
+
   private showDestination(unitIds: readonly string[], x: number, z: number, color = UI_SELECTION_COLOR) {
     this.clearOrderFeedback();
     this.destinationUnitIds = unitIds;
@@ -1369,8 +1376,7 @@ export class UnitSystem {
 
   private clearOrderFeedback() {
     this.clearDestination();
-    this.feedbackTargetId = undefined;
-    this.attackFeedback.visible = false;
+    this.markAttackTarget();
     this.attackGroundPreview.visible = false;
     this.attackGroundMarker.visible = false;
     this.groundFeedbackGrace = 0;
@@ -1495,14 +1501,8 @@ export class UnitSystem {
     });
     if (!accepted) return false;
     this.clearOrderFeedback();
-    const target = this.current.get(targetId);
-    const building = this.currentBuildings.get(targetId);
-    const x = target?.x ?? (building ? building.position.x / POSITION_SCALE : undefined);
-    const z = target?.z ?? (building ? building.position.z / POSITION_SCALE : undefined);
-    this.feedbackTargetId = targetId;
+    this.markAttackTarget(targetId);
     this.feedbackAge = 0;
-    const radius = target ? target.radius + .35 : building ? building.radius / POSITION_SCALE + .35 : 1;
-    if (x !== undefined && z !== undefined) this.attackFeedback.show(x, sampleHeight(this.map, x, z), z, radius);
     sound.play("attack-order");
     return true;
   }
@@ -1834,19 +1834,9 @@ export class UnitSystem {
     }
     this.feedbackAge += deltaSeconds;
     if (this.feedbackTargetId) {
-      const target = this.current.get(this.feedbackTargetId);
-      const building = this.currentBuildings.get(this.feedbackTargetId);
-      const living = (target?.health ?? building?.health ?? 0) > 0;
+      const target = this.current.get(this.feedbackTargetId) ?? this.currentBuildings.get(this.feedbackTargetId);
       const ordered = this.selectedUnits().some((unit) => unit.attackTargetId === this.feedbackTargetId);
-      if (!living || this.feedbackAge > .7 && !ordered) {
-        this.attackFeedback.visible = false;
-        this.feedbackTargetId = undefined;
-      } else if (target) {
-        const position = this.presentations.get(this.feedbackTargetId)?.root.position;
-        const x = position?.x ?? target.x;
-        const z = position?.z ?? target.z;
-        this.attackFeedback.position.set(x, sampleHeight(this.map, x, z), z);
-      }
+      if (!target?.health || this.feedbackAge > .7 && !ordered) this.markAttackTarget();
     }
     this.updateGroundAttackIndicator(deltaSeconds);
     this.attackGroundMarker.animate(deltaSeconds);

@@ -789,7 +789,6 @@ describe("unit presentation timing", () => {
     system.update(.15);
     const marker = world.getObjectByName("Ground attack target")!;
     expect(marker.visible).toBe(true);
-    expect(world.getObjectByName("Attack feedback")?.visible).toBe(false);
     artillery.order = "attack-ground";
     artillery.attackTargetId = undefined;
     artillery.attackGroundTarget = toSimPoint(12, 7);

@@ -111,4 +111,6 @@ test("order-markers of a rally point", async ({ page }) => {
   const { base, ore, sand, order } = await openScene(page);
   await order(base.id, "rally-sand", sand);
   await order(base.id, "rally-ore", ore, { y: 1 });
+  // The building stands between the camera and the flag, and hides what is behind it.
+  await order(base.id, "rally-behind-building", { x: base.x - 8.5, z: base.z - 3 });
 });
