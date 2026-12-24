@@ -95,7 +95,7 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
-`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`, `#pause-match`, `#resume-match`; readouts `#unit-roster`, `#unit-status`,
+`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`; readouts `#unit-roster`, `#unit-status`,
 `#production-queue`, `#titanium-count`, `#match-outcome-title`, `#match-stats`, `#seed`, `#zoom-level`.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is
@@ -107,7 +107,7 @@ Keyboard shortcuts on `page.keyboard`: `A` attack, `B` build, `M` move, `S`
 stop; `Z` `X` `C` `V` train a Scout Drone, Ghostrunner, Hornet, Behemoth with a
 Command Center selected; `Control+Digit1` sets a control group, `1` recalls it,
 twice centres on it; arrows, middle drag and a mouse within 24 px of the edge of
-the map view pan; `P` pauses and resumes. `Escape` cancels the armed
+the map view pan; `P` pauses and resumes; `N` mutes. `Escape` cancels the armed
 order, else closes a menu, else deselects. `R` restarts at once after the match
 is resolved; during a match it opens a confirmation, so press it twice.
 

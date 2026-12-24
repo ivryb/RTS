@@ -1,4 +1,5 @@
 import { AttackAreaMarker } from "./attackAreaMarker";
+import { sound } from "./audio";
 import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import { createSelectionMarker, PlacementCursor } from "./groundMarkers";
 import * as THREE from "three";
@@ -1339,6 +1340,7 @@ export class UnitSystem {
     this.groundFeedbackGrace = 0;
     this.marker.show(x, sampleHeight(this.map, x, z), z);
     this.markerTime = 0;
+    sound.play("order");
     return true;
   }
 
@@ -1355,6 +1357,7 @@ export class UnitSystem {
     this.markerTime = 0;
     this.feedbackTargetId = undefined;
     this.attackFeedback.visible = false;
+    sound.play("order");
     return true;
   }
 
@@ -1429,7 +1432,7 @@ export class UnitSystem {
       return unit?.ownerId === LOCAL_PLAYER_ID && unit.kind === "scout-drone";
     });
     if (!unitIds.length) return false;
-    return this.submit({ type: "resume-construction", unitIds, buildingId });
+    return this.confirmed(this.submit({ type: "resume-construction", unitIds, buildingId }));
   }
 
   attackSelected(targetId: string) {
@@ -1452,6 +1455,7 @@ export class UnitSystem {
     this.feedbackAge = 0;
     const radius = target ? target.radius + .35 : building ? building.radius / POSITION_SCALE + .35 : 1;
     if (x !== undefined && z !== undefined) this.attackFeedback.show(x, sampleHeight(this.map, x, z), z, radius);
+    sound.play("attack-order");
     return true;
   }
 
@@ -1475,6 +1479,7 @@ export class UnitSystem {
     this.attackGroundMarker.position.set(x, 0, z);
     placeGroundOverlay(this.attackGroundMarker, this.map, { x, y: 0, z });
     this.attackGroundMarker.visible = true;
+    sound.play("attack-order");
     return true;
   }
 
@@ -1502,6 +1507,7 @@ export class UnitSystem {
     this.groundFeedbackGrace = 0;
     this.feedbackTargetId = undefined;
     this.attackFeedback.visible = false;
+    sound.play("order");
     return true;
   }
 
@@ -1567,7 +1573,7 @@ export class UnitSystem {
   trainSelected(kind: UnitKind) {
     const commandCenter = this.selectedCommandCenter();
     if (!commandCenter || this.trainingBlockerSelected(kind)) return false;
-    return this.submit({ type: "train", buildingId: commandCenter.id, kind });
+    return this.confirmed(this.submit({ type: "train", buildingId: commandCenter.id, kind }));
   }
 
   /** Why the selected Command Center cannot train this unit now; undefined when it can. */
@@ -1595,11 +1601,11 @@ export class UnitSystem {
   setRallyPointSelected(x: number, z: number) {
     const commandCenter = this.selectedCommandCenter();
     if (!commandCenter) return false;
-    return this.submit({
+    return this.confirmed(this.submit({
       type: "set-rally-point",
       buildingId: commandCenter.id,
       target: toSimPoint(x, z),
-    });
+    }));
   }
 
   canSelectedBuild() {
@@ -2010,6 +2016,12 @@ export class UnitSystem {
     return true;
   }
 
+  /** Answers an order that shows nothing on the ground yet. */
+  private confirmed(issued: boolean) {
+    if (issued) sound.play("order");
+    return issued;
+  }
+
   private resolvePendingCommandResults() {
     if (!this.session.commandResult) return;
     for (const [commandId, resolve] of this.pendingCommandResults) {
@@ -2091,6 +2103,11 @@ export class UnitSystem {
           || current?.attackMinRange !== next.attackMinRange
           || current?.attackRange !== next.attackRange;
       }
+      if (unit.ownerId === LOCAL_PLAYER_ID) {
+        // The first frame holds the units the match opens with, which nobody trained.
+        if (!current && frame.tick > 0) sound.play("unit-ready");
+        if (current?.cargoTitanium && !next.cargoTitanium) sound.play("delivery", next);
+      }
       if (advancePrevious || !current) this.previous.set(unit.id, current ?? next);
       this.current.set(unit.id, next);
       if (!this.presentations.has(unit.id)) this.ensureUnitPresentation(unit);
@@ -2125,6 +2142,8 @@ export class UnitSystem {
           !== building.weapon?.range
           || this.currentBuildings.get(building.id)?.lifecycle !== building.lifecycle;
       }
+      if (building.ownerId === LOCAL_PLAYER_ID && building.lifecycle === "active"
+        && this.currentBuildings.get(building.id)?.lifecycle === "constructing") sound.play("construction-complete");
       this.currentBuildings.set(building.id, structuredClone(building));
       const presentation = this.buildingById.get(building.id);
       if (presentation?.construction) {
@@ -2153,6 +2172,9 @@ export class UnitSystem {
     if (event.type === "weapon-fired") {
       this.markRecentCombat(event.attackerId, event.tick);
       if (event.attack === "direct") this.markRecentCombat(event.targetId, event.tick);
+      // Its strike has no projectile to wait for, so it is heard as it lands.
+      const attacker = this.current.get(event.attackerId);
+      if (attacker?.kind === "ghostrunner") sound.play("melee-strike", attacker);
     }
     if (event.type === "damage") {
       this.markRecentCombat(event.attackerId, event.tick);
@@ -2457,6 +2479,7 @@ export class UnitSystem {
     casualty.thrown = presentation.turretHead?.object;
     casualty.seed = hashId(id);
     this.deathEffects.buildingDestroyed(casualty);
+    sound.play("building-destroyed", root.position);
     return wasSelected;
   }
 
@@ -2578,6 +2601,7 @@ export class UnitSystem {
     casualty.topY = presentation.body.top + lift;
     casualty.seed = hashId(id);
     this.deathEffects.unitDied(casualty);
+    sound.play("unit-destroyed", unit);
   }
 
   private deferGroundDeath(id: string, unit: UnitFrame, attackerId: string) {
@@ -2791,6 +2815,7 @@ export class UnitSystem {
       for (let index = 0; index < presentation.barrage.launchers.length; index += 1) {
         presentation.barrage.launchers[index]!.getWorldPosition(this.behemothLaunchPoints[index]!);
       }
+      const impact = { x: pendingGroundShot.targetX, z: pendingGroundShot.targetZ };
       if (this.behemothBarrage.fire(
         this.behemothLaunchPoints,
         pendingGroundShot.targetX,
@@ -2800,8 +2825,12 @@ export class UnitSystem {
           pendingGroundShot.targetX - current.x,
           pendingGroundShot.targetZ - current.z,
         ),
-        () => this.presentGroundImpact(id),
+        () => {
+          this.presentGroundImpact(id);
+          sound.play("rocket-impact", impact);
+        },
       )) {
+        sound.play("rocket-launch", current);
         this.groundShotsInFlight.add(id);
         this.pendingGroundShots.delete(id);
       }
@@ -2810,6 +2839,7 @@ export class UnitSystem {
 
   private fireLaser(presentation: UnitPresentation, shot: PendingDirectShot) {
     if (!presentation.laser) return false;
+    sound.play("hornet-shot", presentation.root.position);
     return this.fireLaserFrom(
       presentation.laser.muzzle,
       shot.targetId,
@@ -2843,6 +2873,7 @@ export class UnitSystem {
       return false;
     }
     this.pendingDirectShots.delete(id);
+    sound.play("turret-shot", this.buildingById.get(id)!.root.position);
     return true;
   }
 

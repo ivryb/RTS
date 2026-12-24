@@ -43,6 +43,7 @@ With a mouse or trackpad:
 | Trackpad | Two fingers pan, a pinch zooms. **Settings → Scrolling** overrides the choice if a mouse is mistaken for a trackpad. |
 | `Esc` | Cancel the order, close a menu, or deselect. |
 | `P` | Pause and resume, like the Pause button in the top bar. |
+| `N` | Mute and unmute; the volume is in Settings. |
 | `R` | Restart. In the middle of a match it asks first. |
 
 On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm.

@@ -3,124 +3,202 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <meta name="theme-color" content="#101010" />
+    <meta name="theme-color" content="#141210" />
     <title>Dune77</title>
     <!-- The loading screen's styles are inline so it paints before the scripts and stylesheet arrive.
          Only transforms and opacity move: the browser animates those while the page's own thread works. -->
     <style>
       #loading {
-        --ink: #f0e2c8;
+        --obsidian: #141210;
+        --bone: #e8dec8;
+        --cyan: #4fb3bf;
+        --rust: #d9683c;
+        --ease-out: cubic-bezier(.23, 1, .32, 1);
+        --margin: clamp(20px, 4.4vw, 64px);
         position: fixed;
         inset: 0;
         z-index: 20;
         overflow: hidden;
-        color: var(--ink);
+        container-type: size;
+        color: var(--bone);
+        background: var(--obsidian);
         font-family: "Avenir Next", "Segoe UI", sans-serif;
-        background: linear-gradient(#2a2530, #5b4240 34%, #a8714c 58%, #dba566 72%);
-        transition: opacity 600ms ease-out;
+        transition: opacity 500ms var(--ease-out);
       }
-      #loading[hidden] { display: none; }
+      #loading[hidden], #loading [hidden] { display: none; }
       #loading[data-stage="ready"] { opacity: 0; pointer-events: none; }
-      #loading .sun {
+
+      /* The picture covers the screen. A second frame of the same size holds the pin above the shade,
+         placed in percentages of the picture. Where a wide screen crops it, the bottom goes first. */
+      #loading .scene {
+        --crop-top: .2;
         position: absolute;
-        left: 43%;
-        bottom: 27%;
-        width: clamp(120px, 24vmin, 260px);
-        aspect-ratio: 1;
-        border-radius: 50%;
-        background: #ffe3ab;
-        box-shadow: 0 0 90px 30px #ffcf8a66;
-        transform: translateY(calc(95% - var(--progress, 0) * 135%));
-        transition: transform 1.4s cubic-bezier(.22, 1, .36, 1);
+        left: 50%;
+        top: 0;
+        width: max(100cqw, 100cqh * 16 / 9);
+        aspect-ratio: 16 / 9;
+        translate: -50% calc((100cqh - 100%) * var(--crop-top));
+        animation: loading-approach 26s var(--ease-out) both;
+        transition: scale 500ms var(--ease-out);
       }
-      #loading .dunes {
+      #loading[data-stage="ready"] .scene { scale: 1.035; }
+      /* A 32-pixel copy of the picture stands in until it arrives. */
+      #loading .picture { background: url(data:image/webp;base64,UklGRpQAAABXRUJQVlA4IIgAAABQBACdASogABIAPu1ip02ppaMiMAgBMB2JQAAKpKUqXYXFE4E4o9DN+lCkAPps8JxQDf1vwDEDR209tjuc1c2Yhos19nxyylCoDv+4sOkH//w7uksg/gy1N8o9xvjp17dzu6PeHC+ddkm0NLlAoTW/eWYZD4Up947IG1Q4UjKcPJm99Sw+AAAA) center / 100% 100%; }
+      #loading .picture img { display: block; width: 100%; height: 100%; }
+      #loading .pin {
         position: absolute;
-        left: 0;
-        bottom: 0;
-        width: 100%;
-        height: 46%;
+        left: var(--x);
+        top: var(--y);
+        width: var(--size);
+        aspect-ratio: var(--shape, 1);
+        translate: -50% -50%;
+        filter: drop-shadow(0 0 2px rgb(20 18 16 / 60%));
       }
-      #loading .progress {
-        position: absolute;
-        left: clamp(24px, 6vw, 88px);
-        right: clamp(24px, 6vw, 88px);
-        bottom: calc(clamp(28px, 7vh, 72px) + env(safe-area-inset-bottom));
-      }
-      #loading .wordmark {
-        font-size: clamp(40px, 9vmin, 84px);
-        line-height: 1;
-        color: var(--ink);
-      }
-      #loading .wordmark span { color: #d9a566; }
-      #loading p {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px 12px;
-        margin: 22px 0 12px;
-        font-size: 16px;
-        line-height: 1.4;
-      }
-      #loading [data-count] { color: #c9ac86; font-variant-numeric: tabular-nums; }
-      #loading .segments {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
-        max-width: 560px;
-      }
-      #loading [data-segment] {
-        position: relative;
-        height: 4px;
-        overflow: hidden;
-        background: #6d5240;
-      }
-      #loading [data-segment]::before, #loading [data-segment]::after {
+      /* An outline masked down to its four corners. */
+      #loading .pin::before {
+        --corner: linear-gradient(#000 0 0);
         content: "";
         position: absolute;
         inset: 0;
+        border: 3px solid var(--cyan);
+        mask: var(--corner) 0 0, var(--corner) 100% 0, var(--corner) 0 100%, var(--corner) 100% 100%;
+        mask-size: 18px 18px;
+        mask-repeat: no-repeat;
       }
-      #loading [data-segment]::before {
-        background: #e8b774;
-        transform: scaleX(var(--complete, 0));
-        transform-origin: left;
-        transition: transform 300ms ease-out;
+
+      #loading .shade {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(transparent 60%, rgb(20 18 16 / 66%) 80%, rgb(20 18 16 / 94%));
       }
-      #loading [data-segment].is-current::after {
-        background: linear-gradient(90deg, transparent, #fff1d2, transparent);
-        transform: translateX(-100%);
-        animation: loading-sweep 1.6s linear infinite;
+      #loading .console {
+        position: absolute;
+        left: calc(var(--margin) + env(safe-area-inset-left));
+        right: calc(var(--margin) + env(safe-area-inset-right));
+        bottom: calc(clamp(22px, 5cqh, 48px) + env(safe-area-inset-bottom));
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+        gap: 22px 40px;
+        transition: opacity 180ms var(--ease-out);
       }
-      #loading[data-stage="failed"] [data-segment]::after { animation: none; }
+      #loading[data-stage="ready"] .console, #loading[data-stage="ready"] .pin { opacity: 0; }
+      #loading .note { max-width: 44ch; font-size: 16px; line-height: 1.45; }
+      #loading .note strong { display: block; margin-bottom: 4px; color: var(--cyan); font-size: 20px; font-weight: 600; }
+      #loading .note p { margin: 0; text-wrap: pretty; }
+      #loading .status { margin: 0; font-size: 15px; line-height: 1.45; text-align: right; }
+      #loading [data-count] { margin-left: 10px; font-variant-numeric: tabular-nums; opacity: .72; }
+
+      /* Armor plates, cut at the corners like the letters, drop into place as the load goes on: seven for each stage. */
+      #loading .track {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      #loading .track span { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+      #loading .track i {
+        position: relative;
+        height: 10px;
+        background: rgb(232 222 200 / 18%);
+        clip-path: polygon(4px 0, 100% 0, 100% 6px, calc(100% - 4px) 100%, 0 100%, 0 4px);
+      }
+      #loading .track i::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--bone);
+        opacity: 0;
+        transform: translateY(-100%);
+        transition: transform 260ms var(--ease-out), opacity 120ms linear;
+      }
+      #loading .track .is-seated::before { opacity: 1; transform: none; }
+      #loading .track .is-next::before {
+        background: var(--cyan);
+        transform: none;
+        animation: loading-pulse 900ms ease-in-out infinite alternate;
+      }
+
       #loading button {
-        margin-top: 20px;
-        padding: 10px 18px;
+        grid-column: 1;
+        justify-self: start;
+        min-height: 46px;
+        padding: 0 22px;
         border: 0;
-        background: #e8b774;
-        color: #1d1411;
+        background: var(--bone);
+        color: var(--obsidian);
         font: inherit;
-        font-size: 15px;
+        font-size: 16px;
+        font-weight: 600;
         cursor: pointer;
+        transition: transform 160ms var(--ease-out);
       }
-      @keyframes loading-sweep { to { transform: translateX(100%); } }
+      #loading button:active { transform: scale(.97); }
+      #loading button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+      #loading[data-stage="failed"] :is(.note, .pin, .track) { display: none; }
+      #loading[data-stage="failed"] .scene { animation-play-state: paused; }
+      #loading[data-stage="failed"] .status { grid-column: 1; max-width: 34ch; font-size: 20px; text-align: left; text-wrap: balance; }
+
+      #loading [data-unit="behemoth"] { --x: 76.3%; --y: 59.5%; --size: 21%; --shape: 1.45; }
+      #loading [data-unit="ghostrunner"] { --x: 23.6%; --y: 60%; --size: 8.5%; --shape: .62; }
+      #loading [data-unit="hornet"] { --x: 23.3%; --y: 14.5%; --size: 11%; }
+      #loading [data-unit="scout-drone"] { --x: 53.5%; --y: 58.5%; --size: 6.5%; --shape: 1.4; }
+      @media (max-aspect-ratio: 1/1) {
+        #loading .scene {
+          width: max(100cqw, 100cqh * 9 / 16);
+          aspect-ratio: 9 / 16;
+          --crop-top: .5;
+        }
+        #loading .picture { background-image: url(data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAABwBACdASoSACAAPu1qq08ppiOiMBgIATAdiUAToADbHLB7QGr37FTB9kHXwAD9QNkAo3RXinrBK4RAZCT6y0exvi4qvhUxXMdfvjmieFj8ZQkaGja68soBjHDx2hs4Vm/F6TL7xO9E62z4uYIRTjl7lAeg4FGnnjvkZyNcgzUSFxJHxriUKpujavCOfjD3fisUgGm9BrHfLEFEbIzQAA==); }
+        #loading [data-unit="behemoth"] { --x: 71.7%; --y: 55.3%; --size: 34%; }
+        #loading [data-unit="ghostrunner"] { --x: 25.6%; --y: 56.5%; --size: 14%; }
+        #loading [data-unit="hornet"] { --x: 78.9%; --y: 36.6%; --size: 17%; }
+        #loading [data-unit="scout-drone"] { --x: 52.4%; --y: 55%; --size: 10%; }
+        #loading .shade { background: linear-gradient(transparent 58%, rgb(20 18 16 / 66%) 74%, rgb(20 18 16 / 96%)); }
+      }
+      @media (max-width: 700px) {
+        #loading .console { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+        #loading .status { display: flex; justify-content: space-between; text-align: left; }
+        #loading .track { gap: 8px; }
+        #loading .track span { gap: 3px; }
+      }
+      @media (max-height: 480px) {
+        /* A phone on its side: the picture moves up to keep the units clear of the text. */
+        #loading .scene { --crop-top: .75; }
+        #loading .shade { background: linear-gradient(transparent 42%, rgb(20 18 16 / 78%) 72%, rgb(20 18 16 / 96%)); }
+        #loading[data-stage="failed"] .status { font-size: 17px; }
+        #loading .console { gap: 12px 32px; }
+        #loading .note { font-size: 14px; }
+        #loading .note strong { font-size: 16px; margin-bottom: 1px; }
+      }
+      @keyframes loading-approach { from { transform: scale(1.07); } }
+      @keyframes loading-pulse { from { opacity: .25; } to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
+        #loading .scene, #loading .track .is-next::before { animation: none; }
+        #loading .track .is-next::before { opacity: .7; }
         #loading, #loading * { transition: none; }
-        #loading [data-segment].is-current::after { animation: loading-pulse 2s ease-in-out infinite alternate; transform: none; }
       }
-      @keyframes loading-pulse { from { opacity: 0; } to { opacity: .5; } }
     </style>
   </head>
   <body>
     <div id="loading" data-stage="terrain">
-      <div class="sun"></div>
-      <svg class="dunes" viewBox="0 0 1600 460" preserveAspectRatio="none" aria-hidden="true">
-        <path fill="#9c6845" d="M0 150C170 96 300 84 430 122S690 196 850 150s280-116 430-86 220 74 320 60v336H0z"/>
-        <path fill="#6b4634" d="M0 236c150-20 260-86 420-74 130 10 190 92 340 96 190 5 270-96 450-104 150-6 260 60 390 44v262H0z"/>
-        <path fill="#38251f" d="M0 270c190-52 380-34 560 14 230 61 400 56 610 8 160-37 300-36 430-4v172H0z"/>
-        <path fill="#1d1411" d="M0 330c260-44 520-18 780 14s560 28 820-22v138H0z"/>
-      </svg>
-      <div class="progress">
-        <strong class="wordmark">DUNE<span>77</span></strong>
-        <p><span data-label role="status">Generating terrain</span><span data-count></span></p>
-        <div class="segments" aria-hidden="true"><i data-segment class="is-current"></i><i data-segment></i><i data-segment></i><i data-segment></i></div>
+      <div class="scene picture">
+        <picture>
+          <source media="(max-aspect-ratio: 1/1)" srcset="/assets/ui/loading-tall.webp" />
+          <img src="/assets/ui/loading-wide.webp" alt="Dune77" fetchpriority="high" />
+        </picture>
+      </div>
+      <div class="shade"></div>
+      <div class="scene"><i class="pin" data-unit="behemoth"></i></div>
+      <div class="console">
+        <div class="note"><strong>Behemoth</strong><p>Its rockets cannot reach anything right beside it, and they do not spare your own units.</p></div>
+        <p class="status"><span data-label role="status">Generating terrain</span><span data-count></span></p>
+        <div class="track" aria-hidden="true">
+          <span><i class="is-next"></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
         <button type="button" hidden>Try again</button>
       </div>
     </div>
@@ -166,7 +244,7 @@
               <dt>Arrows · Screen edge · Middle drag</dt><dd>Move the view</dd>
               <dt>Wheel</dt><dd>Zoom</dd>
               <dt>Trackpad</dt><dd>Two fingers move the view, pinch zooms</dd>
-              <dt>P · Esc · R</dt><dd>Pause · Cancel or deselect · Restart</dd>
+              <dt>P · Esc · R · N</dt><dd>Pause · Cancel or deselect · Restart · Mute</dd>
             </dl>
             <dl class="for-touch">
               <dt>Tap</dt><dd>Select a unit or building</dd>
@@ -188,6 +266,12 @@
                 <option value="pan">Always move the view</option>
               </select>
             </label>
+            <div class="setting sound-setting">
+              <label for="sound-volume">Sound</label>
+              <button id="mute-sound" type="button" aria-pressed="false" aria-label="Mute" title="Mute · N"></button>
+              <input id="sound-volume" type="range" min="0" max="100" step="5" value="60" />
+              <output id="sound-level" for="sound-volume">60%</output>
+            </div>
             <div id="developer-settings" hidden>
               <strong>Terrain textures</strong>
               <div class="ground-controls">

@@ -13,6 +13,8 @@ A match loads in the stages the screen names, each finished before the next is s
 
 Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. `pauseMatch` stops the same clock: no tick runs until `startMatch` lets it go on, and `main.ts` holds the camera and the effects still meanwhile. Until then nothing else draws the scene.
 
+`src/audio.ts` synthesizes every sound with Web Audio, so there are no sound files. Callers name what happened, and where for things on the map: `sound.play("hornet-shot", position)`. The module decides whether it is heard, from the player's volume, the distance to the view and how much is already playing. It stays silent until the player's first click or key, and wherever there is no `AudioContext`, as in tests.
+
 ```text
 mouse, keyboard and touch
         |
