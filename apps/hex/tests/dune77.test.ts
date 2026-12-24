@@ -252,8 +252,16 @@ describe("squads", () => {
     expect(join({ acted: true }, {}).into).toMatchObject({ acted: true, moves: 1 });
   });
 
-  test("two wounded units that merge are still two", () => {
+  test("two wounded units that merge are still two, even after attacking without taking a hit", () => {
     expect(join({ hp: 10 }, { hp: 10 }).into).toMatchObject({ count: 2, hp: 20 });
+    const state = board([
+      { kind: "hornet", q: 0, r: 0, hp: 10 },
+      { kind: "hornet", q: 1, r: 0, hp: 10 },
+      { kind: "ghostrunner", q: 3, r: 0, owner: 1 },
+    ]);
+    const merged = play(state, { type: "move", piece: FIRST, to: { q: 1, r: 0 } });
+    const afterAttack = play(merged, { type: "attack", piece: SECOND, target: SECOND + 1 });
+    expect(pieceById(afterAttack, SECOND)).toMatchObject({ count: 2, hp: 20 });
   });
 
   test("damage carries over from unit to unit, and each loss weakens the squad", () => {
