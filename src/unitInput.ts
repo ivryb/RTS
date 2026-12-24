@@ -25,6 +25,7 @@ const DEFAULT_TOUCH_DRAG: TouchDrag = "pan";
 
 const DOUBLE_PRESS_MS = 350;
 const NOTICE_MS = 2_500;
+const UNSEEN_SITE = "Fog of war: a unit must see the ground first";
 /** How far a press may wander and still count as a click; a fingertip rolls more than a mouse. */
 const CLICK_SLOP = { mouse: 5, touch: 12 };
 
@@ -114,6 +115,8 @@ export class UnitInput {
   private placementKind?: BuildingKind;
   private buildMenuOpen = false;
   private buildPending = false;
+  /** The building would stand on ground the player does not see. */
+  private placementUnseen = false;
   private pointerInside = false;
   /** What the view centred on when the aim was last drawn. */
   private readonly aimedFrom = new THREE.Vector3();
@@ -133,7 +136,7 @@ export class UnitInput {
   private productionQueueSlots: { button: HTMLButtonElement; label: HTMLSpanElement }[] = [];
   private renderedHudState = "";
   /** Why the last order was refused; it takes the status line for a moment. */
-  private notice?: { text: string; until: number };
+  private notice?: { text: string; until: number; aboutTitanium: boolean };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -264,6 +267,7 @@ export class UnitInput {
       this.placementKind ?? "",
       Number(this.buildMenuOpen),
       Number(this.buildPending),
+      Number(this.placementUnseen),
       system?.matchResult?.resolvedTick ?? "",
     ].join(":");
     if (hudState === this.renderedHudState) return;
@@ -494,7 +498,9 @@ export class UnitInput {
     const activity = this.buildPending
       ? "Submitting construction order"
       : this.placementKind
-      ? `Place ${this.placementKind === "turret" ? "Turret" : "Command Center"}`
+      ? this.placementUnseen
+        ? UNSEEN_SITE
+        : `Place ${this.placementKind === "turret" ? "Turret" : "Command Center"}`
       : this.targetMode
       ? this.targetMode === "move"
         ? "Choose a destination"
@@ -517,6 +523,7 @@ export class UnitInput {
     this.status.textContent = this.notice?.text
       ?? [activity, this.selectedControlGroup()].filter(Boolean).join(" · ");
     this.status.classList.toggle("is-notice", Boolean(this.notice));
+    this.status.classList.toggle("is-shortfall", Boolean(this.notice?.aboutTitanium));
     // Status changes must not resize the selection panel when orders start or finish.
     this.status.hidden = false;
   }
@@ -765,7 +772,7 @@ export class UnitInput {
         "scout-limit": `${MAX_SCOUT_DRONES} Scout Drones is the limit`,
         titanium: titaniumShortfall(name, UNIT_DEFINITIONS[kind].titaniumCost, system.titanium),
       };
-      this.showNotice(reasons[blocker]);
+      this.showNotice(reasons[blocker], blocker === "titanium");
     } else system?.trainSelected(kind);
     this.update();
   }
@@ -780,15 +787,16 @@ export class UnitInput {
     button.classList.toggle("is-unaffordable", blocker === "titanium");
   }
 
-  private showNotice(text: string) {
-    this.notice = { text, until: performance.now() + NOTICE_MS };
+  /** With `aboutTitanium` the stockpile turns red too. */
+  private showNotice(text: string, aboutTitanium = false) {
+    this.notice = { text, until: performance.now() + NOTICE_MS, aboutTitanium };
     sound.play("denied");
   }
 
   private showBuildingShortfall(kind: BuildingKind) {
     this.showNotice(titaniumShortfall(
       BUILDING_CATALOG[kind].name, BUILDING_DEFINITIONS[kind].titaniumCost, this.unitSystem()?.titanium ?? 0,
-    ));
+    ), true);
   }
 
   private assignControlGroup(digit: string) {
@@ -917,6 +925,11 @@ export class UnitInput {
     }
     const point = this.groundPoint(clientX, clientY);
     if (!point) return;
+    if (!system.seesSite(kind, point.x, point.z)) {
+      this.showNotice(UNSEEN_SITE);
+      this.update();
+      return;
+    }
     this.buildPending = true;
     const submitted = system.buildSelected(kind, point.x, point.z, (accepted) => {
       this.buildPending = false;
@@ -967,6 +980,7 @@ export class UnitInput {
     const kind = this.placementKind;
     if (!this.pointerInside || !kind) return;
     const point = this.groundPoint(this.lastPointerX, this.lastPointerY);
+    this.placementUnseen = Boolean(point && !this.unitSystem()?.seesSite(kind, point.x, point.z));
     if (point) this.unitSystem()?.previewConstruction(kind, point.x, point.z);
     else this.unitSystem()?.hideConstructionPreview();
   }

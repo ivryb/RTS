@@ -34,11 +34,8 @@ const publishFrame = () => {
     version: ++version,
     tick: simulation.currentTick,
     full: true,
-    units: simulation.snapshot(),
-    buildings: simulation.buildingSnapshot(),
-    titaniumDeposits: simulation.depositSnapshot(),
-    playerTitanium: simulation.titaniumSnapshot(),
-    events: simulation.drainEvents(),
+    ...simulation.viewOf(playerId),
+    events: simulation.drainEvents().filter(({ hiddenFrom }) => !hiddenFrom?.includes(playerId)),
     matchResult: simulation.matchResult,
   };
   scope.postMessage({ type: "frame", frame });

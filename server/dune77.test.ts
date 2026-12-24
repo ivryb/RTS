@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { flush, TestRoomHost } from "@dune77/multiplayer/testing";
 import { generateMap } from "../src/map";
-import type { Dune77Types } from "../src/multiplayer/protocol";
+import { DUNE77_VERSION, type Dune77Types } from "../src/multiplayer/protocol";
 import { STARTING_TITANIUM } from "../src/sim/harvesting";
 import { initializeNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
@@ -24,7 +24,7 @@ const play = async () => {
   expect(host.room.create(undefined)).toEqual({ ok: true });
   const [ana, bo] = [host.connect(), host.connect()];
   for (const [socket, name] of [[ana, "ana"], [bo, "bo"]] as const) {
-    await socket.send({ t: "hello", version: 1, token: `token-of-player-${name}`, name });
+    await socket.send({ t: "hello", version: DUNE77_VERSION, token: `token-of-player-${name}`, name });
     await socket.send({ t: "ready", ready: true });
   }
   while (ana.room?.phase === "starting") await flush();
@@ -49,38 +49,51 @@ const inFrontOf = ({ position: { x, z } }: { position: SimPoint }, distance = 9_
 const unitIdsOf = (view: Dune77Types["View"], ownerId: string) =>
   Object.values(view.units).filter((unit) => unit.ownerId === ownerId).map((unit) => unit.id);
 
+type Match = Awaited<ReturnType<typeof startMatch>>;
+
+/** Fails when it has not happened within `ticks`. */
+const stepUntil = (match: Match, happened: () => unknown, ticks = 600) => {
+  for (let tick = 0; tick < ticks; tick += 1) {
+    if (happened()) return;
+    match.step();
+  }
+  expect(happened()).toBeTruthy();
+};
+
+const nearestOre = ({ titaniumDeposits }: Dune77Types["View"], { x, z }: SimPoint) =>
+  Object.values(titaniumDeposits).sort((a, b) =>
+    Math.hypot(a.position.x - x, a.position.z - z) - Math.hypot(b.position.x - x, b.position.z - z))[0]!;
+
 describe("a match in a room", () => {
   test("starts evenly on the map its seed gives, follows orders, and ends when a player leaves", async () => {
     const { host, ana, bo, command } = await play();
     const view = ana.view!;
-    expect(shared(bo.view!)).toEqual(shared(view));
     expect(view.seats).toEqual({ 0: "player-1", 1: "player-2" });
-    for (const playerId of Object.values(view.seats)) {
-      expect(Object.values(view.buildings).filter(({ ownerId }) => ownerId === playerId))
-        .toMatchObject([{ kind: "command-center", lifecycle: "active" }]);
-      expect(Object.values(view.units).filter(({ ownerId }) => ownerId === playerId).map(({ kind }) => kind))
-        .toEqual(["scout-drone", "ghostrunner", "ghostrunner", "ghostrunner"]);
+    // The bases lie out of each other's sight, so each player is sent their own and nothing else.
+    for (const [socket, ownerId] of [[ana, "player-1"], [bo, "player-2"]] as const) {
+      expect(socket.view).toMatchObject({ seed: view.seed, tick: 0, playerTitanium: { [ownerId]: STARTING_TITANIUM } });
+      expect(Object.keys(socket.view!.playerTitanium)).toEqual([ownerId]);
+      expect(Object.values(socket.view!.buildings)).toMatchObject([{ ownerId, kind: "command-center", lifecycle: "active" }]);
+      expect(Object.values(socket.view!.units).map((unit) => [unit.ownerId, unit.kind]))
+        .toEqual(["scout-drone", "ghostrunner", "ghostrunner", "ghostrunner"].map((kind) => [ownerId, kind]));
     }
     const map = generateMap(view.seed, 2);
     expect(Object.values(view.titaniumDeposits)).toEqual([...map.titaniumDeposits]);
 
     const unitIds = unitIdsOf(view, "player-1");
-    const target = inFrontOf(view.buildings["player-2-command-center"]!);
+    const target = inFrontOf(bo.view!.buildings["player-2-command-center"]!);
     expect(await command(ana, { type: "move", unitIds, target })).toEqual({ ok: true });
     expect(await command(bo, { type: "move", unitIds, target }))
       .toEqual({ ok: false, reason: "rejected" });
-    expect(view.playerTitanium).toEqual({ "player-1": STARTING_TITANIUM, "player-2": STARTING_TITANIUM });
     expect(await command(bo, { type: "train", buildingId: "player-2-command-center", kind: "hornet" }))
       .toEqual({ ok: true });
     await host.advance(30 * TICK_MS);
     expect(ana.view!.tick).toBe(30);
-    expect(shared(ana.view!)).toEqual(shared(bo.view!));
+    expect(bo.view!.tick).toBe(30);
     for (const id of unitIds) expect(ana.view!.units[id]!.position).not.toEqual(view.units[id]!.position);
     expect(bo.view!.buildings["player-2-command-center"]!.productionQueue).toMatchObject([{ kind: "hornet" }]);
-    expect(ana.view!.playerTitanium).toEqual({
-      "player-1": STARTING_TITANIUM,
-      "player-2": STARTING_TITANIUM - UNIT_DEFINITIONS.hornet.titaniumCost,
-    });
+    expect(ana.view!.playerTitanium).toEqual({ "player-1": STARTING_TITANIUM });
+    expect(bo.view!.playerTitanium).toEqual({ "player-2": STARTING_TITANIUM - UNIT_DEFINITIONS.hornet.titaniumCost });
     expect(ana.received("view")).toHaveLength(1);
 
     await ana.send({ t: "leave" });
@@ -181,9 +194,15 @@ test("the view hides routes, and drops units that die", async () => {
   const match = await startMatch(1);
   const target = "player-2-start-1";
   const unitIds = unitIdsOf(match.view(0), "player-1").slice(1);
-  expect(match.apply(0, { type: "attack", unitIds, targetId: target }, "1")).toEqual({ ok: true });
-  match.step();
-  expect(match.view(1).units[unitIds[0]!]).toMatchObject({ order: "attack", moving: true });
+  // Nobody can attack what they do not see, and the answer is the same as for a unit that never was.
+  for (const targetId of [target, "player-2-command-center", "nobody"]) {
+    expect(match.apply(0, { type: "attack", unitIds, targetId }, targetId)).toEqual({ ok: false, reason: "rejected" });
+  }
+  const { position } = match.view(1).units[target]!;
+  expect(match.apply(0, { type: "attack-move", unitIds, target: position }, "1")).toEqual({ ok: true });
+  stepUntil(match, () => match.view(1).units[unitIds[0]!] && match.view(0).units[target]);
+  expect(match.view(1).units[unitIds[0]!]).toMatchObject({ order: expect.stringContaining("attack"), moving: true });
+  expect(match.apply(0, { type: "attack", unitIds, targetId: target }, "2")).toEqual({ ok: true });
   const text = JSON.stringify(match.view(1));
   for (const hidden of ["path", "formationPosition"]) expect(text).not.toContain(`"${hidden}"`);
   expect(text).not.toContain("null");
@@ -204,8 +223,12 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   const [scout, ...soldiers] = unitIdsOf(match.view(0), "player-1");
   const base = "player-1-command-center";
   const rallyPoint = { x: 12_345, z: 23_456 };
-  const enemy = match.view(0).buildings["player-2-command-center"]!;
-  const deposit = Object.keys(match.view(0).titaniumDeposits)[0]!;
+  const enemy = match.view(1).buildings["player-2-command-center"]!;
+  // A visit to the enemy's base shows both players enough of each other.
+  match.apply(0, { type: "move", unitIds: [scout!, ...soldiers], target: inFrontOf(enemy, 24_000) }, "visit");
+  stepUntil(match, () => match.view(0).buildings[enemy.id]
+    && [scout!, ...soldiers].every((id) => match.view(1).units[id]));
+  const deposit = nearestOre(match.view(0), match.view(0).buildings[base]!.position).id;
   match.apply(0, { type: "set-rally-point", buildingId: base, target: rallyPoint }, "rally");
   match.apply(0, { type: "train", buildingId: base, kind: "hornet" }, "train");
   match.apply(0, { type: "move", unitIds: soldiers.slice(0, 1), target: inFrontOf(enemy) }, "move");
@@ -219,8 +242,9 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   expect(own.units[soldiers[1]!]).toMatchObject({ attackTargetId: enemy.id });
   expect(own.units[scout!]).toMatchObject({ harvest: { phase: "to-deposit", workPosition: expect.any(Object) } });
 
-  expect(seen.buildings[base]).not.toHaveProperty("rallyPoint");
-  expect(seen.buildings[base]).not.toHaveProperty("productionQueue");
+  expect(own.buildings[enemy.id]).not.toHaveProperty("rallyPoint");
+  expect(own.buildings[enemy.id]).not.toHaveProperty("productionQueue");
+  expect(seen.buildings[base]).toBeUndefined();
   for (const id of [scout!, ...soldiers]) {
     expect(seen.units[id]).toMatchObject({ moving: true, position: own.units[id]!.position });
     for (const plan of ["target", "attackTargetId", "attackGroundTarget", "constructionTargetId", "harvest"]) {
@@ -241,9 +265,7 @@ test("both seats attack-move and rally onto ore, and neither sees where the othe
   const match = await startMatch(1);
   const [ana, bo] = [match.view(0), match.view(1)];
   const base = ana.buildings["player-1-command-center"]!;
-  const ore = Object.values(ana.titaniumDeposits).sort((a, b) =>
-    Math.hypot(a.position.x - base.position.x, a.position.z - base.position.z)
-    - Math.hypot(b.position.x - base.position.x, b.position.z - base.position.z))[0]!;
+  const ore = nearestOre(ana, base.position);
   const armies = [unitIdsOf(ana, "player-1").slice(1), unitIdsOf(bo, "player-2").slice(1)];
   const meeting = { x: 0, z: 0 };
   for (const seat of [0, 1] as const) {
@@ -253,11 +275,14 @@ test("both seats attack-move and rally onto ore, and neither sees where the othe
   expect(match.apply(0, { type: "train", buildingId: base.id, kind: "scout-drone" }, "train")).toEqual({ ok: true });
   match.step();
   const soldier = armies[0]![0]!;
+  const other = armies[1]![0]!;
   expect(match.view(0).units[soldier]).toMatchObject({ order: "attack-move", attackMoveTarget: expect.any(Object) });
   expect(match.view(0).buildings[base.id]!.rallyPoint).toEqual({ ...ore.position, depositId: ore.id });
-  expect(match.view(1).units[soldier]).toMatchObject({ order: "attack-move", moving: true });
+  expect(match.view(1).units[soldier]).toBeUndefined();
+  expect(match.view(1).buildings[base.id]).toBeUndefined();
+  stepUntil(match, () => match.view(1).units[soldier] && match.view(0).units[other]);
   expect(match.view(1).units[soldier]).not.toHaveProperty("attackMoveTarget");
-  expect(JSON.stringify(match.view(1).buildings[base.id])).not.toContain(ore.id);
+  expect(match.view(0).units[other]).not.toHaveProperty("attackMoveTarget");
 
   const fights = new Set<string>();
   const recruit = () => Object.values(match.view(0).units).find(({ id, kind }) =>
@@ -272,6 +297,49 @@ test("both seats attack-move and rally onto ore, and neither sees where the othe
   }
   expect([...fights].sort()).toEqual(["player-1", "player-2"]);
   expect(recruit()?.harvest).toMatchObject({ depositId: ore.id });
+  match.dispose();
+}, 30_000);
+
+test("each seat is sent only what its own player sees, and remembers", async () => {
+  const match = await startMatch(1);
+  const enemy = match.view(1).buildings["player-2-command-center"]!;
+  const [scout, ...soldiers] = unitIdsOf(match.view(0), "player-1");
+  const theirs = unitIdsOf(match.view(1), "player-2");
+  const secrets = [enemy.id, ...theirs];
+  const drain = () => match.drainEvents().filter(({ seats }) => seats.includes(0));
+  expect(match.apply(1, { type: "move", unitIds: theirs.slice(1), target: inFrontOf(enemy, 14_000) }, "1")).toEqual({ ok: true });
+  for (let tick = 0; tick < 50; tick += 1) {
+    match.step();
+    const sent = JSON.stringify([match.view(0), drain()]);
+    for (const secret of secrets) expect(sent).not.toContain(secret);
+  }
+
+  // The scout flies in and sees the base, then leaves: the building stays as a memory, the units do not.
+  const home = match.view(0).units[scout!]!.position;
+  match.apply(0, { type: "move", unitIds: [scout!], target: inFrontOf(enemy, 24_000) }, "1");
+  stepUntil(match, () => match.view(0).buildings[enemy.id] && theirs.some((id) => match.view(0).units[id]));
+  match.apply(0, { type: "move", unitIds: [scout!], target: home }, "2");
+  stepUntil(match, () => !theirs.some((id) => match.view(0).units[id]));
+  for (let tick = 0; tick < 50; tick += 1) match.step();
+  const memory = match.view(0).buildings[enemy.id];
+  expect(memory).toMatchObject({ ownerId: "player-2", health: enemy.health });
+  expect(Object.values(match.view(0).units).map(({ ownerId }) => ownerId)).toEqual(Array(4).fill("player-1"));
+  // An unseen change stays unseen.
+  match.apply(1, { type: "train", buildingId: enemy.id, kind: "hornet" }, "2");
+  for (let tick = 0; tick < 20; tick += 1) match.step();
+  expect(match.view(0).buildings[enemy.id]).toEqual(memory!);
+  // A page that joins again is told what its player had explored, and no other.
+  const area = (seat: 0 | 1) => Object.values(match.view(seat).explored)
+    .flatMap((edges) => edges.map((edge, index) => index % 2 ? edge : -edge)).reduce((sum, edge) => sum + edge, 0);
+  expect(area(0)).toBeGreaterThan(area(1) * 1.5);
+
+  // They can still be sent against what they remember.
+  expect(match.apply(0, { type: "attack", unitIds: soldiers, targetId: enemy.id }, "3")).toEqual({ ok: true });
+  match.forfeit(1);
+  match.step();
+  // Nothing is left to hide once the match is over.
+  expect(Object.values(match.view(1).playerTitanium)).toHaveLength(2);
+  expect(match.view(1).units[scout!]).toBeDefined();
   match.dispose();
 }, 30_000);
 
@@ -361,15 +429,28 @@ test("sixty matches give back the navigation memory they took", async () => {
   expect(leaked).toBeLessThan(32 * 1_024);
 }, 30_000);
 
+test("every player starts in sight of their own ore, whatever the map", async () => {
+  for (const seed of maps.keys()) {
+    const match = await startMatch(seed);
+    for (const seat of [0, 1] as const) {
+      const [base] = Object.values(match.view(seat).buildings);
+      const [scout] = unitIdsOf(match.view(seat), base!.ownerId);
+      const depositId = nearestOre(match.view(seat), base!.position).id;
+      expect(match.apply(seat, { type: "gather", unitIds: [scout!], depositId }, "1")).toEqual({ ok: true });
+    }
+    match.dispose();
+  }
+}, 30_000);
+
 test("every starting unit can reach the enemy base, whatever the map", async () => {
   for (const seed of maps.keys()) {
     const match = await startMatch(seed);
-    const [first, second] = Object.values(match.view(0).buildings);
+    const [first, second] = [0, 1].map((seat) => Object.values(match.view(seat).buildings)[0]);
     for (const [seat, owner, enemy] of [[0, first!, second!], [1, second!, first!]] as const) {
-      match.apply(seat, { type: "move", unitIds: unitIdsOf(match.view(0), owner.ownerId), target: inFrontOf(enemy) }, "1");
+      match.apply(seat, { type: "move", unitIds: unitIdsOf(match.view(seat), owner.ownerId), target: inFrontOf(enemy) }, "1");
+      const units = Object.values(match.view(seat).units);
+      expect(units.map(({ moving }) => moving)).toEqual([true, true, true, true]);
     }
-    const units = Object.values(match.view(0).units);
-    expect(units.map(({ moving }) => moving)).toEqual(units.map(() => true));
     match.dispose();
   }
 }, 30_000);

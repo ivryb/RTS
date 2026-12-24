@@ -2,7 +2,7 @@
 
 Dune77 is a browser-based RTS set in a sun-scorched cyberpunk wasteland. The current build is a 1v1 skirmish against a computer opponent: mine Titanium with Scouts, spend it on units, Turrets and new Command Centers, and destroy the enemy Command Center before its attack waves destroy yours.
 
-The game is still early. Combat, the Titanium economy and the opponent work, and one-against-one multiplayer works through invite links; Energy, fog of war and difficulty levels remain future work. See [`draft.md`](draft.md) for the game design and [`BACKLOG.md`](BACKLOG.md) for deferred features.
+The game is still early. Combat, the Titanium economy, fog of war and the opponent work, and one-against-one multiplayer works through invite links; Energy and difficulty levels remain future work. See [`draft.md`](draft.md) for the game design and [`BACKLOG.md`](BACKLOG.md) for deferred features.
 
 The main game uses the approved New terrain: oxide mountains, sheltered groves and walkable grass. The [terrain hub](prototypes/terrain-playground/README.md) retains Old/New comparisons using the same production generation and rendering.
 

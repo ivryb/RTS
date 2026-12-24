@@ -42,13 +42,15 @@ The game opens a deterministic 1v1 skirmish against a computer opponent.
 - Destroying the enemy's final active or unfinished Command Center wins. Simultaneous elimination is a draw.
 - The result shows the match time, Titanium mined, units trained and lost, and enemy units destroyed. The same seeded match can be played again.
 - The match can be paused and resumed.
+- Fog of war hides what no unit or building of the player sees: [the rules](#scouting-and-fog-of-war).
 
-There is no Energy, fog of war, roads, or water yet.
+There is no Energy, roads, or water yet.
 
 ### Computer opponent
 
-The opponent gives the same orders a player can, under the same prices and limits, and sees what a player sees while there is no fog of war. It decides once a second from the state of the match alone, so equal matches stay equal.
+The opponent gives the same orders a player can, under the same prices and limits, and sees no more than a player would through the fog of war. It decides once a second from the state of the match alone, so equal matches stay equal.
 
+- **Scouting:** with two or more Scout Drones it sends one to explore until it has found an enemy Command Center, and later to find ore to expand to. It remembers bases and deposits, and counts enemy units it saw in the last three minutes. It launches no attack before it knows where to go.
 - **Economy:** it trains up to three Scout Drones, keeps them on the nearest ore, and builds another Command Center when the ore at home runs low or its Titanium piles up.
 - **Defense:** it builds up to two Turrets once its army has started, and sends whoever is at home against raiders.
 - **Army:** Ghostrunners and Hornets first, Behemoths after three minutes.
@@ -138,9 +140,8 @@ The skirmish against the computer opponent works. A complete one should add:
 
 - Energy
 - Solar Arrays and at least one military production building
-- Fog of war and exploration
 - Roads and water
-- Difficulty levels, and an opponent that scouts once there is fog of war
+- Difficulty levels
 - Six to eight combat units introduced in small batches
 - One clear victory condition based on Command Centers
 
@@ -158,14 +159,19 @@ The Command Center must always provide enough power to recover. Scout Drones and
 
 ### Scouting and fog of war
 
-Fog of war is central to the intended match.
+Fog of war is central to the match. Ground is unexplored, explored or in sight, for each player.
 
-- Every unit provides vision; Scout Drones are the main explorers.
-- Explored terrain remains visible after vision is lost.
-- Enemy units require current vision.
-- The treatment of previously seen enemy buildings remains open.
-- A Scout Drone may start construction only on visible, valid ground.
+- Every unit and building sees a circle around itself; terrain does not block it. In metres: Scout Drone 36, Command Center 34, Turret 24, Hornet 20, Ghostrunner and Behemoth 18, construction site 8. Scout Drones are the main explorers. A Behemoth shells farther than it sees, so it needs a spotter.
+- A Command Center sees its first Titanium Deposit from the start.
+- Explored terrain stays visible, dimmed, after sight is lost.
+- Enemy units show only while in sight.
+- Enemy buildings stay as last seen until their place is in sight again. They can be attacked from memory; if the building is gone by then, the attackers advance to where it stood.
+- Titanium Deposits show once found, with the amount last seen.
+- A shooter that fires at something a player owns or sees shows to them for three seconds, wherever it stands.
+- Units that lose an enemy in the fog go to where it vanished, and stop there or carry on with their attack-move.
+- A Scout Drone may start construction only on valid ground that is entirely in sight.
 - Finished buildings continue to operate after local vision is lost.
+- An opponent's stockpile stays secret. When the match ends, the fog lifts for everyone.
 
 There is no territory or relay requirement in the current direction. Expansion depends on reaching and protecting valuable locations.
 
@@ -240,7 +246,7 @@ Periodic upgrade choices are another possible source of match variety. Each offe
 
 ### Multiplayer direction
 
-Two players meet in a room on Cloudflare Workers, where one Durable Object owns the match and runs the same deterministic simulation as the skirmish. [Architecture](docs/architecture.md) describes how. Fog of war is not filtered yet, so both players see the whole map. More than two players, matchmaking and accounts remain open.
+Two players meet in a room on Cloudflare Workers, where one Durable Object owns the match and runs the same deterministic simulation as the skirmish. [Architecture](docs/architecture.md) describes how. Each player is sent only what their fog of war lets them see. More than two players, matchmaking and accounts remain open.
 
 ## Art direction
 
@@ -256,10 +262,9 @@ Blender Python generators build the models, rigs, and animations; each one is re
 
 1. Should energy be capacity, a stockpile, or a hybrid?
 2. Is a starting deposit that lasts about ten minutes the right push to expand?
-3. What information remains visible for enemy buildings under fog?
-4. How should roads and water change movement without making pathfinding brittle?
-5. Which two additional units make the first skirmish strategically complete?
-6. Which military production buildings belong in the first skirmish?
+3. How should roads and water change movement without making pathfinding brittle?
+4. Which two additional units make the first skirmish strategically complete?
+5. Which military production buildings belong in the first skirmish?
 7. What player-color treatment works with the current models?
 8. When, if ever, is orbital building deployment worth its animation cost?
 9. What terrain checks are required before generated maps are fair enough for competitive play?

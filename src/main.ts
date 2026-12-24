@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sound } from "./audio";
 import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
+import { FogOfWarLayer, SHROUD_COLOR } from "./fogOfWarRendering";
 import { bindFullscreen } from "./fullscreen";
 import { hudIcon } from "./hudIcons";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
@@ -97,6 +98,8 @@ const verifyStockpile = verifyAmount("stockpile");
 const verifyArmy = verifyAmount("army");
 // ai=off leaves the enemy standing, so a spec about something else is not attacked.
 const enemyPlays = !(verifyEnabled && params.get("ai") === "off");
+// fog=off shows both sides the whole map, for a spec that watches the enemy from afar.
+const fogOfWar = !(verifyEnabled && params.get("fog") === "off");
 // The terrain's texture controls are a development tool: add dev=1 to see them in Settings.
 const developer = params.has("dev");
 document.querySelector<HTMLElement>("#developer-settings")!.hidden = !developer;
@@ -115,7 +118,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
+scene.background = new THREE.Color(SHROUD_COLOR);
+const fogLayer = new FogOfWarLayer(scene);
 
 addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
@@ -207,7 +211,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
     create: () => ({ map, world: createWorld(map, {
-      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays, army: verifyArmy,
+      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays, fogOfWar, army: verifyArmy,
     }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),
@@ -241,6 +245,8 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   await unitSystem.matchReady;
 
   loadingScreen.show("shaders");
+  // Whether there is fog decides which shaders the materials compile.
+  fogLayer.update(unitSystem.fog, 0);
   let painted = performance.now();
   await unitSystem.prepareRendering(renderer, scene, mapCamera.camera, async (done, total) => {
     if (performance.now() - painted < 50) return;
@@ -458,6 +464,7 @@ const drawFrame = (time: number, delta: number, matchDelta = delta) => {
   sound.listenAt(mapCamera.focusPoint, mapCamera.viewHeight);
   if (world) {
     updateWorld(world, matchDelta);
+    fogLayer.update(activeSystem()?.fog, delta);
     unitInput.update();
     const titanium = (world.userData.unitSystem as UnitSystem).titanium.toLocaleString();
     if (titaniumCount.textContent !== titanium) titaniumCount.textContent = titanium;

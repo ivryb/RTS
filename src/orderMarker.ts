@@ -19,7 +19,7 @@ const FOOT_RADIUS = 0.7;
  */
 const FOOT_LIFT = new THREE.Vector3(46, 58, 46).setLength(1.2);
 
-const flat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false });
+const flat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false, fog: false });
 
 /** A swallow-tailed pennant from the pole's top, `grow` metres larger on every side. */
 const pennantGeometry = (grow: number) => {

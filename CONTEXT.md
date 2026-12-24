@@ -32,6 +32,13 @@ _Avoid_: Attack ground, which is a Behemoth shelling a spot
 **Rally point**:
 Where the units a Command Center trains gather: a spot on the ground, or a Titanium Deposit, which new Scouts start mining at once.
 
+**In sight**:
+Within the sight radius of one of the player's own units or buildings right now. Ground that was in sight earlier is explored, and the rest is unexplored.
+
+**Remembered building**:
+An enemy building out of sight, shown as the player last saw it. It may have been destroyed since.
+_Avoid_: Ghost, which is the see-through model that follows the cursor when placing a building
+
 **Titanium cargo**:
 Ore carried by a Scout. It enters the player stockpile only after delivery to a completed friendly Command Center. Destroying a loaded Scout loses its cargo.
 

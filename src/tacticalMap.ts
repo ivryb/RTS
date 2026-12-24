@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { MapCamera } from "./camera";
 import { formatClock } from "./matchOutcome";
 import { sampleHeight, type GeneratedMap } from "./map";
+import { FOG_CELLS, FOG_SPAN, type FogOfWar } from "./sim/fogOfWar";
 import type { UnitInput } from "./unitInput";
 import type { UnitSystem } from "./unitSystem";
 
@@ -20,6 +21,8 @@ export const mapToWorld = (x: number, y: number, size: number) => ({
 const MAP_INSET = 18;
 /** A click this close to a deposit's triangle, in canvas pixels, means the deposit. */
 const DEPOSIT_REACH = 10;
+/** Red, green, blue and opacity over an unexplored, an explored and a visible cell. */
+const FOG_PIXELS = [[14, 11, 9, 255], [14, 11, 9, 140], [14, 11, 9, 0]];
 
 export class TacticalMap {
   private readonly context: CanvasRenderingContext2D;
@@ -28,6 +31,9 @@ export class TacticalMap {
   private readonly point = new THREE.Vector3();
   private map?: GeneratedMap;
   private system?: UnitSystem;
+  private readonly fog = document.createElement("canvas");
+  private fogImage?: ImageData;
+  private fogRevision = -1;
   private nextUpdate = 0;
 
   constructor(
@@ -68,6 +74,7 @@ export class TacticalMap {
     this.map = map;
     this.system = system;
     this.nextUpdate = 0;
+    this.fogRevision = -1;
     const size = 384;
     this.terrain.width = this.terrain.height = size;
     const context = this.terrain.getContext("2d")!;
@@ -130,11 +137,13 @@ export class TacticalMap {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    if (system.fog) this.drawFog(system.fog, map.size, inset, extent);
     for (const entity of state.entities) {
       const p = project(entity.x, entity.z);
       const radius = entity.building ? 5 : 3;
       ctx.save();
       ctx.translate(p.x, p.y);
+      if (entity.remembered) ctx.globalAlpha = 0.55;
       const color = entity.friendly ? "#f5f5f5" : cssColor(UI_ATTACK_COLOR);
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
@@ -170,6 +179,30 @@ export class TacticalMap {
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Lays the fog over the ground and the ore, turned from the world's axes to the map's. */
+  private drawFog(fog: FogOfWar, mapSize: number, inset: number, extent: number) {
+    if (fog.revision !== this.fogRevision) {
+      this.fogRevision = fog.revision;
+      this.fog.width = this.fog.height = FOG_CELLS;
+      const context = this.fog.getContext("2d")!;
+      const image = this.fogImage ??= context.createImageData(FOG_CELLS, FOG_CELLS);
+      for (let index = 0; index < fog.cells.length; index += 1) {
+        image.data.set(FOG_PIXELS[fog.cells[index]!]!, index * 4);
+      }
+      context.putImageData(image, 0, 0);
+    }
+    const ctx = this.context;
+    const middle = inset + extent / 2;
+    const scale = extent / (2 * mapSize);
+    // The grid reaches past the map, and only the map is drawn.
+    const cells = mapSize / FOG_SPAN * FOG_CELLS;
+    const start = (FOG_CELLS - cells) / 2;
+    ctx.save();
+    ctx.transform(scale, scale, -scale, scale, middle, middle);
+    ctx.drawImage(this.fog, start, start, cells, cells, -mapSize / 2, -mapSize / 2, mapSize, mapSize);
     ctx.restore();
   }
 

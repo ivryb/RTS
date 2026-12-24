@@ -31,6 +31,7 @@ varying float vRim;
 varying float vReach;
 varying float vWork;
 varying float vRow;
+#include <fog_pars_vertex>
 
 void main() {
   float angle = position.x / ${DIRECTIONS}.0 * 6.283185307 - 3.141592654;
@@ -46,7 +47,9 @@ void main() {
     aCut.x,
     aSite.y - aSite.w * vLocal.x + aSite.z * vLocal.y
   );
-  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  vec4 mvPosition = viewMatrix * vec4(world, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
 }
 `;
 
@@ -59,9 +62,11 @@ varying float vRim;
 varying float vReach;
 varying float vWork;
 varying float vRow;
+#include <fog_pars_fragment>
 ${structureGlsl}
 
 void main() {
+  #include <clipping_planes_fragment>
   float turn = (atan(vLocal.y, vLocal.x) + 3.141592654) / 6.283185307;
   vec2 gap = texture2D(uHulls, vec2(turn + 0.5 / ${DIRECTIONS}.0, vRow)).gb;
   float radius = length(vLocal);
@@ -73,6 +78,7 @@ void main() {
   gl_FragColor = vec4(siteDeck(vLocal, heat) + vWork * seam * SITE_HOT_SEAM, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  #include <fog_fragment>
 }
 `;
 
@@ -105,7 +111,8 @@ export class Decks {
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(corners, 3));
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       name: "Construction deck",
-      uniforms: { uHulls: { value: this.hulls } },
+      uniforms: { ...THREE.UniformsLib.fog, uHulls: { value: this.hulls } },
+      fog: true,
       vertexShader,
       fragmentShader,
       side: THREE.DoubleSide,
