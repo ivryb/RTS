@@ -1,0 +1,246 @@
+@font-face {
+  font-family: "Anybody";
+  src: url("../fonts/anybody.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+
+:root {
+  --rock: #1a110b;
+  --bone: #f0e4cc;
+  --amber: #ffb22e;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --gutter: clamp(20px, 4.5vw, 88px);
+  color-scheme: dark;
+  background: var(--rock);
+  color: var(--bone);
+  font-family: "Anybody", "Avenir Next", "Segoe UI", sans-serif;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 32px;
+  padding: 18px var(--gutter);
+  font-size: 15px;
+}
+
+h1 {
+  font-size: 18px;
+  font-weight: 750;
+  font-stretch: 130%;
+}
+
+.masthead p {
+  color: #bfa888;
+}
+
+.game {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  container-type: inline-size;
+}
+
+.scene, .brief {
+  grid-area: 1 / 1;
+}
+
+/* A fixed shape keeps the title and the army in their places at every width. */
+.scene {
+  position: relative;
+  z-index: -1;
+  width: 100%;
+  aspect-ratio: 12 / 5;
+  min-height: 580px;
+  overflow: hidden;
+}
+
+.on-sand .scene {
+  background: #a87444;
+}
+
+.ground, .cutout {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--focus);
+}
+
+.cutout {
+  transform-origin: 75% 65%;
+  transition: transform 500ms var(--ease-out);
+}
+
+h2 {
+  position: absolute;
+  top: 10%;
+  left: var(--gutter);
+  margin-left: -0.06em;
+  white-space: nowrap;
+  font-size: min(92cqi / var(--letters), 20cqi);
+  font-weight: 850;
+  font-stretch: 150%;
+  line-height: 0.8;
+}
+
+/* Slightly see-through, so the sand's ripples and shadows show in the letters like paint. */
+.on-sand h2 {
+  top: 31%;
+  color: rgb(38 17 6 / 90%);
+}
+
+.brief {
+  align-self: end;
+  width: 25em;
+  max-width: 30cqi;
+  margin-left: var(--gutter);
+  padding-bottom: clamp(24px, 3cqi, 64px);
+  font-size: clamp(17px, 1.05cqi, 22px);
+}
+
+.on-sand .brief {
+  color: #1c0d05;
+}
+
+.genre {
+  font-size: 1.2em;
+  font-weight: 700;
+  font-stretch: 120%;
+}
+
+.summary {
+  margin-top: 8px;
+  line-height: 1.45;
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 14px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9em;
+}
+
+.modes li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.modes svg {
+  width: 1.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.play {
+  display: inline-block;
+  margin-top: 20px;
+  text-decoration: none;
+}
+
+/* The whole scene is the link. The button inside it moves, because moving the link itself would
+   shrink this area to the button in the middle of a press and lose the click. */
+.play::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.play span {
+  display: block;
+  padding: 15px 26px;
+  border-radius: 3px;
+  background: var(--amber);
+  color: #1c0d05;
+  font-size: 1.06em;
+  font-weight: 750;
+  font-stretch: 120%;
+  transition: transform 160ms var(--ease-out), background-color 160ms ease;
+}
+
+.play:focus-visible {
+  outline: none;
+}
+
+.play:focus-visible span {
+  outline: 3px solid var(--bone);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .play:hover span {
+    background: #ffc65c;
+  }
+
+  .game:has(.play:hover) .cutout {
+    transform: scale(1.015);
+  }
+}
+
+.play:active span {
+  transform: scale(0.97);
+}
+
+@media (max-width: 1239px) {
+  .scene {
+    aspect-ratio: 1;
+    min-height: 0;
+    max-height: 520px;
+  }
+
+  .game {
+    padding-bottom: 44px;
+  }
+
+  /* Closer in, the base and the army fill the middle, so the title moves to the open sand in front. */
+  .on-sand h2 {
+    top: auto;
+    bottom: 5%;
+  }
+
+  .brief {
+    grid-area: 2 / 1;
+    width: auto;
+    max-width: 560px;
+    margin-inline: var(--gutter);
+    padding: 22px 0 0;
+  }
+
+  .on-sand .brief {
+    color: inherit;
+  }
+}
+
+@media (max-width: 480px) {
+  .play {
+    display: block;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cutout, .play span {
+    transform: none !important;
+  }
+}

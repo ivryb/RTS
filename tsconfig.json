@@ -15,5 +15,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "tests", "tools", "prototypes", "apps/hex", "vite.config.ts"]
+  "include": ["src", "tests", "tools", "prototypes", "apps", "vite.config.ts"]
 }
