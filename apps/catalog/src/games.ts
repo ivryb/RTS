@@ -27,7 +27,7 @@ export const GAMES: readonly Game[] = [
     title: "Dune77",
     path: "/rts/",
     genre: "Real-time strategy",
-    summary: "Send Scout Drones out for titanium, raise a base, and break the enemy's before they break yours.",
+    summary: "Send Scout Drones for titanium, raise a base, and break the enemy's first.",
     modes: ["ai", "online"],
     art: {
       ground: groundUrl,
