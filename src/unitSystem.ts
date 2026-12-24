@@ -39,8 +39,9 @@ import {
   isWorkingOn,
 } from "./sim/construction";
 import {
-  canQueueTraining,
+  createTrainedUnitState,
   defaultRallyPoint,
+  trainingBlocker,
 } from "./sim/production";
 import {
   ATTACK_FACING_TOLERANCE,
@@ -53,10 +54,11 @@ import {
   type MatchResult,
   type PlayerCommand,
   type SimulationEvent,
+  type SimulationOptions,
   type UnitState,
 } from "./sim/units";
 
-const LOCAL_PLAYER_ID = "local-player";
+export const LOCAL_PLAYER_ID = "local-player";
 const BEHEMOTH_TRACK_SCROLL_SCALE = 0.75;
 const MAX_TERRAIN_TILT = THREE.MathUtils.degToRad(20);
 const TERRAIN_TILT_RESPONSIVENESS = 10;
@@ -658,6 +660,60 @@ const placeGroundOverlay = (
   }
 };
 
+/** The simulation's opening state of a building that stands when the match starts. */
+export const toBuildingState = (building: WorldBuilding, mapSize: number): BuildingState => {
+  const position = toSimPoint(building.x, building.z);
+  const radius = Math.round(building.radius * POSITION_SCALE);
+  return {
+    id: building.id,
+    kind: building.kind,
+    lifecycle: "active",
+    constructionProgress: 1,
+    ownerId: building.ownerId,
+    position,
+    rotation: building.rotation,
+    radius,
+    attackRadius: Math.round(building.attackRadius * POSITION_SCALE),
+    health: building.health,
+    maxHealth: building.health,
+    ...(building.kind === "command-center" ? {
+      productionQueue: [],
+      rallyPoint: defaultRallyPoint(position, radius, building.rotation, mapSize),
+    } : {}),
+  };
+};
+
+/** The simulation's opening state of a unit that stands on the map when the match starts. */
+export const toUnitState = (spawn: UnitSpawn): UnitState => {
+  const position = toSimPoint(spawn.x, spawn.z);
+  return {
+    id: spawn.id,
+    kind: spawn.kind,
+    ownerId: spawn.ownerId ?? LOCAL_PLAYER_ID,
+    health: spawn.health,
+    maxHealth: spawn.health,
+    pushable: spawn.pushable ?? true,
+    radius: spawn.radius * POSITION_SCALE,
+    speed: spawn.speed * POSITION_SCALE,
+    facing: spawn.facing,
+    attackMinRange: spawn.attackMinRange && spawn.attackMinRange * POSITION_SCALE,
+    attackRange: spawn.attackRange && spawn.attackRange * POSITION_SCALE,
+    attackGroundRadius: spawn.attackGroundRadius && spawn.attackGroundRadius * POSITION_SCALE,
+    attackDamage: spawn.attackDamage,
+    attackIntervalTicks: spawn.attackInterval
+      ? Math.round(spawn.attackInterval / SIMULATION_TICK_SECONDS)
+      : undefined,
+    attackCooldownTicks: 0,
+    position,
+    target: { ...position },
+    path: [],
+    order: "idle",
+    moving: false,
+    attacking: false,
+    guardMode: spawn.guardMode,
+  };
+};
+
 export class UnitSystem {
   readonly selectables: THREE.Object3D[] = [];
   readonly attackables: THREE.Object3D[] = [];
@@ -673,6 +729,9 @@ export class UnitSystem {
   private readonly currentBuildings = new Map<string, BuildingState>();
   private readonly pendingBuildings = new Map<string, Promise<THREE.Group>>();
   private readonly pendingUnits = new Map<string, Promise<LoadedUnitPresentation>>();
+  /** Models of the kinds that appear only once someone trains or builds them. */
+  private readonly unitsToCome = new Map<UnitKind, THREE.Object3D>();
+  private readonly buildingsToCome = new Map<BuildingKind, THREE.Object3D>();
   private readonly pendingCommandResults = new Map<string, (accepted: boolean) => void>();
   private readonly presentations = new Map<string, UnitPresentation>();
   private readonly previous = new Map<string, UnitFrame>();
@@ -762,6 +821,7 @@ export class UnitSystem {
     loadOreModels?: OreModelLoader,
     loadScaffoldKit?: ScaffoldKitLoader,
     loadWreckKit?: WreckKitLoader,
+    rules: Pick<SimulationOptions, "startingTitanium" | "aiPlayerIds"> = {},
   ) {
     this.behemothBarrage = new BehemothBarrage(world, map);
     this.constructionSites = new ConstructionSites(world, loadScaffoldKit);
@@ -782,56 +842,8 @@ export class UnitSystem {
       this.ore.update([...this.currentDeposits.values()], this.selectedIds);
     });
     this.world.add(...this.muzzleLights);
-    const buildingStates: BuildingState[] = buildings.map((building) => {
-      const position = toSimPoint(building.x, building.z);
-      const radius = Math.round(building.radius * POSITION_SCALE);
-      return {
-        id: building.id,
-        kind: building.kind,
-        lifecycle: "active",
-        constructionProgress: 1,
-        ownerId: building.ownerId,
-        position,
-        rotation: building.rotation,
-        radius,
-        attackRadius: Math.round(building.attackRadius * POSITION_SCALE),
-        health: building.health,
-        maxHealth: building.health,
-        ...(building.kind === "command-center" ? {
-          productionQueue: [],
-          rallyPoint: defaultRallyPoint(position, radius, building.rotation, map.size),
-        } : {}),
-      };
-    });
-    const unitStates: UnitState[] = spawns.map((spawn) => {
-        const position = toSimPoint(spawn.x, spawn.z);
-        return {
-          id: spawn.id,
-          kind: spawn.kind,
-          ownerId: spawn.ownerId ?? LOCAL_PLAYER_ID,
-          health: spawn.health,
-          maxHealth: spawn.health,
-          pushable: spawn.pushable ?? true,
-          radius: spawn.radius * POSITION_SCALE,
-          speed: spawn.speed * POSITION_SCALE,
-          facing: spawn.facing,
-          attackMinRange: spawn.attackMinRange && spawn.attackMinRange * POSITION_SCALE,
-          attackRange: spawn.attackRange && spawn.attackRange * POSITION_SCALE,
-          attackGroundRadius: spawn.attackGroundRadius && spawn.attackGroundRadius * POSITION_SCALE,
-          attackDamage: spawn.attackDamage,
-          attackIntervalTicks: spawn.attackInterval
-            ? Math.round(spawn.attackInterval / SIMULATION_TICK_SECONDS)
-            : undefined,
-          attackCooldownTicks: 0,
-          position,
-          target: { ...position },
-          path: [],
-          order: "idle" as const,
-          moving: false,
-          attacking: false,
-          guardMode: spawn.guardMode,
-        };
-      });
+    const buildingStates = buildings.map((building) => toBuildingState(building, map.size));
+    const unitStates = spawns.map(toUnitState);
     const commandCenterPlayers = [...new Set(buildingStates.flatMap((building) =>
       building.kind === "command-center" ? [building.ownerId] : []))];
     this.session = session ?? createLocalMatchSession(
@@ -847,6 +859,7 @@ export class UnitSystem {
         placement: map.placement,
       },
       {
+        ...rules,
         titaniumDeposits: [...this.currentDeposits.values()],
         ...(commandCenterPlayers.length > 1 ? { commandCenterElimination: commandCenterPlayers } : {}),
       },
@@ -873,9 +886,13 @@ export class UnitSystem {
     return this.session.ready ?? Promise.resolve();
   }
 
-  /** Starts the match clock. */
+  /** Starts the match clock, or lets it run on after `pauseMatch`. */
   startMatch() {
     this.session.start?.();
+  }
+
+  pauseMatch() {
+    this.session.pause?.();
   }
 
   /** Loads every model the match can draw. */
@@ -885,6 +902,28 @@ export class UnitSystem {
       Promise.allSettled([...this.pendingUnits.values(), ...this.pendingBuildings.values()]),
       this.constructionSites.load(),
       this.deathEffects.load(),
+      this.loadModelsToCome(),
+    ]);
+  }
+
+  /** A match opens with few kinds; the rest load now too, or the first of each would pop in late. */
+  private async loadModelsToCome() {
+    const kinds = new Set([...this.current.values(), ...this.currentBuildings.values()].map(({ kind }) => kind));
+    if (!kinds.has("command-center")) return;
+    const load = async <Kind extends UnitKind | BuildingKind>(
+      models: Map<Kind, THREE.Object3D>, kind: Kind, create: () => Promise<THREE.Object3D | undefined>,
+    ) => {
+      if (kinds.has(kind) || models.has(kind)) return;
+      const model = await create();
+      if (model) models.set(kind, model);
+    };
+    await Promise.all([
+      ...(Object.keys(UNIT_CATALOG) as UnitKind[]).map((kind) => load(this.unitsToCome, kind, async () =>
+        (await this.createUnitPresentation?.(createTrainedUnitState({
+          id: kind, kind, ownerId: LOCAL_PLAYER_ID, position: { x: 0, z: 0 }, facing: 0,
+        })))?.root)),
+      ...(Object.keys(BUILDING_CATALOG) as BuildingKind[]).map((kind) => load(this.buildingsToCome, kind, async () =>
+        this.createBuildingPresentation?.({ kind }))),
     ]);
   }
 
@@ -919,9 +958,10 @@ export class UnitSystem {
     for (const presentation of [...this.presentations.values(), ...this.buildingById.values()]) {
       warmup.add(presentation.visualRoot.clone(true));
     }
+    for (const model of [...this.unitsToCome.values(), ...this.buildingsToCome.values()]) warmup.add(model);
     this.world.add(warmup);
     // The first site a player places must not stop to compile its scaffold, cut and effects.
-    const siteModels = new Map<BuildingKind, THREE.Object3D>();
+    const siteModels = new Map(this.buildingsToCome);
     for (const [id, building] of this.currentBuildings) {
       const model = this.buildingById.get(id)?.visualRoot;
       if (model && building.lifecycle === "active") siteModels.set(building.kind, model);
@@ -1354,7 +1394,8 @@ export class UnitSystem {
       const unit = this.current.get(id);
       return unit?.ownerId === LOCAL_PLAYER_ID && unit.kind === "scout-drone";
     });
-    if (!unitIds.length || !this.constructionPlacementValid(kind, x, z)) return false;
+    if (!unitIds.length || this.titanium < BUILDING_DEFINITIONS[kind].titaniumCost
+      || !this.constructionPlacementValid(kind, x, z)) return false;
     const submission = this.session.submit({
       type: "build",
       unitIds,
@@ -1525,19 +1566,20 @@ export class UnitSystem {
 
   trainSelected(kind: UnitKind) {
     const commandCenter = this.selectedCommandCenter();
-    if (!commandCenter || !this.canTrainSelected(kind)) return false;
+    if (!commandCenter || this.trainingBlockerSelected(kind)) return false;
     return this.submit({ type: "train", buildingId: commandCenter.id, kind });
   }
 
-  canTrainSelected(kind: UnitKind) {
-    const commandCenter = this.selectedCommandCenter();
-    return Boolean(commandCenter && canQueueTraining(
+  /** Why the selected Command Center cannot train this unit now; undefined when it can. */
+  trainingBlockerSelected(kind: UnitKind) {
+    return trainingBlocker(
       LOCAL_PLAYER_ID,
       kind,
-      commandCenter.productionQueue ?? [],
+      this.selectedCommandCenter()?.productionQueue ?? [],
       this.current.values(),
       this.currentBuildings.values(),
-    ));
+      this.titanium,
+    );
   }
 
   cancelTrainingSelected(itemId: string) {
@@ -1592,6 +1634,12 @@ export class UnitSystem {
     if (!this.result) return undefined;
     if (!this.result.winnerId) return "draw";
     return this.result.winnerId === LOCAL_PLAYER_ID ? "victory" : "defeat";
+  }
+
+  /** The player's part in a finished match. */
+  get matchSummary() {
+    const stats = this.result?.stats[LOCAL_PLAYER_ID];
+    return stats && { seconds: this.result!.resolvedTick * SIMULATION_TICK_SECONDS, ...stats };
   }
 
   tacticalState() {

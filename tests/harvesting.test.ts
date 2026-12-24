@@ -9,7 +9,7 @@ import {
   type PlayerCommand,
   type UnitState,
 } from "../src/sim/units";
-import type { ConstructionTerrain } from "../src/sim/construction";
+import { BUILDING_DEFINITIONS, type ConstructionTerrain } from "../src/sim/construction";
 
 const scout = (id = "scout", x = 8, z = 0) => createTrainedUnitState({
   id, kind: "scout-drone", ownerId: "player", position: toSimPoint(x, z), facing: 0,
@@ -27,8 +27,9 @@ const simulation = (
   buildings: BuildingState[] = [center()],
   deposit = ore(),
   terrain?: ConstructionTerrain,
+  startingTitanium?: Record<string, number>,
 ) => {
-  const result = new LocalUnitSimulation(units, buildings, terrain, { titaniumDeposits: [deposit] });
+  const result = new LocalUnitSimulation(units, buildings, terrain, { titaniumDeposits: [deposit], startingTitanium });
   simulations.push(result);
   return result;
 };
@@ -113,7 +114,9 @@ describe("Scout titanium harvesting", () => {
   });
 
   test.each(["stop", "move", "build"] as const)("%s cancels harvesting but preserves cargo for a later gather order", (type) => {
-    const sim = simulation();
+    // Just the Turret's price for the build order, so the stockpile is empty again after it.
+    const sim = simulation(undefined, undefined, undefined, undefined,
+      type === "build" ? { player: BUILDING_DEFINITIONS.turret.titaniumCost } : undefined);
     gather(sim);
     until(sim, () => (worker(sim).cargoTitanium ?? 0) >= 6);
     const cargo = worker(sim).cargoTitanium;

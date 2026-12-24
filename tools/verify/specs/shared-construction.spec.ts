@@ -92,7 +92,7 @@ const hudLine = async (page: Page, siteId: string) => {
 test("two Scout Drones build one Command Center together without interrupting each other", async ({ page }) => {
   test.setTimeout(300_000);
   mkdirSync(evidenceDir, { recursive: true });
-  await openGame(page, 77);
+  await openGame(page, 77, { stockpile: 1_000 });
 
   // A second drone, trained at the Command Center.
   await select(page, COMMAND_CENTER);

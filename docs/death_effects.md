@@ -133,7 +133,7 @@ One scene takes two to four minutes on Boat.
 
 `tests/unitPresentation.test.ts` covers the hand-over: a destroyed building and a destroyed site sink, leave their ruin and give their shared model back untouched, a Ghostrunner falls, chars and leaves a husk that later sinks, a Hornet killed on the move lands ahead of where it died, a barrage death waits for the impact, and a death before the kit has loaded hides the unit at once.
 
-`tools/verify/specs/death-effects.spec.ts` sends the three starting Ghostrunners into the enemy defenses in the live game, waits for the first death, and checks that no shader program was compiled after the match was ready.
+`tools/verify/specs/death-effects.spec.ts` sends the three starting Ghostrunners against the enemy Ghostrunners in the live game, waits for the first death, and checks that no shader program was compiled after the match was ready.
 
 ## What stays rough
 

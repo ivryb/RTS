@@ -137,7 +137,7 @@ const followToCompletion = async (page: Page, site: BuildingSnapshot, name: stri
 const build = async (page: Page, kind: Kind) => {
   mkdirSync(evidenceDir, { recursive: true });
   const frames: Frame[] = [];
-  await openGame(page, 77, { render: "full" });
+  await openGame(page, 77, { render: "full", stockpile: 1_000 });
   // Every construction material is named "Construction ...", and a program carries that name.
   const constructionPrograms = async () => (await page.evaluate(() => window.__dune77!.programs()))
     .filter((program) => program.startsWith("Construction"));
@@ -240,7 +240,7 @@ test("a Scout Drone builds a Command Center inside a scaffold", async ({ page })
 test("a Turret site is followed from placement to completion at default zoom", async ({ page }) => {
   mkdirSync(evidenceDir, { recursive: true });
   const frames: Frame[] = [];
-  await openGame(page, 77, { render: "full" });
+  await openGame(page, 77, { render: "full", stockpile: 1_000 });
   const site = await placeSite(page, "turret", 12);
   await look(page, site.x, site.z);
   await followToCompletion(page, site, "turret-uninterrupted-default", frames, frameSize("turret", "default"));

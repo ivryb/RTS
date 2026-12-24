@@ -1,14 +1,16 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { createCombatProofEncounter, type CombatProofEncounter } from "../src/combatProofEncounter";
+import { createCombatProofEncounter, ENEMY_PLAYER_ID, type CombatProofEncounter } from "../src/combatProofEncounter";
 import { sharedMap } from "./generatedMaps";
 import { initializeNavigation } from "../src/sim/navigation";
+import { BUILDING_DEFINITIONS } from "../src/sim/construction";
 import type { BuildingKind } from "../src/sim/units";
 import {
   UnitSystem,
   type LoadedUnitPresentation,
   type UnitPresentationFactory,
   type UnitPresentationOptions,
+  type WorldBuilding,
 } from "../src/unitSystem";
 
 const presentationOptions: UnitPresentationOptions = {
@@ -95,6 +97,9 @@ const createProof = async () => {
     () => new THREE.Group(),
     createUnitPresentation,
     loadOreModels,
+    undefined,
+    undefined,
+    { startingTitanium: { "local-player": 5_000 } },
   );
   await settlePresentations(system);
   return { encounter, system };
@@ -106,7 +111,12 @@ describe("assembled combat proof", () => {
   test("presents shots fired by an enemy Turret in the live simulation", async () => {
     const map = sharedMap(77, 6);
     const encounter = createCombatProofEncounter(map);
-    const turret = encounter.buildings.find(({ id }) => id === "enemy-turret-left")!;
+    const definition = BUILDING_DEFINITIONS.turret;
+    const turret: WorldBuilding = {
+      id: "enemy-turret", kind: "turret", ownerId: ENEMY_PLAYER_ID,
+      x: encounter.focus.x + 16, z: encounter.focus.z + 16, rotation: 0,
+      radius: definition.radius, attackRadius: definition.attackRadius, health: definition.maxHealth,
+    };
     const ghostrunner = {
       ...encounter.units.find(({ id }) => id === "ghostrunner-1")!,
       x: turret.x + 4,

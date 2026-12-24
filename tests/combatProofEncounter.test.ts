@@ -1,44 +1,29 @@
 import { describe, expect, test } from "bun:test";
-import { createCombatProofEncounter } from "../src/combatProofEncounter";
+import { createCombatProofEncounter, ENEMY_PLAYER_ID } from "../src/combatProofEncounter";
 import { sharedMap } from "./generatedMaps";
 import { constructionPlacementIsValid } from "../src/sim/construction";
 import { toSimPoint } from "../src/sim/units";
 
 describe("combat proof encounter", () => {
-  test("places the enemy on the nearby expansion in the six-player map", () => {
+  test("opens with two equal sides on neighbouring starting bases", () => {
     const map = sharedMap(77, 6);
     const encounter = createCombatProofEncounter(map);
 
     expect(map.layout.playerCount).toBe(6);
+    const openingOf = (owner: string) => ({
+      buildings: encounter.buildings.filter(({ ownerId }) => ownerId === owner).map(({ kind }) => kind),
+      units: encounter.units.filter(({ ownerId }) => ownerId === owner).map(({ kind }) => kind),
+    });
+    expect(openingOf("local-player")).toEqual({
+      buildings: ["command-center"],
+      units: ["scout-drone", "ghostrunner", "ghostrunner", "ghostrunner"],
+    });
+    expect(openingOf(ENEMY_PLAYER_ID)).toEqual(openingOf("local-player"));
 
-    expect(encounter.buildings.map(({ id, kind, ownerId }) => ({ id, kind, ownerId }))).toEqual([
-      { id: "local-command-center", kind: "command-center", ownerId: "local-player" },
-      { id: "enemy-command-center", kind: "command-center", ownerId: "enemy-player" },
-      { id: "enemy-turret-left", kind: "turret", ownerId: "enemy-player" },
-      { id: "enemy-turret-right", kind: "turret", ownerId: "enemy-player" },
-    ]);
-    expect(encounter.units.map(({ kind, ownerId, guardMode }) => ({
-      kind,
-      ownerId,
-      guardMode,
-    }))).toEqual([
-      { kind: "scout-drone", ownerId: "local-player", guardMode: undefined },
-      { kind: "ghostrunner", ownerId: "local-player", guardMode: undefined },
-      { kind: "ghostrunner", ownerId: "local-player", guardMode: undefined },
-      { kind: "ghostrunner", ownerId: "local-player", guardMode: undefined },
-      { kind: "ghostrunner", ownerId: "enemy-player", guardMode: "hold-position" },
-      { kind: "ghostrunner", ownerId: "enemy-player", guardMode: "hold-position" },
-      { kind: "hornet", ownerId: "enemy-player", guardMode: "hold-position" },
-    ]);
     expect(encounter.focus).toEqual(map.startingLocations[0]);
-    const playerCenter = encounter.buildings.find(({ id }) => id === "local-command-center")!;
-    const enemyCenter = encounter.buildings.find(({ id }) => id === "enemy-command-center")!;
-    expect(playerCenter.rotation).toBe(Math.PI / 4);
-    expect(enemyCenter.rotation).toBe(Math.PI / 4);
-    const nearestExpansion=map.layout.sites.filter(site=>site.role==='expansion')
-      .sort((a,b)=>Math.hypot(a.x-playerCenter.x,a.z-playerCenter.z)-Math.hypot(b.x-playerCenter.x,b.z-playerCenter.z))[0];
-    expect({x:enemyCenter.x,z:enemyCenter.z}).toEqual({x:nearestExpansion.x,z:nearestExpansion.z});
-    expect(map.startingLocations).not.toContainEqual({ x: enemyCenter.x, z: enemyCenter.z });
+    const [playerCenter, enemyCenter] = encounter.buildings;
+    const away = ({ x, z }: { x: number; z: number }) => Math.hypot(x - playerCenter!.x, z - playerCenter!.z);
+    expect(away(enemyCenter!)).toBeCloseTo(Math.min(...map.startingLocations.slice(1).map(away)));
 
     for (const entity of [...encounter.buildings, ...encounter.units]) {
       expect(Math.abs(entity.x) + entity.radius).toBeLessThan(map.size / 2);

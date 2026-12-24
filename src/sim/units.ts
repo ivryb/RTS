@@ -12,11 +12,11 @@ import {
 } from "./harvesting";
 import {
   advanceTraining,
-  canQueueTraining,
   cancelTraining,
   createTrainedUnitState,
   defaultRallyPoint,
   enqueueTraining,
+  trainingBlocker,
   type TrainingQueueItem,
 } from "./production";
 import {
@@ -26,6 +26,7 @@ import {
   isWorkingOn,
   type ConstructionTerrain,
 } from "./construction";
+import { AI_THINK_TICKS, SkirmishAi, type SkirmishView } from "./skirmishAi";
 
 export { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 export const UNIT_SEPARATION_GAP = 0.3 * POSITION_SCALE;
@@ -188,15 +189,28 @@ export interface DispatchResult {
   duplicate: boolean;
 }
 
+export interface PlayerStats {
+  titaniumMined: number;
+  unitsTrained: number;
+  unitsLost: number;
+  enemyUnitsDestroyed: number;
+}
+
 export interface MatchResult {
   winnerId?: string;
   defeatedPlayerIds: readonly string[];
   resolvedTick: number;
+  /** By player id. */
+  stats: Readonly<Record<string, PlayerStats>>;
 }
 
 export interface SimulationOptions {
   commandCenterElimination?: readonly string[];
   titaniumDeposits?: readonly TitaniumDepositState[];
+  /** Opening stockpiles by player id; a player left out starts with nothing. */
+  startingTitanium?: Readonly<Record<string, number>>;
+  /** Players the simulation commands itself, by the same rules as everyone else. */
+  aiPlayerIds?: readonly string[];
 }
 
 export interface AcceptedCommand {
@@ -278,18 +292,19 @@ const POSITION_ROUNDING_TOLERANCE = 2;
 
 type CircularObstacle = Pick<BuildingState, "position" | "radius">;
 type DirectAttackTarget = BuildingState | UnitState;
-type CombatAttacker = Pick<UnitState, "id"> | Pick<BuildingState, "id">;
+/** A projectile outlives whoever fired it, so it carries what a hit needs to know of them. */
+type CombatAttacker = Pick<UnitState, "id" | "ownerId">;
 
 interface PendingGroundImpact {
   impactTick: number;
-  attackerId: string;
+  attacker: CombatAttacker;
   target: SimPoint;
   radius: number;
   damage: number;
 }
 interface PendingDirectImpact {
   impactTick: number;
-  attackerId: string;
+  attacker: CombatAttacker;
   targetId: string;
   target: "unit" | "building";
   damage: number;
@@ -870,7 +885,9 @@ export class LocalUnitSimulation implements GameSimulation {
   private readonly units = new Map<string, UnitState>();
   private readonly buildings = new Map<string, BuildingState>();
   private readonly deposits = new Map<string, TitaniumDepositState>();
-  private readonly playerTitanium = new Map<string, number>();
+  private readonly playerTitanium: Map<string, number>;
+  private readonly playerStats = new Map<string, PlayerStats>();
+  private readonly ais: readonly SkirmishAi[];
   private readonly commands = new Map<string, DispatchResult>();
   private readonly groundNavigation: RecastNavigation;
   private readonly attackStalls = new Map<string, {
@@ -897,6 +914,8 @@ export class LocalUnitSimulation implements GameSimulation {
     options: SimulationOptions = {},
   ) {
     this.eliminationPlayerIds = [...new Set(options.commandCenterElimination ?? [])];
+    this.playerTitanium = new Map(Object.entries(options.startingTitanium ?? {}));
+    this.ais = (options.aiPlayerIds ?? []).map((playerId) => new SkirmishAi(playerId));
     this.groundNavigation = new RecastNavigation(terrain);
     for (const deposit of options.titaniumDeposits ?? []) {
       this.deposits.set(deposit.id, structuredClone(deposit));
@@ -908,9 +927,12 @@ export class LocalUnitSimulation implements GameSimulation {
       this.buildings.set(building.id, authoritative);
     }
     this.setNavigationObstacles(this.pathingBuildings());
-    this.groundNavigation.prepare(units
-      .filter((unit) => UNIT_DEFINITIONS[unit.kind].movement === "ground")
-      .map((unit) => unit.radius));
+    // A size's navigation mesh takes seconds to build on a real map, so the sizes a Command Center
+    // can train are built now rather than when the first one leaves it.
+    const trained = terrain && buildings.some((building) => building.kind === "command-center")
+      ? Object.values(UNIT_DEFINITIONS).map((definition) => definition.radius * POSITION_SCALE)
+      : [];
+    this.groundNavigation.prepare([...units.map((unit) => unit.radius), ...trained]);
   }
 
   get currentTick() {
@@ -962,6 +984,23 @@ export class LocalUnitSimulation implements GameSimulation {
     }
   }
 
+  private titaniumOf(playerId: string) {
+    return this.playerTitanium.get(playerId) ?? 0;
+  }
+
+  private addTitanium(playerId: string, amount: number) {
+    this.playerTitanium.set(playerId, this.titaniumOf(playerId) + amount);
+  }
+
+  private statsOf(playerId: string) {
+    let stats = this.playerStats.get(playerId);
+    if (!stats) {
+      stats = { titaniumMined: 0, unitsTrained: 0, unitsLost: 0, enemyUnitsDestroyed: 0 };
+      this.playerStats.set(playerId, stats);
+    }
+    return stats;
+  }
+
   private startConstruction(playerId: string, command: BuildCommand) {
     const builders = this.commandedBuilders(playerId, command.unitIds);
     if (!builders.length || !Number.isFinite(command.rotation) || !constructionPlacementIsValid(
@@ -977,6 +1016,7 @@ export class LocalUnitSimulation implements GameSimulation {
     while (this.buildings.has(`${playerId}-building-${sequence}`)) sequence += 1;
     const id = `${playerId}-building-${sequence}`;
     const definition = BUILDING_DEFINITIONS[command.kind];
+    if (this.titaniumOf(playerId) < definition.titaniumCost) return false;
     const site: BuildingState = {
       id,
       kind: command.kind,
@@ -997,6 +1037,7 @@ export class LocalUnitSimulation implements GameSimulation {
       return false;
     }
     this.buildingSequence = sequence;
+    this.addTitanium(playerId, -definition.titaniumCost);
     return true;
   }
 
@@ -1023,14 +1064,14 @@ export class LocalUnitSimulation implements GameSimulation {
       || commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
       || commandCenter.health <= 0) return false;
     const queue = commandCenter.productionQueue ??= [];
-    if (!canQueueTraining(playerId, command.kind, queue, this.units.values(), this.buildings.values())) {
-      return false;
-    }
+    if (trainingBlocker(playerId, command.kind, queue, this.units.values(), this.buildings.values(),
+      this.titaniumOf(playerId))) return false;
     const existingIds = new Set([...this.buildings.values()].flatMap((building) =>
       building.productionQueue?.map((item) => item.id) ?? []));
     let sequence = this.productionSequence + 1;
     while (existingIds.has(`${playerId}-training-${sequence}`)) sequence += 1;
     enqueueTraining(queue, `${playerId}-training-${sequence}`, command.kind);
+    this.addTitanium(playerId, -UNIT_DEFINITIONS[command.kind].titaniumCost);
     this.productionSequence = sequence;
     return true;
   }
@@ -1040,7 +1081,9 @@ export class LocalUnitSimulation implements GameSimulation {
     if (!commandCenter || commandCenter.ownerId !== playerId
       || commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
       || commandCenter.health <= 0 || !commandCenter.productionQueue) return false;
-    return cancelTraining(commandCenter.productionQueue, command.itemId);
+    const cancelled = cancelTraining(commandCenter.productionQueue, command.itemId);
+    if (cancelled) this.addTitanium(playerId, UNIT_DEFINITIONS[cancelled.kind].titaniumCost);
+    return Boolean(cancelled);
   }
 
   private setRallyPoint(playerId: string, command: SetRallyPointCommand) {
@@ -1225,8 +1268,9 @@ export class LocalUnitSimulation implements GameSimulation {
         this.routeToDropoff(unit, deposit);
         return;
       }
-      this.playerTitanium.set(unit.ownerId,
-        (this.playerTitanium.get(unit.ownerId) ?? 0) + (unit.cargoTitanium ?? 0));
+      const delivered = unit.cargoTitanium ?? 0;
+      this.addTitanium(unit.ownerId, delivered);
+      this.statsOf(unit.ownerId).titaniumMined += delivered;
       unit.cargoTitanium = 0;
       this.routeToDeposit(unit, deposit);
       return;
@@ -1431,6 +1475,9 @@ export class LocalUnitSimulation implements GameSimulation {
   step() {
     if (this.result) return;
     this.tick += 1;
+    if (this.tick % AI_THINK_TICKS === 0) {
+      for (const ai of this.ais) ai.think(this.viewFor(ai.playerId));
+    }
     this.resolveDirectImpacts();
     this.resolveGroundImpacts();
     this.stepProduction();
@@ -1480,6 +1527,31 @@ export class LocalUnitSimulation implements GameSimulation {
     this.resolveCommandCenterElimination();
   }
 
+  /** What an AI player sees and does; its orders go through `dispatch` like anyone's. */
+  private viewFor(playerId: string): SkirmishView {
+    return {
+      tick: this.tick,
+      units: [...this.units.values()].sort(compareIds),
+      buildings: [...this.buildings.values()].sort(compareIds),
+      deposits: [...this.deposits.values()].sort(compareIds),
+      titanium: () => this.titaniumOf(playerId),
+      order: (command) => this.dispatch(playerId, command).accepted,
+      canBuild: (kind, position) => constructionPlacementIsValid(
+        this.terrain, kind, position,
+        [...this.buildings.values()], [...this.units.values()], [...this.deposits.values()],
+      ),
+      route: (from, to) => {
+        const buildings = this.pathingBuildings();
+        this.setNavigationObstacles(buildings);
+        return new PathPlanner(
+          [...buildings, ...this.deposits.values()],
+          UNIT_DEFINITIONS.behemoth.radius * POSITION_SCALE,
+          this.groundNavigation,
+        ).plan(from, to);
+      },
+    };
+  }
+
   snapshot() {
     return [...this.units.values()].map((unit) => structuredClone(unit));
   }
@@ -1521,6 +1593,8 @@ export class LocalUnitSimulation implements GameSimulation {
       productionSequence: this.productionSequence,
       unitSequence: this.unitSequence,
       eliminationPlayerIds: this.eliminationPlayerIds,
+      playerStats: [...this.playerStats].sort(([a], [b]) => a < b ? -1 : 1),
+      ais: this.ais.map((ai) => ai.state),
       matchResult: this.result,
     });
     let hash = 0x811c9dc5;
@@ -1541,6 +1615,7 @@ export class LocalUnitSimulation implements GameSimulation {
       const unit = this.createTrainedUnit(commandCenter, item.kind);
       if (!unit) continue;
       queue.shift();
+      this.statsOf(commandCenter.ownerId).unitsTrained += 1;
     }
   }
 
@@ -1556,6 +1631,7 @@ export class LocalUnitSimulation implements GameSimulation {
       ...(survivingPlayerIds[0] ? { winnerId: survivingPlayerIds[0] } : {}),
       defeatedPlayerIds,
       resolvedTick: this.tick,
+      stats: Object.fromEntries(players.map((playerId) => [playerId, this.statsOf(playerId)])),
     };
     for (const unit of this.units.values()) {
       if (unit.health > 0) this.stop(unit);
@@ -1619,7 +1695,7 @@ export class LocalUnitSimulation implements GameSimulation {
       });
       this.pendingDirectImpacts.push({
         impactTick,
-        attackerId: building.id,
+        attacker: { id: building.id, ownerId: building.ownerId },
         targetId: target.id,
         target: "unit",
         damage: weapon.damage,
@@ -1988,7 +2064,7 @@ export class LocalUnitSimulation implements GameSimulation {
     if (projectile) {
       this.pendingDirectImpacts.push({
         impactTick,
-        attackerId: attacker.id,
+        attacker: { id: attacker.id, ownerId: attacker.ownerId },
         targetId: target.id,
         target: isUnitTarget(target) ? "unit" : "building",
         damage: attacker.attackDamage,
@@ -2037,7 +2113,7 @@ export class LocalUnitSimulation implements GameSimulation {
         continue;
       }
       this.pendingDirectImpacts.splice(index, 1);
-      const attacker = { id: impact.attackerId };
+      const { attacker } = impact;
       if (impact.target === "unit") {
         const target = this.units.get(impact.targetId);
         if (target?.health) this.damageUnit(attacker, target, impact.damage);
@@ -2089,7 +2165,7 @@ export class LocalUnitSimulation implements GameSimulation {
         seed,
         SIMULATION_TICK_SECONDS,
       ),
-      attackerId: attacker.id,
+      attacker: { id: attacker.id, ownerId: attacker.ownerId },
       target: { ...target },
       radius: attacker.attackGroundRadius,
       damage: attacker.attackDamage,
@@ -2105,8 +2181,7 @@ export class LocalUnitSimulation implements GameSimulation {
         continue;
       }
       this.pendingGroundImpacts.splice(index, 1);
-      // A volley outlives the Behemoth that fired it.
-      const attacker = { id: impact.attackerId };
+      const { attacker } = impact;
       for (const unit of [...this.units.values()].sort(compareIds)) {
         if (unit.health <= 0 || distance(unit.position, impact.target) > impact.radius) continue;
         this.damageUnit(attacker, unit, impact.damage);
@@ -2171,6 +2246,8 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     this.stop(target);
     this.events.push({ type: "unit-died", tick: this.tick, id: target.id, attackerId: attacker.id });
+    this.statsOf(target.ownerId).unitsLost += 1;
+    if (attacker.ownerId !== target.ownerId) this.statsOf(attacker.ownerId).enemyUnitsDestroyed += 1;
     this.units.delete(target.id);
   }
 

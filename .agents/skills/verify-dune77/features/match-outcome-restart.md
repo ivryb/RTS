@@ -1,8 +1,9 @@
 # Match outcome and restart
 
 The match ends when a side's final Command Center is destroyed: a banner
-announces Victory, Defeat, or (simultaneous loss) Draw, and input freezes until
-the user restarts. Restart (`R`, the banner button, or `New map`) rebuilds the
+announces Victory, Defeat, or (simultaneous loss) Draw with the match time,
+Titanium mined, units trained and lost, and enemy units destroyed, and input
+freezes until the user restarts. Restart (`R`, the banner button, or `New map`) rebuilds the
 encounter cleanly.
 
 ## Sub-features
@@ -10,6 +11,8 @@ encounter cleanly.
 - `outcome-victory` destroying the enemy Command Center shows the Victory
   banner.
 - `outcome-defeat` losing the player Command Center shows Defeat.
+- `outcome-stats` the banner lists the numbers of the player's match.
+- `pause` `P` or the Pause button stops the match; `P`, `Escape` or Resume goes on.
 - `outcome-input-lock` after resolution, orders are ignored.
 - `restart-key` `R` restarts the same seed with a fresh match.
 - `restart-button` the banner button restarts too.
@@ -21,17 +24,18 @@ encounter cleanly.
 
 - Play the objective: train, build, siege the enemy Command Center → Victory.
 - Lose your Command Center to enemy fire → Defeat.
-- Press `R` anytime, click `Restart encounter` in the banner, or click
-  `New map` in the HUD.
+- Press `R` anytime (it asks first in the middle of a match), click `Play again`
+  in the banner, or click `New map` in Settings.
+- Press `P` or click `Pause` in the top bar.
 
 ## Driving it with the tools/verify Playwright harness
 
 Preconditions:
 
 - Doctor reports the match healthy on seed 77.
-- Budget: a full siege victory takes ~3.5 real minutes (see the gotchas in
-  SKILL.md and [attack-and-defense](./attack-and-defense.md)). Restart proofs
-  are cheap; full-outcome proofs are not.
+- Victory, defeat, the numbers and pause are proven in
+  `tools/verify/specs/skirmish.spec.ts`. With the AI off, victory takes one to
+  three minutes; defeat against the AI about four.
 
 - **Restart key.** Make a few moves, note `inspect().tick` and unit positions,
   then `page.keyboard.press("KeyR")` — wait for `inspect().tick` to reset low
@@ -40,9 +44,8 @@ Preconditions:
 - **Restart mid-fight.** Damage the enemy CC a little (see
   [attack-and-defense](./attack-and-defense.md)), restart, then confirm
   `enemy-command-center.health` is back to max and the match is unresolved.
-- **Victory.** Train Behemoths (35 s each), build an expansion Command Center
-  for production redundancy, siege with `attackGroundSelected` on the enemy CC,
-  and wait (multi-minute `waitForSnapshot` timeout) for
+- **Victory.** With the AI off, select the three starting Ghostrunners and
+  right-click the enemy CC, then wait for
   `inspect().outcome === "victory"` and `#match-outcome-title` reading
   `Victory`. Screenshot the banner.
 - **Input lock.** With the banner visible, attempt a move order —
@@ -51,9 +54,9 @@ Preconditions:
   resets, full health everywhere.
 - **New map.** `page.click("#new-map")` — `#seed` changes to a new seed value
   and the encounter respawns for that seed.
-- **Defeat / Draw.** Do not drive these through the UI; they are covered by
-  `tests/combatProofFlow.test.ts` (headless). Report them as verified-by-sim
-  if the UI victory path works.
+- **Defeat.** Open with `{ ai: true }`, do nothing, and wait up to six minutes
+  for `inspect().outcome === "defeat"`.
+- **Draw.** Covered headless by `tests/unitSimulation.test.ts`.
 
 ## Gotchas
 

@@ -42,7 +42,7 @@ const focusOn = async (page: Page, x: number, z: number) => {
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1_000);
   }
-  await page.mouse.move(5, 400);
+  await page.mouse.move(300, 23);
   await page.waitForTimeout(1_000);
 };
 
@@ -103,9 +103,6 @@ test("buildings look the same in every presentation state", async ({ page }) => 
 
   await focusOn(page, enemy.x, enemy.z);
   await shot(page, "4-enemy-base");
-  await clickEntity(page, "enemy-turret-left");
-  await page.waitForTimeout(1_000);
-  await shot(page, "4b-enemy-turret-selected");
   await clickEntity(page, "enemy-command-center");
   await page.waitForTimeout(1_000);
   await shot(page, "5-enemy-command-center-selected");
@@ -113,7 +110,7 @@ test("buildings look the same in every presentation state", async ({ page }) => 
   await zoom(page, 6);
   await focusOn(page, home.x, home.z);
   await clickEntity(page, home.id);
-  await page.mouse.move(5, 400);
+  await page.mouse.move(300, 23);
   await shot(page, "6-command-center-close");
   await focusOn(page, enemy.x, enemy.z);
   await shot(page, "7-enemy-base-close");

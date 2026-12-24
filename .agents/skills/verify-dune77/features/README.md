@@ -8,8 +8,7 @@ live in [`../SKILL.md`](../SKILL.md).
 ## Baseline preconditions
 
 - The launch command in SKILL.md started the dev server on Boat, and its doctor
-  reported `{"ok":true,"units":7,"buildings":4}` — the seed-77 combat-proof
-  opening.
+  reported `{"ok":true,"units":8,"buildings":2}` — the seed-77 opening.
 - Every recipe opens its own fresh page via `openGame(page, 77)`; matches do
   not share state between pages, but two specs against one server run
   sequentially (`workers: 1`).
@@ -24,8 +23,8 @@ live in [`../SKILL.md`](../SKILL.md).
   SKILL.md Drive; the unit panel is `hidden` until something is selected.
 - Assert behavior through `inspect()` snapshots; use screenshots for layout and
   rendering. Capture both when a feature has visible UI.
-- The enemy acts on its own (turrets fire at range, guards hold position). When
-  a recipe expects peace, keep interactions away from the enemy node.
+- The enemy stands idle unless the spec opens with `{ ai: true }`; its units still
+  fire back when attacked. With the AI on, it attacks from about four minutes in.
 
 ## Proof and skip reporting
 
@@ -50,4 +49,4 @@ live in [`../SKILL.md`](../SKILL.md).
 - [Attack and defense](./attack-and-defense.md) — attack orders, turret range
   behavior, guard modes, damage and death.
 - [Match outcome and restart](./match-outcome-restart.md) — victory/defeat/draw
-  presentation and the restart loop.
+  presentation with the match numbers, pause, and the restart loop.

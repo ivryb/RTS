@@ -95,7 +95,7 @@ export function createTitaniumDeposits(layout:MapLayout,trees:readonly Pick<Biom
     const candidate=clearCandidate
       ??ranked.slice(0,8).find(({p})=>preservesRoutes(p,p.radius))?.p;
     if(!candidate)continue;
-    const placement:TitaniumDeposit={...candidate,id:`titanium-${siteIndex}`,resource:'titanium',amount:site.role==='contest'?24000:16000,
+    const placement:TitaniumDeposit={...candidate,id:`titanium-${siteIndex}`,resource:'titanium',amount:site.role==='contest'?7500:5000,
       angle:Math.atan2(site.x-candidate.x,site.z-candidate.z),site,commandCenterPad};
     deposits.push(placement);blockFootprint(blocked,placement,placement.radius);
   }

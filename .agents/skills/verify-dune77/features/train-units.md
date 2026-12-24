@@ -2,7 +2,7 @@
 
 The Command Center trains units. Training consumes the building's queue over
 real time and spawns the unit next to the Command Center (or at its rally
-point). This is the game's economy loop.
+point). A unit is paid for in Titanium when it is queued.
 
 ## Sub-features
 
@@ -10,6 +10,8 @@ point). This is the game's economy loop.
   buttons.
 - `train-queue` a trained kind enters the production queue and ticks down.
 - `train-spawn` a finished queue item spawns a new friendly unit.
+- `train-cost` queuing takes the price from the stockpile, cancelling returns it,
+  and an order the player cannot pay for says how much is missing.
 - `train-serial` a second unit queues only after the first finishes (one at a
   time per Command Center).
 - `train-rally` the rally point places spawned units at the chosen spot.
@@ -19,15 +21,15 @@ point). This is the game's economy loop.
 
 - Left-click the player Command Center (large friendly building at the player
   start).
-- Click a unit card in the unit panel: `Scout Drone` (8 s), `Ghostrunner`
-  (12 s), `Hornet` (20 s), `Behemoth` (35 s).
+- Click a unit card in the unit panel: `Scout Drone` (50 Titanium, 8 s),
+  `Ghostrunner` (60, 12 s), `Hornet` (150, 20 s), `Behemoth` (400, 35 s).
 - Click `Set rally point`, then left-click a ground spot.
 
 ## Driving it with the tools/verify Playwright harness
 
 Preconditions:
 
-- Doctor reports `{"ok":true,"units":7,"buildings":4}` on seed 77.
+- Doctor reports `{"ok":true,"units":8,"buildings":2}` on seed 77.
 - `local-command-center` present in `inspect().buildings` with
   `lifecycle: "active"` and empty `productionQueue`.
 
@@ -37,7 +39,9 @@ Preconditions:
 - **Queue.** `page.click('[data-train-kind="scout-drone"]')` — wait until
   `inspect().buildings[].productionQueue` contains `{ kind: "scout-drone" }`
   and `#production-queue` renders the entry. Screenshot the queue.
-- **Spawn.** Keep waiting on the same snapshot predicate for a new
+- **Cost.** Proven in `tools/verify/specs/skirmish.spec.ts`: `#titanium-count`
+  drops by the price and returns when the `.production-slot` is clicked.
+- **Spawn.** Keep waiting on the same snapshot predicate for a second
   `units[]` entry with `ownerId: "local-player"`, `kind: "scout-drone"` —
   about 8 s wall clock. Screenshot the spawn (unit near the CC).
 - **Serial queue.** Click Scout Drone twice quickly — the queue holds two
@@ -53,8 +57,8 @@ Preconditions:
 
 - Train buttons live in the unit panel, which is `hidden` until the CC is
   selected — clicking them blindly fails the click.
-- `trainSelected` silently returns false when the queue is full (5 items) or
-  the CC is under construction — assert the queue length rather than trusting
+- An order is refused when the queue is full (5 items), the stockpile is short,
+  or three Scout Drones exist — assert the queue length rather than trusting
   the click.
 - The spawn point is beside the CC (or at the rally point), not inside it;
   allow a tolerance of a few world units around the expected position.

@@ -85,7 +85,7 @@ test.each(['flat ground','Shifting Frontiers'] as const)('ground-routed Scout co
   health:definition.maxHealth,maxHealth:definition.maxHealth,radius:definition.radius*1000,
   speed:definition.speed*1000,pushable:true,attackCooldownTicks:0,path:[],order:'idle',moving:false,attacking:false};
  const terrain=map??{size:40,segments:80,heights:new Float32Array(81*81)};
- const simulation=new LocalUnitSimulation([scout],[],terrain);
+ const simulation=new LocalUnitSimulation([scout],[],terrain,{startingTitanium:{p:600}});
  try{
   expect(simulation.dispatch('p',{type:'build',unitIds:[scout.id],kind:'command-center',
    target:toSimPoint(site.x,site.z),rotation:0}).accepted).toBe(true);

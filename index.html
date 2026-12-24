@@ -130,8 +130,13 @@
       <span>Match over</span>
       <h1 id="match-outcome-title"></h1>
       <p id="match-outcome-detail"></p>
+      <dl id="match-stats"></dl>
       <button id="restart-match" type="button">Play again <kbd>R</kbd></button>
     </section>
+    <dialog id="pause-menu" class="pause-menu" aria-labelledby="pause-title">
+      <strong id="pause-title">Paused</strong>
+      <button id="resume-match" type="button">Resume <kbd>P</kbd></button>
+    </dialog>
     <dialog id="restart-confirm" class="restart-confirm" aria-labelledby="restart-confirm-title">
       <strong id="restart-confirm-title">Restart this match?</strong>
       <p>Your base and units will be lost.</p>
@@ -144,8 +149,9 @@
       <strong class="wordmark">DUNE<span>77</span></strong>
       <time id="match-clock">00:00</time>
       <div class="match-status">
-        <span class="titanium-stockpile" title="Titanium delivered to your Command Centers"><span aria-hidden="true">Ti</span><strong id="titanium-count">0</strong><span class="titanium-label">Titanium</span></span>
+        <span class="titanium-stockpile" title="Titanium to spend"><span aria-hidden="true">Ti</span><strong id="titanium-count">0</strong><span class="titanium-label">Titanium</span></span>
         <span class="force-count"><strong id="force-count">0</strong> units</span>
+        <button id="pause-match" class="pause-match" type="button" aria-label="Pause"><span>Pause</span><kbd>P</kbd></button>
         <details class="help" name="match-menu">
           <summary aria-label="Controls"><span>Controls</span><kbd>?</kbd></summary>
           <div class="help-panel">
@@ -157,10 +163,10 @@
               <dt>A · M · S · B</dt><dd>Attack · Move · Stop · Build</dd>
               <dt>Z · X · C · V</dt><dd>Train at a Command Center</dd>
               <dt>Ctrl 1–9 · 1–9</dt><dd>Set · recall a group; press twice to go to it</dd>
-              <dt>Arrows · Middle drag</dt><dd>Move the view</dd>
+              <dt>Arrows · Screen edge · Middle drag</dt><dd>Move the view</dd>
               <dt>Wheel</dt><dd>Zoom</dd>
               <dt>Trackpad</dt><dd>Two fingers move the view, pinch zooms</dd>
-              <dt>Esc · R</dt><dd>Cancel or deselect · Restart</dd>
+              <dt>P · Esc · R</dt><dd>Pause · Cancel or deselect · Restart</dd>
             </dl>
             <dl class="for-touch">
               <dt>Tap</dt><dd>Select a unit or building</dd>
@@ -227,22 +233,22 @@
             <kbd>B</kbd><span>Build</span>
           </button>
           <button type="button" data-build-kind="turret" hidden>
-            <kbd>T</kbd><span>Turret</span>
+            <kbd>T</kbd><b></b><span>Turret</span>
           </button>
           <button type="button" data-build-kind="command-center" hidden>
-            <kbd>C</kbd><span>Command Center</span>
+            <kbd>C</kbd><b></b><span>Command Center</span>
           </button>
           <button type="button" data-train-kind="scout-drone" hidden>
-            <small></small><span>Scout Drone</span>
+            <small></small><b></b><span>Scout Drone</span>
           </button>
           <button type="button" data-train-kind="ghostrunner" hidden>
-            <small></small><span>Ghostrunner</span>
+            <small></small><b></b><span>Ghostrunner</span>
           </button>
           <button type="button" data-train-kind="hornet" hidden>
-            <small></small><span>Hornet</span>
+            <small></small><b></b><span>Hornet</span>
           </button>
           <button type="button" data-train-kind="behemoth" hidden>
-            <small></small><span>Behemoth</span>
+            <small></small><b></b><span>Behemoth</span>
           </button>
           <button type="button" data-set-rally hidden>
             <span>Set rally point</span>

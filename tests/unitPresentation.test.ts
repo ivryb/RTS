@@ -208,6 +208,7 @@ const frame = (
   units: structuredClone(Array.isArray(unitState) ? unitState : [unitState]),
   buildings: structuredClone(Array.isArray(building) ? building : [building]),
   events,
+  playerTitanium: { "local-player": 10_000 },
 });
 
 const spawn = (state: UnitState): UnitSpawn => ({
@@ -842,13 +843,20 @@ describe("unit presentation timing", () => {
     const matchResult = {
       winnerId: "enemy-player",
       defeatedPlayerIds: ["local-player"],
-      resolvedTick: 1,
+      resolvedTick: 600,
+      stats: {
+        "local-player": { titaniumMined: 40, unitsTrained: 2, unitsLost: 3, enemyUnitsDestroyed: 1 },
+        "enemy-player": { titaniumMined: 60, unitsTrained: 4, unitsLost: 1, enemyUnitsDestroyed: 3 },
+      },
     };
     session.frames.push({ ...frame(2, ghostrunner, []), matchResult });
     system.update(0);
 
     expect(system.matchResult).toEqual(matchResult);
     expect(system.matchOutcome).toBe("defeat");
+    expect(system.matchSummary).toEqual({
+      seconds: 60, titaniumMined: 40, unitsTrained: 2, unitsLost: 3, enemyUnitsDestroyed: 1,
+    });
     expect(system.selectedUnits()).toEqual([]);
     expect(system.moveSelected(4, 0)).toBe(false);
     expect(system.select([ghostrunner.id])).toBe(0);

@@ -3,6 +3,7 @@ import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
 import { hudIcon } from "./hudIcons";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
+import { showMatchOutcome } from "./matchOutcome";
 import { MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
 import { loadMap } from "./mapLoader";
 import {
@@ -33,9 +34,9 @@ const newMapButton = document.querySelector<HTMLButtonElement>("#new-map")!;
 const unitPanel = document.querySelector<HTMLElement>("#unit-panel")!;
 const selectionBox = document.querySelector<HTMLElement>("#selection-box")!;
 const matchOutcome = document.querySelector<HTMLElement>("#match-outcome")!;
-const matchOutcomeTitle = document.querySelector<HTMLElement>("#match-outcome-title")!;
-const matchOutcomeDetail = document.querySelector<HTMLElement>("#match-outcome-detail")!;
 const restartMatchButton = document.querySelector<HTMLButtonElement>("#restart-match")!;
+const pauseMenu = document.querySelector<HTMLDialogElement>("#pause-menu")!;
+const pauseButton = document.querySelector<HTMLButtonElement>("#pause-match")!;
 const restartConfirm = document.querySelector<HTMLDialogElement>("#restart-confirm")!;
 const menus = [...document.querySelectorAll<HTMLDetailsElement>(".match-bar details")];
 const helpMenu = document.querySelector<HTMLDetailsElement>(".help")!;
@@ -76,9 +77,13 @@ const verifyEnabled = params.has("verify");
 // Behavioral verify specs add render=light: Boat has no GPU, and shadows, rocks, vegetation
 // and antialiasing are most of each software-drawn frame. Players never reach it.
 const lightRender = verifyEnabled && params.get("render") === "light";
-// A deposit holds 16,000 Titanium or more, hours of mining. Verify specs add titanium=N to start
-// every deposit at N, so a Scout mines one out in seconds. Players never reach it.
-const verifyDepositAmount = verifyEnabled && params.has("titanium") ? Number(params.get("titanium")) : undefined;
+// Verify specs shorten the economy: titanium=N starts every deposit at N, so a Scout mines one out
+// in seconds, and stockpile=N starts the player with N. Players never reach either.
+const verifyAmount = (name: string) => verifyEnabled && params.has(name) ? Number(params.get(name)) : undefined;
+const verifyDepositAmount = verifyAmount("titanium");
+const verifyStockpile = verifyAmount("stockpile");
+// ai=off leaves the enemy standing, so a spec about something else is not attacked.
+const enemyPlays = !(verifyEnabled && params.get("ai") === "off");
 // The terrain's texture controls are a development tool: add dev=1 to see them in Settings.
 const developer = params.has("dev");
 document.querySelector<HTMLElement>("#developer-settings")!.hidden = !developer;
@@ -181,12 +186,15 @@ const loadMatch = async (seed: number) => {
   const loaded = replaceCombatProofWorld(world, seed, {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
-    create: () => ({ map, world: createWorld(map, { scenery: !lightRender }) }),
+    create: () => ({ map, world: createWorld(map, {
+      scenery: !lightRender, startingTitanium: verifyStockpile, ai: enemyPlays,
+    }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),
     resetOutcome: () => {
       visibleOutcome = undefined;
       matchOutcome.hidden = true;
+      pauseButton.disabled = false;
     },
   });
   world = loaded.world;
@@ -226,6 +234,7 @@ const startMatch = (seed: number) => {
   // A second match would replace the world the first is still loading into.
   if (loading) return;
   loading = true;
+  pauseMenu.close();
   currentSeed = seed;
   matchReady = loadMatch(seed).then(() => {
     loading = false;
@@ -243,6 +252,21 @@ const restartMatch = () => {
   startMatch(currentSeed);
 };
 
+const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
+
+/** The open dialog is the pause: the browser keeps every click and key away from the match behind it. */
+const togglePause = () => {
+  if (pauseMenu.open) pauseMenu.close();
+  else if (!loading && !visibleOutcome && !restartConfirm.open) {
+    activeSystem()?.pauseMatch();
+    pauseMenu.showModal();
+  }
+};
+// Escape closes a dialog without asking, so the match resumes from here.
+pauseMenu.addEventListener("close", () => {
+  if (!loading) activeSystem()?.startMatch();
+});
+
 /** A match still being played is worth a question; a finished one restarts at once. */
 const requestRestart = () => {
   if (loading) return;
@@ -257,30 +281,17 @@ const closeMenus = () => {
 };
 
 const updateMatchOutcome = () => {
-  const outcome = (world?.userData.unitSystem as UnitSystem | undefined)?.matchOutcome;
-  if (outcome === visibleOutcome) return;
+  const system = activeSystem();
+  const outcome = system?.matchOutcome;
+  const summary = system?.matchSummary;
+  if (outcome === visibleOutcome || !outcome || !summary) return;
   visibleOutcome = outcome;
-  matchOutcome.hidden = !outcome;
-  if (!outcome) return;
-  const copy: Record<MatchOutcome, { title: string; detail: string }> = {
-    victory: {
-      title: "Victory",
-      detail: "The enemy's final Command Center has been destroyed.",
-    },
-    defeat: {
-      title: "Defeat",
-      detail: "Your final Command Center has been destroyed.",
-    },
-    draw: {
-      title: "Draw",
-      detail: "Both sides lost their final Command Center on the same tick.",
-    },
-  };
-  matchOutcomeTitle.textContent = copy[outcome].title;
-  matchOutcomeDetail.textContent = copy[outcome].detail;
+  pauseButton.disabled = true;
+  showMatchOutcome(matchOutcome, outcome, summary);
   restartMatchButton.focus();
 };
 
+pauseButton.prepend(hudIcon("pause"));
 document.querySelector(".help summary")!.prepend(hudIcon("help"));
 document.querySelector(".settings summary")!.prepend(hudIcon("settings"));
 
@@ -301,6 +312,11 @@ newMapButton.addEventListener("click", () => {
   startMatch(Math.floor(Math.random() * 2_147_483_647));
 });
 restartMatchButton.addEventListener("click", restartMatch);
+pauseButton.addEventListener("click", () => {
+  closeMenus();
+  togglePause();
+});
+document.querySelector("#resume-match")!.addEventListener("click", togglePause);
 document.querySelector("#request-restart")!.addEventListener("click", () => {
   closeMenus();
   requestRestart();
@@ -312,9 +328,10 @@ window.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea")) return;
   if (event.key === "?") helpMenu.open = !helpMenu.open;
-  if (event.code === "KeyR") requestRestart();
+  if (event.code === "KeyP") togglePause();
+  if (event.code === "KeyR" && !pauseMenu.open) requestRestart();
   // The browser closes the open dialog itself.
-  if (event.code === "Escape" && !restartConfirm.open && !closeMenus()) unitInput.deselect();
+  if (event.code === "Escape" && !restartConfirm.open && !pauseMenu.open && !closeMenus()) unitInput.deselect();
 });
 window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -324,7 +341,7 @@ window.addEventListener("resize", () => {
 if (verifyEnabled) {
   (window as unknown as Record<string, unknown>).__dune77 = {
     ready: () => matchReady,
-    inspect: () => (world?.userData.unitSystem as UnitSystem | undefined)?.inspect() ?? null,
+    inspect: () => activeSystem()?.inspect() ?? null,
     view: (x: number, z: number, zoom = 1) => {
       mapCamera.focus({ x, z });
       mapCamera.camera.zoom = DEFAULT_ZOOM * zoom;
@@ -364,7 +381,7 @@ const drawFrame = (time: number, delta: number) => {
 
 let previousFrame = performance.now();
 renderer.setAnimationLoop((frame) => {
-  if (!loading) drawFrame(frame, Math.min((frame - previousFrame) / 1000, 0.05));
+  if (!loading) drawFrame(frame, pauseMenu.open ? 0 : Math.min((frame - previousFrame) / 1000, 0.05));
   previousFrame = frame;
 });
 

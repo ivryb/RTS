@@ -15,6 +15,8 @@ export type HarvestState = { depositId: string } & (
   | { phase: "waiting-deposit" | "waiting-dropoff" }
 );
 
+/** What each side of a skirmish has in stock when the match starts. */
+export const STARTING_TITANIUM = 250;
 export const SCOUT_TITANIUM_CAPACITY = 20;
 export const TITANIUM_PER_EXTRACTION = 2;
 export const EXTRACTION_INTERVAL_TICKS = 5;

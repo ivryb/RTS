@@ -55,7 +55,7 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
   test(`${name}: nothing in the HUD overlaps and every button fits a finger`, async ({ page }) => {
     mkdirSync(evidenceDir, { recursive: true });
     await page.setViewportSize(viewport);
-    await openGame(page);
+    await openGame(page, 77, { stockpile: 1_000 });
     await expect(page.locator("#loading")).toBeHidden();
     const shoot = (state: string) =>
       page.screenshot({ path: `${evidenceDir}/${name}-${state}.jpg`, type: "jpeg", quality: 90 });
@@ -69,8 +69,8 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       const shown = (selector: string) => [...document.querySelectorAll(selector)]
         .filter((element) => element.getClientRects().length).map(box);
       return {
-        bar: shown(".wordmark, #match-clock, .titanium-stockpile, .force-count, .match-bar summary"),
-        targets: shown(".match-bar summary, .action-grid button, #box-select, .production-slot"),
+        bar: shown(".wordmark, #match-clock, .titanium-stockpile, .force-count, .match-bar summary, .pause-match"),
+        targets: shown(".match-bar summary, .pause-match, .action-grid button, #box-select, .production-slot"),
         // The clock and the panels, none of which may cover another.
         panels: shown(".match-bar, .objective, .minimap-panel, .unit-panel, .empty-selection, #box-select"),
         // A command's icon and its label, unless the picture fills the button.

@@ -6,6 +6,7 @@ import { UnitSystem } from "../../src/unitSystem";
 import { UNIT_CATALOG } from "../../src/unitCatalog";
 import { generateMap } from "../../src/map";
 import { MapCamera } from "../../src/camera";
+import { showMatchOutcome } from "../../src/matchOutcome";
 import { TacticalMap } from "../../src/tacticalMap";
 import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "../../src/uiColors";
 import type { MatchFrame, MatchSession } from "../../src/matchSession";
@@ -47,10 +48,10 @@ const buildings: BuildingState[] = ["command-center", "turret"].map((kind, index
   id: kind, kind: kind === "turret" ? "turret" : "command-center", lifecycle: state.startsWith("construction") ? "constructing" : "active",
   constructionProgress: state.startsWith("construction") ? .42 : 1,
   ownerId: state === "enemy-building" ? "enemy-player" : "local-player",
-  position: { x: index * 10000, z: 10000 }, rotation: 0, radius: 2000, health: kind === "turret" ? 900 : 2500, maxHealth: kind === "turret" ? 900 : 2500,
+  position: { x: index * 10000, z: 10000 }, rotation: 0, radius: 2000, health: kind === "turret" ? 600 : 2500, maxHealth: kind === "turret" ? 600 : 2500,
   productionQueue: kind === "command-center" ? Array.from({ length: state === "queue-full" ? 5 : state === "training" ? 2 : 0 }, (_, i) => ({ id: `queue-${i}`, kind: "ghostrunner", progressTicks: i === 0 ? 42 : 0, totalTicks: 100 })) : undefined,
 }));
-const frame: MatchFrame = { version: 1, tick: 1200, full: true, units, buildings, events: [] };
+const frame: MatchFrame = { version: 1, tick: 1200, full: true, units, buildings, events: [], playerTitanium: { "local-player": 120 } };
 const session: MatchSession = { readFrame: (after) => after < 1 ? frame : undefined, advance() {}, submit: () => ({ commandId: "preview", status: "rejected" }) };
 const system = new UnitSystem(world, map, [], [], session);
 world.userData.unitSystem = system;
@@ -78,10 +79,11 @@ const minimap = new TacticalMap(document.querySelector("#minimap")!, camera, doc
 minimap.setWorld(map, system);
 minimap.update(0);
 if (state === "settings" || state === "controls") document.querySelector<HTMLDetailsElement>(state === "settings" ? ".settings" : ".help")!.open = true;
+if (state === "paused") document.querySelector<HTMLDialogElement>("#pause-menu")!.showModal();
 if (state === "victory" || state === "defeat") {
-  document.querySelector<HTMLElement>("#match-outcome")!.hidden = false;
-  document.querySelector("#match-outcome-title")!.textContent = state === "victory" ? "Victory" : "Defeat";
-  document.querySelector("#match-outcome-detail")!.textContent = state === "victory" ? "Enemy Command Center destroyed." : "Your Command Center has been destroyed.";
+  showMatchOutcome(document.querySelector<HTMLElement>("#match-outcome")!, state, {
+    seconds: 754, titaniumMined: 5_480, unitsTrained: 46, unitsLost: 31, enemyUnitsDestroyed: 38,
+  });
 }
 await Promise.all([...document.images].map((image) => image.decode().catch(() => {})));
 document.documentElement.dataset.reviewReady = state;

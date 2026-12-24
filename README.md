@@ -1,8 +1,8 @@
 # Dune77
 
-Dune77 is a browser-based RTS set in a sun-scorched cyberpunk wasteland. The current build is a deterministic combat proof: mine Titanium with Scouts, train units, construct a forward base, and destroy the enemy Command Center.
+Dune77 is a browser-based RTS set in a sun-scorched cyberpunk wasteland. The current build is a 1v1 skirmish against a computer opponent: mine Titanium with Scouts, spend it on units, Turrets and new Command Centers, and destroy the enemy Command Center before its attack waves destroy yours.
 
-The game is still early. The combat foundation works; Titanium harvesting and delivery work; resource spending, fog of war, strategic AI, and full multiplayer matches remain future work. See [`draft.md`](draft.md) for the game design and [`BACKLOG.md`](BACKLOG.md) for deferred features.
+The game is still early. Combat, the Titanium economy and the opponent work; Energy, fog of war, difficulty levels and multiplayer matches remain future work. See [`draft.md`](draft.md) for the game design and [`BACKLOG.md`](BACKLOG.md) for deferred features.
 
 The main game uses the approved New terrain: oxide mountains, sheltered groves and walkable grass. The [terrain hub](prototypes/terrain-playground/README.md) retains Old/New comparisons using the same production generation and rendering.
 
@@ -38,15 +38,18 @@ With a mouse or trackpad:
 | `A` `M` `S` `B` | Attack, Move, Stop, Build (then `T` Turret or `C` Command Center). |
 | `Z` `X` `C` `V` | With a Command Center selected, train a Scout Drone, Ghostrunner, Hornet or Behemoth. |
 | `Ctrl`+`1`–`9`, `1`–`9` | Set a control group, select it. Press the number twice to centre the camera on it. |
-| Arrow keys or `W` `A` `S` `D`, middle drag | Pan. `A` and `S` give orders instead while units are selected. |
+| Arrow keys, screen edge, middle drag | Pan. |
 | Wheel | Zoom toward the cursor. |
 | Trackpad | Two fingers pan, a pinch zooms. **Settings → Scrolling** overrides the choice if a mouse is mistaken for a trackpad. |
 | `Esc` | Cancel the order, close a menu, or deselect. |
+| `P` | Pause and resume, like the Pause button in the top bar. |
 | `R` | Restart. In the middle of a match it asks first. |
 
 On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm.
 
-Select the starting Scout and right-click a Titanium Deposit to begin harvesting; the minimap marks every deposit with a triangle. Loaded Scouts automatically deliver to the nearest reachable completed friendly Command Center. Build another Command Center near fresh ore to shorten later trips. The Titanium counter records delivered cargo; construction and training do not consume it in this first pass.
+Select the starting Scout and right-click a Titanium Deposit to begin harvesting; the minimap marks every deposit with a triangle. Loaded Scouts automatically deliver to the nearest reachable completed friendly Command Center. Build another Command Center near fresh ore to shorten later trips. The Titanium counter in the top bar is what you can spend.
+
+Both sides start with one Command Center, one Scout, three Ghostrunners and 250 Titanium. Every button shows its price; pressing one you cannot pay for yet says how much is missing. A unit is paid for when it is queued, and cancelling it refunds all of it. A building is paid for when it is placed. The enemy plays by the same rules and prices: it mines, trains, builds Turrets and expands, and its first small wave sets out after three and a half minutes, with larger ones to follow.
 
 ## Checks
 

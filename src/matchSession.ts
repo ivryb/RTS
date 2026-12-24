@@ -37,8 +37,10 @@ export interface CommandSubmission {
 export interface MatchSession {
   /** Settles once the match can start. A session without it can start at once. */
   readonly ready?: Promise<void>;
-  /** Starts the match clock, for a session whose clock runs on its own. */
+  /** Starts the match clock, or lets it run on after a pause, for a session whose clock runs on its own. */
   start?(): void;
+  /** Stops that clock. A session driven by `advance` pauses by not being advanced. */
+  pause?(): void;
   submit(command: PlayerCommand): CommandSubmission;
   advance(deltaSeconds: number): void;
   readFrame(afterVersion: number): MatchFrame | undefined;
@@ -161,6 +163,7 @@ export type LocalWorkerMessage =
     options?: SimulationOptions;
   }
   | { type: "start" }
+  | { type: "pause" }
   | ClientMatchMessage;
 
 /** Runs the match in a Worker. Its clock stands still until `start`, so loading costs no match time. */
@@ -184,7 +187,7 @@ export class WorkerMatchSession implements MatchSession {
     this.frames = [{
       version: 1, tick: 0, full: true, units, buildings, events: [],
       titaniumDeposits: options?.titaniumDeposits ?? [],
-      playerTitanium: {},
+      playerTitanium: options?.startingTitanium ?? {},
     }];
     let settleReady = () => {};
     this.ready = new Promise((resolve, reject) => {
@@ -214,6 +217,10 @@ export class WorkerMatchSession implements MatchSession {
 
   start() {
     this.worker.postMessage({ type: "start" } satisfies LocalWorkerMessage);
+  }
+
+  pause() {
+    this.worker.postMessage({ type: "pause" } satisfies LocalWorkerMessage);
   }
 
   submit(command: PlayerCommand): CommandSubmission {

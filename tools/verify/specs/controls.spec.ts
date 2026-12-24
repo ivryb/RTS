@@ -139,7 +139,7 @@ test("control groups are set, recalled and centred; a double click takes every u
 });
 
 test("Z, X, C and V train at the Command Center, and its buttons say so", async ({ page }) => {
-  await openGame(page);
+  await openGame(page, 77, { stockpile: 1_000 });
   await clickEntity(page, HOME);
   await expect(page.locator("[data-train-kind] kbd")).toHaveText(["Z", "X", "C", "V"]);
   for (const key of ["x", "z", "c", "v"]) await page.keyboard.press(key);
@@ -209,11 +209,49 @@ test("a pan key held while Cmd goes down does not stick", async ({ page }) => {
   const base = await home(page);
   const x = async () => (await screenPoint(page, base.x, base.z)).x;
   const start = await x();
-  await page.keyboard.down("d");
+  await page.keyboard.down("ArrowRight");
   await expect.poll(x).toBeLessThan(start - 10);
   await page.keyboard.down("Meta");
   await settle(page);
   const stopped = await x();
   await page.waitForTimeout(500);
   expect(await x()).toBe(stopped);
+});
+
+test("the screen's edge pans the view, and letters and the HUD do not", async ({ page }) => {
+  await openGame(page);
+  const base = await home(page);
+  const point = () => screenPoint(page, base.x, base.z);
+  const still = async () => {
+    await settle(page);
+    const before = await point();
+    await page.waitForTimeout(400);
+    expect(await point()).toEqual(before);
+  };
+  const start = await point();
+  for (const [x, y, axis, sign] of [[1438, 300, "x", -1], [2, 300, "x", 1], [720, 48, "y", 1], [720, 898, "y", -1]] as const) {
+    const before = (await point())[axis];
+    await page.mouse.move(x, y);
+    await expect.poll(async () => ((await point())[axis] - before) * sign).toBeGreaterThan(15);
+    await page.mouse.move(720, 300);
+    await still();
+  }
+
+  // The bar at the top and a held button leave the view alone; so does a mouse that left the page.
+  await page.mouse.move(300, 23);
+  await still();
+  await page.mouse.move(720, 300);
+  await page.mouse.down();
+  await page.mouse.move(1438, 300);
+  await still();
+  await page.mouse.up();
+  await page.mouse.move(1438, 300);
+  await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent("pointerleave")));
+  await still();
+  await page.mouse.move(720, 300);
+
+  await page.evaluate(([x, z]) => window.__dune77!.view(x, z), [base.x, base.z] as const);
+  for (const key of ["w", "a", "s", "d"]) await page.keyboard.down(key);
+  await still();
+  near((await point()).x, start.x);
 });

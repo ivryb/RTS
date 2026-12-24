@@ -3,6 +3,6 @@ export const states = [
   "damaged", "enemy-unit", "command-center", "turret", "enemy-building",
   "training", "queue-full", "construction", "construction-paused",
   "build-menu", "move", "attack", "attack-ground", "rally", "settings", "controls",
-  "victory", "defeat",
+  "paused", "victory", "defeat",
 ] as const;
 export type ReviewState = typeof states[number];

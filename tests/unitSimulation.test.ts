@@ -7,6 +7,7 @@ import {
 } from "../src/behemothAttack";
 import { constructionTicks, isWorkingOn } from "../src/sim/construction";
 import { initializeNavigation } from "../src/sim/navigation";
+import { trainingTicks } from "../src/sim/production";
 import {
   ATTACK_SEPARATION_GAP,
   LocalUnitSimulation,
@@ -17,6 +18,9 @@ import {
   type MoveCommand,
   type UnitState,
 } from "../src/sim/units";
+
+/** Enough Titanium that these tests are about the orders and not their price. */
+const WEALTHY = { startingTitanium: { "player-1": 10_000 } };
 
 const unitAt = (
   id: string,
@@ -143,7 +147,7 @@ beforeAll(() => initializeNavigation());
 describe("unit simulation", () => {
   test("trains a Ghostrunner from an active Command Center on fixed ticks", () => {
     const commandCenter = commandCenterAt("command-center-1", 0, 0);
-    const simulation = new LocalUnitSimulation([], [commandCenter]);
+    const simulation = new LocalUnitSimulation([], [commandCenter], undefined, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "train",
@@ -151,12 +155,12 @@ describe("unit simulation", () => {
       kind: "ghostrunner",
     }).accepted).toBe(true);
     expect(simulation.buildingSnapshot()[0]!.productionQueue).toEqual([
-      expect.objectContaining({ kind: "ghostrunner", progressTicks: 0, totalTicks: 20 }),
+      expect.objectContaining({ kind: "ghostrunner", progressTicks: 0, totalTicks: trainingTicks("ghostrunner") }),
     ]);
 
-    for (let tick = 0; tick < 19; tick += 1) simulation.step();
+    for (let tick = 1; tick < trainingTicks("ghostrunner"); tick += 1) simulation.step();
     expect(simulation.snapshot()).toEqual([]);
-    expect(simulation.buildingSnapshot()[0]!.productionQueue?.[0]?.progressTicks).toBe(19);
+    expect(simulation.buildingSnapshot()[0]!.productionQueue).toHaveLength(1);
 
     simulation.step();
     expect(simulation.buildingSnapshot()[0]!.productionQueue).toEqual([]);
@@ -172,7 +176,7 @@ describe("unit simulation", () => {
 
   test("caps each production queue at five and cancels a stable queue item", () => {
     const commandCenter = commandCenterAt("command-center-1", 0, 0);
-    const simulation = new LocalUnitSimulation([], [commandCenter]);
+    const simulation = new LocalUnitSimulation([], [commandCenter], undefined, WEALTHY);
     const kinds = [
       "ghostrunner",
       "hornet",
@@ -195,7 +199,7 @@ describe("unit simulation", () => {
 
     const queued = simulation.buildingSnapshot()[0]!.productionQueue!;
     expect(queued).toHaveLength(5);
-    expect(queued.map((item) => item.totalTicks)).toEqual([20, 30, 40, 20, 30]);
+    expect(queued.map((item) => item.totalTicks)).toEqual(kinds.map(trainingTicks));
     simulation.step();
     expect(simulation.buildingSnapshot()[0]!.productionQueue?.map((item) => item.progressTicks))
       .toEqual([1, 0, 0, 0, 0]);
@@ -216,7 +220,7 @@ describe("unit simulation", () => {
       progressTicks: 0,
       totalTicks: 120,
     }];
-    const simulation = new LocalUnitSimulation([], [commandCenter]);
+    const simulation = new LocalUnitSimulation([], [commandCenter], undefined, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "train",
@@ -232,7 +236,7 @@ describe("unit simulation", () => {
     const second = commandCenterAt("command-center-2", 20, 0);
     const livingScout = unitAt("scout-1", 0, 10);
     const deadScout = { ...unitAt("scout-dead", 20, 10), health: 0 };
-    const simulation = new LocalUnitSimulation([livingScout, deadScout], [first, second]);
+    const simulation = new LocalUnitSimulation([livingScout, deadScout], [first, second], undefined, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "train",
@@ -266,7 +270,7 @@ describe("unit simulation", () => {
   test("advances additional Command Center queues independently", () => {
     const first = commandCenterAt("command-center-1", -10, 0);
     const second = commandCenterAt("command-center-2", 10, 0);
-    const simulation = new LocalUnitSimulation([], [first, second]);
+    const simulation = new LocalUnitSimulation([], [first, second], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "train",
       buildingId: first.id,
@@ -294,7 +298,7 @@ describe("unit simulation", () => {
       ...commandCenterAt("enemy-command-center", 15, 0),
       ownerId: "player-2",
     };
-    const simulation = new LocalUnitSimulation([], [constructing, enemy]);
+    const simulation = new LocalUnitSimulation([], [constructing, enemy], undefined, WEALTHY);
 
     for (const buildingId of [constructing.id, enemy.id, "missing"] as const) {
       expect(simulation.dispatch("player-1", {
@@ -312,8 +316,8 @@ describe("unit simulation", () => {
 
   test("replays production queues and unit identities deterministically", () => {
     const commandCenter = commandCenterAt("command-center-1", 0, 0);
-    const first = new LocalUnitSimulation([], [commandCenter]);
-    const second = new LocalUnitSimulation([], [commandCenter]);
+    const first = new LocalUnitSimulation([], [commandCenter], undefined, WEALTHY);
+    const second = new LocalUnitSimulation([], [commandCenter], undefined, WEALTHY);
     for (const simulation of [first, second]) {
       simulation.dispatch("player-1", {
         type: "train",
@@ -333,7 +337,7 @@ describe("unit simulation", () => {
     const commandCenter = commandCenterAt("command-center-1", 0, 0);
     const preferredExit = unitAt("blocker", 6.33, 0);
     const terrain = { size: 40, segments: 1, heights: new Float32Array(4) };
-    const simulation = new LocalUnitSimulation([preferredExit], [commandCenter], terrain);
+    const simulation = new LocalUnitSimulation([preferredExit], [commandCenter], terrain, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "set-rally-point",
@@ -350,7 +354,7 @@ describe("unit simulation", () => {
       buildingId: commandCenter.id,
       kind: "ghostrunner",
     });
-    for (let tick = 0; tick < 20; tick += 1) simulation.step();
+    for (let tick = 0; tick < trainingTicks("ghostrunner"); tick += 1) simulation.step();
 
     const trained = simulation.snapshot().find((unit) => unit.id !== preferredExit.id)!;
     expect(trained).toMatchObject({ kind: "ghostrunner", order: "move", moving: true });
@@ -366,18 +370,18 @@ describe("unit simulation", () => {
   test("holds a completed queue item when no safe production exit exists", () => {
     const commandCenter = commandCenterAt("command-center-1", 0, 0);
     const terrain = { size: 8, segments: 1, heights: new Float32Array(4) };
-    const simulation = new LocalUnitSimulation([], [commandCenter], terrain);
+    const simulation = new LocalUnitSimulation([], [commandCenter], terrain, WEALTHY);
     simulation.dispatch("player-1", {
       type: "train",
       buildingId: commandCenter.id,
       kind: "ghostrunner",
     });
 
-    for (let tick = 0; tick < 40; tick += 1) simulation.step();
+    for (let tick = 0; tick < trainingTicks("ghostrunner") + 20; tick += 1) simulation.step();
 
     expect(simulation.snapshot()).toEqual([]);
     expect(simulation.buildingSnapshot()[0]!.productionQueue).toEqual([
-      expect.objectContaining({ kind: "ghostrunner", progressTicks: 20, totalTicks: 20 }),
+      expect.objectContaining({ kind: "ghostrunner", progressTicks: trainingTicks("ghostrunner"), totalTicks: trainingTicks("ghostrunner") }),
     ]);
   });
 
@@ -393,44 +397,44 @@ describe("unit simulation", () => {
         1_200,
       );
     });
-    const simulation = new LocalUnitSimulation(blockers, [commandCenter]);
+    const simulation = new LocalUnitSimulation(blockers, [commandCenter], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "train",
       buildingId: commandCenter.id,
       kind: "ghostrunner",
     });
 
-    for (let tick = 0; tick < 40; tick += 1) simulation.step();
+    for (let tick = 0; tick < trainingTicks("ghostrunner") + 20; tick += 1) simulation.step();
 
     expect(simulation.snapshot()).toHaveLength(blockers.length);
     expect(simulation.buildingSnapshot()[0]!.productionQueue?.[0]).toMatchObject({
-      progressTicks: 20,
-      totalTicks: 20,
+      progressTicks: trainingTicks("ghostrunner"),
+      totalTicks: trainingTicks("ghostrunner"),
     });
   });
 
   test("holds a trained unit until its rally point has a route", () => {
     const commandCenter = commandCenterAt("command-center-1", -12, 0);
     commandCenter.rallyPoint = toSimPoint(12, 0);
-    const simulation = new LocalUnitSimulation([], [commandCenter], narrowPassTerrain());
+    const simulation = new LocalUnitSimulation([], [commandCenter], narrowPassTerrain(), WEALTHY);
     simulation.dispatch("player-1", {
       type: "train",
       buildingId: commandCenter.id,
       kind: "behemoth",
     });
 
-    for (let tick = 0; tick < 60; tick += 1) simulation.step();
+    for (let tick = 0; tick < trainingTicks("behemoth") + 20; tick += 1) simulation.step();
 
     expect(simulation.snapshot()).toEqual([]);
     expect(simulation.buildingSnapshot()[0]!.productionQueue?.[0]).toMatchObject({
-      progressTicks: 40,
-      totalTicks: 40,
+      progressTicks: trainingTicks("behemoth"),
+      totalTicks: trainingTicks("behemoth"),
     });
   });
 
   test("builds a Turret through a vulnerable Scout Drone construction site", () => {
     const scout = unitAt("scout-1", 0, 0);
-    const simulation = new LocalUnitSimulation([scout]);
+    const simulation = new LocalUnitSimulation([scout], [], undefined, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "build",
@@ -457,8 +461,8 @@ describe("unit simulation", () => {
     expect(simulation.buildingSnapshot()).toEqual([expect.objectContaining({
       lifecycle: "active",
       constructionProgress: 1,
-      health: 900,
-      maxHealth: 900,
+      health: 600,
+      maxHealth: 600,
     })]);
     expect(simulation.snapshot()[0]).toMatchObject({
       order: "idle",
@@ -469,7 +473,7 @@ describe("unit simulation", () => {
   test("pauses a construction site and lets another Scout Drone resume it", () => {
     const firstScout = unitAt("scout-1", 0, 0);
     const secondScout = unitAt("scout-2", -5, 0);
-    const simulation = new LocalUnitSimulation([firstScout, secondScout]);
+    const simulation = new LocalUnitSimulation([firstScout, secondScout], [], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "build",
       unitIds: [firstScout.id],
@@ -519,7 +523,7 @@ describe("unit simulation", () => {
   test("rejects construction without a Scout Drone or a clear footprint", () => {
     const scout = unitAt("scout-1", 0, 0);
     const ghostrunner = unitAt("ghostrunner-1", -5, 0);
-    const simulation = new LocalUnitSimulation([scout, ghostrunner]);
+    const simulation = new LocalUnitSimulation([scout, ghostrunner], [], undefined, WEALTHY);
 
     expect(simulation.dispatch("player-1", {
       type: "build",
@@ -553,7 +557,7 @@ describe("unit simulation", () => {
 
   test("keeps Command Center construction on its longer fixed-tick schedule", () => {
     const scout = unitAt("scout-1", 0, 0);
-    const simulation = new LocalUnitSimulation([scout]);
+    const simulation = new LocalUnitSimulation([scout], [], undefined, WEALTHY);
     expect(simulation.dispatch("player-1", {
       type: "build",
       unitIds: [scout.id],
@@ -590,7 +594,7 @@ describe("unit simulation", () => {
     enemy.ownerId = "player-2";
     enemy.attackDamage = 20;
     enemy.attackIntervalTicks = 1;
-    const simulation = new LocalUnitSimulation([scout, enemy]);
+    const simulation = new LocalUnitSimulation([scout, enemy], [], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "build",
       unitIds: [scout.id],
@@ -620,7 +624,7 @@ describe("unit simulation", () => {
     enemy.ownerId = "player-2";
     enemy.attackDamage = 200;
     enemy.attackIntervalTicks = 1;
-    const simulation = new LocalUnitSimulation([scout, enemy]);
+    const simulation = new LocalUnitSimulation([scout, enemy], [], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "build",
       unitIds: [scout.id],
@@ -1754,7 +1758,7 @@ describe("unit simulation", () => {
     simulation.step();
     simulation.step();
 
-    expect(simulation.matchResult).toEqual({
+    expect(simulation.matchResult).toMatchObject({
       winnerId: "player-1",
       defeatedPlayerIds: ["player-2"],
       resolvedTick: 2,
@@ -1808,7 +1812,7 @@ describe("unit simulation", () => {
     simulation.step();
     simulation.step();
 
-    expect(simulation.matchResult).toEqual({
+    expect(simulation.matchResult).toMatchObject({
       winnerId: "player-2",
       defeatedPlayerIds: ["player-1"],
       resolvedTick: 3,
@@ -1846,7 +1850,7 @@ describe("unit simulation", () => {
     simulation.step();
     simulation.step();
 
-    expect(simulation.matchResult).toEqual({
+    expect(simulation.matchResult).toMatchObject({
       defeatedPlayerIds: ["player-1", "player-2"],
       resolvedTick: 2,
     });
@@ -2011,7 +2015,7 @@ describe("unit simulation", () => {
     const scout = unitAt("scout-1", 0, 0);
     const enemy = unitAt("ghostrunner-enemy", 8, 0);
     enemy.ownerId = "player-2";
-    const simulation = new LocalUnitSimulation([scout, enemy]);
+    const simulation = new LocalUnitSimulation([scout, enemy], [], undefined, WEALTHY);
     simulation.dispatch("player-1", {
       type: "build",
       unitIds: [scout.id],
@@ -2454,7 +2458,7 @@ describe("shared construction", () => {
       expect(unit(simulation, id)).toMatchObject({ order: "build", constructionTargetId: SITE_ID });
     }
 
-    const placing = new LocalUnitSimulation([unitAt("scout-1", 0, 0), unitAt("scout-2", -3, 0)]);
+    const placing = new LocalUnitSimulation([unitAt("scout-1", 0, 0), unitAt("scout-2", -3, 0)], [], undefined, WEALTHY);
     expect(placing.dispatch("player-1", {
       type: "build",
       unitIds: ["scout-1", "scout-2"],

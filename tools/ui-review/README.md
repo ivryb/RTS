@@ -23,7 +23,7 @@ Snapshots and a contact sheet are written to `art/workbench/renders/ui-review/`.
 - Empty selection; each unit kind; grouped/mixed selection; damaged units; enemy inspection.
 - Command Center and Turret; enemy building; partial/full production queues; active/paused construction.
 - Move, direct attack, ground attack, rally targeting, and Scout build menu.
-- Settings, controls, victory, defeat.
+- Settings, controls, pause, victory, defeat.
 - Top bar, objective, minimap and portrait presentation in every preset.
 
 For actual game input, picking, minimap commands, ownership guards, and responsive layout, run `tools/verify/specs/tactical-hud.spec.ts` and `select-and-move.spec.ts`.

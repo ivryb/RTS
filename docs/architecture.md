@@ -11,7 +11,7 @@ A match loads in the stages the screen names, each finished before the next is s
 3. **Building navigation.** `matchWorker` has been building the navigation mesh since the world was created; this waits for its first frame.
 4. **Preparing shaders.** `UnitSystem.prepareRendering` compiles and draws everything the match can show, a part at a time, and lets the page paint in between.
 
-Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. Until then nothing else draws the scene.
+Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. `pauseMatch` stops the same clock: no tick runs until `startMatch` lets it go on, and `main.ts` holds the camera and the effects still meanwhile. Until then nothing else draws the scene.
 
 ```text
 mouse, keyboard and touch
@@ -30,7 +30,9 @@ WorkerMatchSession ---> matchWorker ---> LocalUnitSimulation
 
 `src/sim/` owns commands, movement, harvesting, cargo, Titanium stockpiles, construction, production, combat, and victory. It runs on fixed ticks and does not depend on Three.js or browser input. `src/matchSession.ts` is the boundary between the renderer and either a local worker or a future remote match server.
 
-`src/unitInput.ts` turns clicks, taps and keys into selections and orders; `src/camera.ts` owns every way of moving the view, including two-finger gestures and telling a trackpad from a mouse wheel. One finger pans unless `UnitInput` needs it, for an armed order or a box selection; `DEFAULT_TOUCH_DRAG` picks which comes first.
+`src/sim/skirmishAi.ts` is the computer opponent. The simulation lets it think once a second with a `SkirmishView`: the live state to read, and an `order` function that goes through the same `dispatch` as a player's command, so it cannot do or afford more than a player. `SimulationOptions.aiPlayerIds` names the players it controls; a simulation without any has no opponent, which is what most tests want. Its decisions and memory are part of `stateHash`.
+
+`src/unitInput.ts` turns clicks, taps and keys into selections and orders; `src/camera.ts` owns every way of moving the view, including two-finger gestures, the push of the screen edge, and telling a trackpad from a mouse wheel. One finger pans unless `UnitInput` needs it, for an armed order or a box selection; `DEFAULT_TOUCH_DRAG` picks which comes first.
 
 Three.js owns presentation only. Projectiles, animations, health bars, selection state, and effects visualize authoritative state and events without deciding gameplay outcomes.
 
@@ -50,7 +52,7 @@ The final heightfield and obstacle mask feed rendering, Recast and construction 
 
 `src/sim/navigation.ts` builds Recast navigation from the actual elevation mesh, excluding blocked-rock triangles, and updates building and ore obstacles. All current units use this ground navigation, including Scout Drones and Hornets. Simulation still owns movement and combat.
 
-The local combat proof uses six-player terrain but places the enemy at the nearest expansion to the player for quick combat testing. It does not use the remote enemy player start. For terrain experiments, shared changes and validation, read [terrain generation](terrain_generation.md).
+`src/combatProofEncounter.ts` lays out the opening: two equal sides on six-player terrain, the enemy on the player start nearest to the player's. For terrain experiments, shared changes and validation, read [terrain generation](terrain_generation.md).
 
 ## Multiplayer direction
 

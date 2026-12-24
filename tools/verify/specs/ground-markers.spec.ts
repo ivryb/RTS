@@ -23,8 +23,8 @@ const look = (page: Page, { x, z }: Ground) =>
   page.evaluate(([viewX, viewZ]) => window.__dune77!.view(viewX, viewZ, 1), [x, z] as const);
 
 const shoot = async (page: Page, name: string, centre: Ground, crop = WIDE) => {
-  // Park the pointer, so no hover state lands in the picture.
-  await page.mouse.move(5, 500);
+  // Park the pointer on the top bar, so no hover state lands in the picture and no edge pans the view.
+  await page.mouse.move(300, 23);
   await shootUnderPointer(page, name, centre, crop);
 };
 
@@ -80,7 +80,7 @@ test("ground-markers", async ({ page }) => {
   test.setTimeout(1_200_000);
   mkdirSync(evidenceDir, { recursive: true });
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await openGame(page, 77, { render: "full" });
+  await openGame(page, 77, { render: "full", stockpile: 5_000 });
 
   const snap = await snapshot(page);
   const base = snap.buildings.find((b) => b.kind === "command-center" && b.ownerId === "local-player")!;
@@ -141,7 +141,7 @@ test("ground-markers", async ({ page }) => {
       const expected = localIds(await snapshot(page)).length + batch.length;
       await clickEntity(page, base.id);
       for (const kind of batch) await page.click(`[data-train-kind="${kind}"]`);
-      await waitForSnapshot(page, (now) => localIds(now).length >= expected, 120_000);
+      await waitForSnapshot(page, (now) => localIds(now).length >= expected, 180_000);
     }
     const settled = await waitForSnapshot(page, (now) =>
       now.units.every((unit) => unit.ownerId !== "local-player" || !unit.moving), 120_000);

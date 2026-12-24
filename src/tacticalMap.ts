@@ -1,6 +1,7 @@
 import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import * as THREE from "three";
 import type { MapCamera } from "./camera";
+import { formatClock } from "./matchOutcome";
 import { sampleHeight, type GeneratedMap } from "./map";
 import type { UnitSystem } from "./unitSystem";
 
@@ -98,8 +99,7 @@ export class TacticalMap {
     if (!map || !system || now < this.nextUpdate) return;
     this.nextUpdate = now + 100;
     const state = system.tacticalState();
-    const seconds = Math.floor(state.seconds);
-    this.clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    this.clock.textContent = formatClock(state.seconds);
     this.count.textContent = String(state.entities.filter((entity) => entity.friendly && !entity.building).length);
     const size = this.canvas.width;
     const inset = MAP_INSET;

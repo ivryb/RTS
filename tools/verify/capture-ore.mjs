@@ -33,7 +33,7 @@ try {
   page.on("pageerror", error => errors.push(String(error)));
   if (values.model) await page.route(/titanium-deposit-\d+\.glb/, route => route.fulfill({ path: values.model, contentType: "model/gltf-binary" }));
   const amount = values.titanium === undefined ? "" : `&titanium=${values.titanium}`;
-  await page.goto(`${values.base}/?seed=${values.seed}&verify=1${amount}`, { timeout: 30_000 });
+  await page.goto(`${values.base}/?seed=${values.seed}&verify=1&ai=off${amount}`, { timeout: 30_000 });
   await page.waitForFunction(() => Boolean(window.__dune77?.inspect()?.titaniumDeposits.length), undefined, { timeout: 60_000 });
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.__dune77.ready());
