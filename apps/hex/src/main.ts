@@ -79,7 +79,7 @@ const start = async () => {
 
   window.addEventListener("keydown", (event) => {
     if (!match || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.code === "Space" || event.code === "Enter") match.advance();
+    if (event.code === "Space" || event.code === "Enter") { if (!event.repeat) match.advance(); }
     else if (event.code === "Tab") match.nextReady();
     else if (event.code === "Escape") match.cancel();
     else if (/^Digit[1-9]$/.test(event.code)) hud.runAction(Number(event.code.slice(5)) - 1);

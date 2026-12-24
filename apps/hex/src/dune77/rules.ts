@@ -289,13 +289,18 @@ const endTurn = (state: GameState): Change => {
   return { state: started.state, events: [...events, ...started.events] };
 };
 
+const isHex = (value: unknown): value is Hex =>
+  typeof value === "object" && value !== null && Number.isInteger((value as Hex).q) && Number.isInteger((value as Hex).r);
+
 const perform = (state: GameState, action: GameAction): Change => {
   if (state.winner !== undefined) return refuse("The match is over");
+  if (!action || typeof action !== "object") return refuse("Invalid action");
   if (action.type === "end-turn") return endTurn(state);
   const piece = pieceById(state, action.piece) ?? refuse("That piece no longer exists");
   if (piece.owner !== state.active) return refuse("That piece belongs to the other player");
   switch (action.type) {
     case "move": {
+      if (!isHex(action.to)) return refuse("Invalid destination");
       const reached = moveOptions(state, piece).get(hexKey(action.to)) ?? refuse("Out of reach");
       const occupant = pieceAt(state, reached.hex);
       if (occupant) return merge(state, piece, occupant, pathTo(reached), reached.cost);
@@ -310,6 +315,7 @@ const perform = (state: GameState, action: GameAction): Change => {
       return attack(state, piece, target);
     }
     case "mine": {
+      if (!isHex(action.deposit)) return refuse("Invalid deposit");
       const deposit = miningOptions(state, piece).find((hex) => sameHex(hex, action.deposit)) ?? refuse("No titanium in reach there");
       return {
         state: updatePiece(state, piece.id, { mining: deposit, acted: true, moves: 0 }),
@@ -317,6 +323,8 @@ const perform = (state: GameState, action: GameAction): Change => {
       };
     }
     case "build": {
+      if (!BUILDING_KINDS.includes(action.kind)) return refuse("Unknown building");
+      if (!isHex(action.at)) return refuse("Invalid build site");
       const blocker = buildingBlocker(state, piece, action.kind);
       if (blocker) return refuse(blocker);
       const site = buildingSites(state, piece).find((hex) => sameHex(hex, action.at)) ?? refuse("Cannot build there");
@@ -327,6 +335,8 @@ const perform = (state: GameState, action: GameAction): Change => {
       };
     }
     case "train": {
+      if (!UNIT_KINDS.includes(action.kind)) return refuse("Unknown unit");
+      if (!isHex(action.at)) return refuse("Invalid training site");
       const blocker = trainingBlocker(state, piece, action.kind);
       if (blocker) return refuse(blocker);
       const site = trainingSites(state, piece, action.kind).find((hex) => sameHex(hex, action.at)) ?? refuse("No room there");
@@ -355,6 +365,8 @@ const perform = (state: GameState, action: GameAction): Change => {
         events: [{ type: "held", piece: piece.id, repaired: hp - piece.hp }],
       };
     }
+    default:
+      return refuse("Unknown action");
   }
 };
 

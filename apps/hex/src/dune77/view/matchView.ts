@@ -210,14 +210,14 @@ export class MatchView {
       }
       case "built":
       case "trained": {
-        const site = this.groundPoint(known(event.piece));
-        const view = this.add(state, known(event.piece));
+        const piece = known(event.piece);
+        const site = this.groundPoint(piece);
         await this.reveal(site);
         if (event.type === "built") {
           await this.pieces.get(event.by)?.turnTo(site);
           void this.effects.dust(site, 1);
         }
-        await view.appear();
+        await this.add(state, piece).appear();
         return;
       }
       case "reinforced":

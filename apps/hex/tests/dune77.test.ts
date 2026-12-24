@@ -467,6 +467,23 @@ describe("AI", () => {
     expect(chooseAction(play(state, approach))).toEqual({ type: "attack", piece: FIRST, target: SECOND });
   });
 
+  test("refuses unknown actions, mismatched kinds and malformed coordinates cleanly", () => {
+    const state = hexSkirmish.create({ seed: 1 });
+    const cc = state.pieces.find((p) => p.owner === 0 && p.kind === "command-center")!;
+    const scout = state.pieces.find((p) => p.owner === 0 && p.kind === "scout-drone")!;
+    const badActions = [
+      null,
+      { type: "surrender", piece: cc.id },
+      { type: "train", piece: cc.id, kind: "solar-array", at: { q: cc.q + 1, r: cc.r } },
+      { type: "build", piece: scout.id, kind: "ghostrunner", at: { q: scout.q + 1, r: scout.r } },
+      { type: "move", piece: scout.id },
+      { type: "move", piece: scout.id, to: { q: 1.5, r: 0 } },
+    ] as unknown as GameAction[];
+    for (const bad of badActions) {
+      expect(hexSkirmish.apply(state, bad).ok).toBe(false);
+    }
+  });
+
   test("a session with the AI hands the turn back after the AI has built up", async () => {
     const session = new LocalTurnSession({
       definition: hexSkirmish, setup: { seed: 77 }, seats: [0], agents: new Map([[1, chooseAction]]),

@@ -93,6 +93,7 @@ export class FigureView {
   async turnTo(target: THREE.Vector3) {
     const head = this.turretHead;
     if (!head) {
+      this.setRunning(false);
       await this.moveTo({ ...this.stance, yaw: yawTowards(this.stance.point, target) }, 0.16);
       return;
     }
