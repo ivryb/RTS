@@ -1742,10 +1742,21 @@ export class LocalUnitSimulation implements GameSimulation {
   /** The same for a unit whose target was destroyed unseen while it was on its way. */
   private attackMemory(unit: UnitState, targetId?: string) {
     const memory = targetId && !this.directTarget(targetId) && this.knowledge.get(unit.ownerId)?.memoryOf(targetId);
-    if (!memory) return false;
-    unit.attackMoveTarget = { ...memory.position };
-    this.advance(unit);
-    return true;
+    if (memory) this.searchAt(unit, memory.position);
+    return Boolean(memory);
+  }
+
+  /** Sends a unit, and all that attack the same target, to where their player last saw it, ready to fight. */
+  private searchAt(unit: UnitState, position: SimPoint) {
+    const group = [unit, ...[...this.units.values()].filter((other) => other.id !== unit.id
+      && other.ownerId === unit.ownerId && other.order === "attack" && !other.attackMoveTarget
+      && other.attackTargetId === unit.attackTargetId)];
+    // Each has a spot of its own, or they would push each other off the same one forever.
+    const spots = formationTargets(position, group);
+    for (const [index, member] of group.entries()) {
+      member.attackMoveTarget = spots[index]!;
+      this.advance(member);
+    }
   }
 
   private updateKnowledge() {
@@ -2420,11 +2431,12 @@ export class LocalUnitSimulation implements GameSimulation {
   private stepDirectAttack(attacker: UnitState) {
     if (attacker.order !== "attack") return;
     const target = attacker.attackTargetId && this.directTarget(attacker.attackTargetId);
-    if (target && !this.knows(attacker.ownerId, target)) {
+    const lost = target && !this.knows(attacker.ownerId, target);
+    if (lost && !attacker.attackMoveTarget) {
       this.searchAt(attacker, target.position);
       return;
     }
-    if (!target || target.health === 0 || target.ownerId === attacker.ownerId) {
+    if (!target || lost || target.health === 0 || target.ownerId === attacker.ownerId) {
       if (!attacker.attackMoveTarget) {
         if (!this.attackMemory(attacker, attacker.attackTargetId)) this.stop(attacker);
       } else if (this.engage(attacker)) this.stepDirectAttack(attacker);
@@ -2542,22 +2554,6 @@ export class LocalUnitSimulation implements GameSimulation {
     } else if (isUnitTarget(target)) this.damageUnit(attacker, target, attacker.attackDamage);
     else this.damageBuilding(attacker, target, attacker.attackDamage);
     attacker.attackCooldownTicks = attacker.attackIntervalTicks ?? 10;
-  }
-
-  /** Runs to where an enemy has just slipped into the fog. Nobody there means that it got away. */
-  private searchAt(attacker: UnitState, position: SimPoint) {
-    if (attacker.attackMoveTarget) {
-      if (!this.engage(attacker)) this.advance(attacker);
-      return;
-    }
-    if (this.planningBudgetSpent) return;
-    const path = this.createPathPlanner(attacker).plan(attacker.position, position);
-    this.stop(attacker);
-    if (!path?.length) return;
-    attacker.order = "move";
-    attacker.path = path;
-    attacker.moving = true;
-    attacker.target = { ...path[0]! };
   }
 
   private followAttackPath(attacker: UnitState, target: DirectAttackTarget, path: SimPoint[]) {
