@@ -21,6 +21,21 @@ const enter = async () => {
   await (navigator as LockableNavigator).keyboard?.lock?.(["Escape"]);
 };
 
+/**
+ * The browser paints what entered last on top, so a page going full screen hides a dialog that was
+ * already open, which still takes every click. Moving the dialog takes it off the pile without
+ * closing it, which would resume the match or leave the room, and showing it puts it back on top.
+ */
+const raiseDialog = () => {
+  const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!dialog) return;
+  const focused = document.activeElement;
+  document.body.append(dialog);
+  dialog.open = false;
+  dialog.showModal();
+  if (focused instanceof HTMLElement) focused.focus();
+};
+
 /** Shows the full-screen buttons and the key where the browser can do it, which an iPhone cannot. Returns the toggle. */
 export const bindFullscreen = () => {
   if (!document.fullscreenEnabled) return () => {};
@@ -43,7 +58,10 @@ export const bindFullscreen = () => {
   };
   for (const button of buttons) button.addEventListener("click", toggle);
   for (const element of document.querySelectorAll<HTMLElement>("[data-fullscreen], [data-fullscreen-hint]")) element.hidden = false;
-  document.addEventListener("fullscreenchange", show);
+  document.addEventListener("fullscreenchange", () => {
+    show();
+    if (document.fullscreenElement) raiseDialog();
+  });
   // Safari grants the wish only for a press whose default is prevented, and that default is what closes a dialog.
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || !document.fullscreenElement) return;

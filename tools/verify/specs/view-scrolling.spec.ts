@@ -33,6 +33,24 @@ const enterFullscreen = async (page: Page) => {
   await page.mouse.move(...MIDDLE);
 };
 
+/** The colour drawn at a point of the page. Asking the page which element is there does not say what is painted. */
+const paintedAt = async (page: Page, x: number, y: number) => {
+  const picture = (await page.screenshot({ clip: { x, y, width: 1, height: 1 }, timeout: 120_000 })).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  }, picture);
+};
+const DIALOG_COLOR = [0x16, 0x16, 0x16];
+const expectPainted = async (page: Page, dialog: string) => {
+  const box = (await page.locator(dialog).boundingBox())!;
+  await expect.poll(() => paintedAt(page, Math.round(box.x) + 8, Math.round(box.y) + 8)).toEqual(DIALOG_COLOR);
+};
+
 const RIGHT = WIDTH - 1;
 const BOTTOM = HEIGHT - 1;
 
@@ -234,6 +252,20 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
   await page.keyboard.press("f");
   await expect(button).toHaveAttribute("aria-label", "Full screen");
   expect(await inFullscreen(page)).toBe(false);
+
+  // Going full screen behind the pause menu leaves the menu in front and the match paused.
+  await page.keyboard.press("p");
+  await page.keyboard.press("f");
+  await expect.poll(() => inFullscreen(page)).toBe(true);
+  await expectPainted(page, "#pause-menu");
+  await shoot(page, "desktop-pause-fullscreen");
+  const { tick } = await snapshot(page);
+  await page.waitForTimeout(500);
+  expect((await snapshot(page)).tick).toBe(tick);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#pause-menu")).toBeHidden();
+  await page.keyboard.press("f");
+  await expect(button).toHaveAttribute("aria-label", "Full screen");
   // The browser can end it too, and the button follows.
   await enterFullscreen(page);
   await page.evaluate(() => document.exitFullscreen());
@@ -259,6 +291,7 @@ test("full screen is offered before a match, and stays on through loading", asyn
   await shoot(page, "desktop-lobby");
   await lobby.click();
   await expect(lobby).toHaveAttribute("aria-label", "Leave full screen");
+  await expectPainted(page, "#multiplayer");
   await shoot(page, "desktop-lobby-fullscreen");
   await page.click("#close-multiplayer");
   const loading = page.locator("#loading [data-fullscreen]");
