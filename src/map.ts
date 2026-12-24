@@ -1,7 +1,7 @@
 import { generateMapLayout, type MapLayout, type PlayerCount, type Point as MapPoint } from "./mapGenerators";
 import { createTitaniumDeposits } from "./mapGenerators/titaniumDeposits";
 import { createTerrainEnvironment } from "./mapGenerators/environment";
-import type { TitaniumDepositState } from "./sim/harvesting";
+import { ORE_SAND_RIM, type TitaniumDepositState } from "./sim/harvesting";
 import { POSITION_SCALE } from "./sim/simulationConstants";
 import { TERRAIN_HILL_THRESHOLD } from "./mapConstants";
 import type { TerrainSurface } from "./terrainWalkability";
@@ -99,7 +99,7 @@ export const generateMap = (seed: number, playerCount: PlayerCount = 2): Generat
   const titaniumDeposits = deposits.map(({ id, x, z, radius, amount }) => ({
     id,
     position: { x: Math.round(x * POSITION_SCALE), z: Math.round(z * POSITION_SCALE) },
-    radius: Math.round(radius * POSITION_SCALE),
+    radius: Math.round((radius - ORE_SAND_RIM) * POSITION_SCALE),
     amount,
     initialAmount: amount,
   }));

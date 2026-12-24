@@ -5,7 +5,7 @@ import { OrePresentation, SEATING, Workface, type OreModelLoader } from "../src/
 import { pickSurface, selectableEntityId } from "../src/unitInput";
 
 const map = { size: 100, segments: 1, heights: new Float32Array(4) };
-const deposit = { id: "ore-1", position: { x: 0, z: 0 }, radius: 3000, amount: 40, initialAmount: 40 };
+const deposit = { id: "ore-1", position: { x: 0, z: 0 }, radius: 2000, amount: 40, initialAmount: 40 };
 const rock = (width: number, x = 0, z = 0) =>
   new THREE.Mesh(new THREE.BoxGeometry(width, 4, width).translate(x, 2, z), new THREE.MeshStandardMaterial());
 /** One model whose full state is `rocks`; mined out, it is a single rock half as wide. */
@@ -26,7 +26,7 @@ test("a deposit that runs out shows its depleted rock in place of the full one, 
   const world = new THREE.Group();
   const ore = new OrePresentation(world, map, [deposit], loadRocks(rock(10)));
   await ore.ready;
-  // Scaled into the 3 m footprint, the full rock reaches 2.12 m along x and the depleted one 1.06 m.
+  // Scaled to the 3 m that the footprint and the sand around it take up, the full rock reaches 2.12 m along x and the depleted one 1.06 m.
   expect(ore.shownState(deposit.id)).toBe("full");
   expect(pickedFromAbove(world, ore, 1.5)).toBe(deposit.id);
 
@@ -59,7 +59,7 @@ test("a workface follows the rock's real surface from the ground to its top edge
   const ore = new OrePresentation(new THREE.Group(), map, [deposit], loadRocks(rock(10)));
   await ore.ready;
   const face = new Workface();
-  // The box is scaled into the 3 m footprint: its face is 2.12 m out, short of the footprint circle.
+  // The box is scaled to reach 3 m, a metre past the footprint: its corners do, and its face is 2.12 m out.
   expect(ore.traceWorkface(deposit.id, new THREE.Vector3(4, 0.95, 0), face)).toBe(true);
   const heights = faceHeights(face);
   expect(face.count).toBeGreaterThan(8);

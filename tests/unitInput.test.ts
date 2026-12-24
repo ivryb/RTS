@@ -12,16 +12,16 @@ const commander = () => {
   return {
     commands,
     system: {
-      attackSelected: (targetId: string) => {
-        commands.push(`attack:${targetId}`);
+      attackSelected: (targetId: string, queue?: boolean) => {
+        commands.push(`${queue ? "queued " : ""}attack:${targetId}`);
         return true;
       },
-      attackMoveSelected: (x: number, z: number) => {
-        commands.push(`attack-move:${x},${z}`);
+      attackMoveSelected: (x: number, z: number, queue?: boolean) => {
+        commands.push(`${queue ? "queued " : ""}attack-move:${x},${z}`);
         return true;
       },
-      attackGroundSelected: (x: number, z: number) => {
-        commands.push(`ground:${x},${z}`);
+      attackGroundSelected: (x: number, z: number, queue?: boolean) => {
+        commands.push(`${queue ? "queued " : ""}ground:${x},${z}`);
         return true;
       },
     },
@@ -45,6 +45,13 @@ describe("attack target resolution", () => {
     const { system, commands } = commander();
     resolveAttackTarget(system, "attack-ground", "building-1", { x: 4, z: 7 });
     expect(commands).toEqual(["ground:4,7"]);
+  });
+
+  test("with Shift every one of them is queued", () => {
+    const { system, commands } = commander();
+    resolveAttackTarget(system, "attack", "building-1", { x: 4, z: 7 }, true);
+    resolveAttackTarget(system, "attack", undefined, { x: 2, z: 3 }, true);
+    expect(commands).toEqual(["queued attack:building-1", "queued ground:4,7", "queued attack-move:2,3"]);
   });
 
   test("a click that meets no ground gives no order", () => {

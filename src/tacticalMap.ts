@@ -54,8 +54,8 @@ export class TacticalMap {
       event.preventDefault();
       canvas.focus({ preventScroll: true });
       // An armed order takes the click, and one that is not leaves it to the camera.
-      if (event.button === 2) this.orders.orderAt(this.snapToDeposit(point));
-      else if (!this.orders.issueAt(point, this.snapToDeposit(point))) {
+      if (event.button === 2) this.orders.orderAt(this.snapToDeposit(point), event.shiftKey);
+      else if (!this.orders.issueAt(point, this.snapToDeposit(point), event.shiftKey)) {
         canvas.setPointerCapture(event.pointerId);
         this.camera.panTo(point);
       }

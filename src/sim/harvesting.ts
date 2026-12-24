@@ -15,6 +15,12 @@ export type HarvestState = { depositId: string } & (
   | { phase: "waiting-deposit" | "waiting-dropoff" }
 );
 
+/**
+ * How far, in metres, the sand and pebbles banked around a deposit reach past its rock. The map keeps
+ * room for all of it and the model is drawn that wide, but only the rock inside blocks the way.
+ */
+export const ORE_SAND_RIM = 1;
+
 /** What each side of a skirmish has in stock when the match starts. */
 export const STARTING_TITANIUM = 250;
 export const SCOUT_TITANIUM_CAPACITY = 20;

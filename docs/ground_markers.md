@@ -15,10 +15,12 @@ Every marker on the ground (unit, building and Titanium Deposit selection, the b
 - **An order to the ground, or a rally point there, stands a flag** (`DestinationFlag`): a stiff swallow-tailed pennant on a pole, square to the camera, in the marker's flat colour with the same dark keyline, over a small set of brackets at its foot. Off-white is a move or a rally point, red an attack-move. It is a solid object that casts a shadow and that rock and buildings hide, never a drawing on top of them.
 - **An order to a Titanium Deposit marks the deposit** with its own selection brackets and stands no flag: mining it, moving onto it, or rallying to it. So does an order to the ground within 1.15 m of its footprint, where the pennant would cut into the rock.
 - **An enemy that was ordered attacked** shows its own selection brackets in red, as if it were selected.
+- **A construction site that Scout Drones were sent to join** shows its own selection brackets, off-white, as a deposit does.
+- **Queued orders** (Shift) draw a chain while their units are selected: a thin dashed line from the units through every stop, in the colour of the order it leads to. The current destination keeps its flag, each later stop on open ground gets the flag's small foot brackets, and a deposit, a construction site or an enemy shows its own brackets. A group shares one line. The dashes stay where they are while units walk along them. The chain ends with the last order, or at once with an order given without Shift.
 - An order's marker stays until its units arrive or get another order, and a rally point's while its Command Center is selected.
 - Health bars are unchanged.
 
-`src/groundMarkers.ts` owns `createSelectionMarker` for units, buildings and deposits, and `PlacementCursor` for placement; `src/orderMarker.ts` owns the flag. `tools/verify/specs/ground-markers.spec.ts` captures states 1 to 6 below to `art/workbench/verify/ground-markers/`; after any change to the markers, run it on `main` and on your branch and compare the two sets. `tools/verify/specs/order-markers.spec.ts` captures state 8 to `art/workbench/verify/order-markers/`. State 7 has no capture; a test in `tests/unitPresentation.test.ts` checks that the cursor stays flat over ridges.
+`src/groundMarkers.ts` owns `createSelectionMarker` for units, buildings and deposits, and `PlacementCursor` for placement; `src/orderMarker.ts` owns the flag, and `src/orderChain.ts` the line and stops of queued orders. `tools/verify/specs/ground-markers.spec.ts` captures states 1 to 6 below to `art/workbench/verify/ground-markers/`; after any change to the markers, run it on `main` and on your branch and compare the two sets. `tools/verify/specs/order-markers.spec.ts` captures state 8 to `art/workbench/verify/order-markers/`, `order-queue.spec.ts` state 9 and `join-construction.spec.ts` state 10. State 7 has no capture; a test in `tests/unitPresentation.test.ts` checks that the cursor stays flat over ridges.
 
 Boat's captures cannot show every fault in the ghost. Its two passes once disagreed on depth, and on Ivan's Mac the ghost broke into stripes that changed as the cursor moved (D77-18), while Boat's llvmpipe drew it whole. Chromium's own software renderer shows that fault: after a change to how the ghost is drawn, also run the placement states with the launch args `--use-angle=swiftshader --enable-unsafe-swiftshader` in place of the ones in `tools/chromium.ts`, in the light render mode, where it manages a frame every few seconds.
 
@@ -34,6 +36,8 @@ Ivan approved the look from a sketch of four brackets on everything. Three thing
 6. Selection of an enemy unit and building (red).
 7. Placement over a slope or rock edge.
 8. Orders: a move onto open sand, a slope and ore, an attack-move, a gather order, and a rally point on open sand, beside ore, on ore and behind a building.
+9. Queued orders: a group's moves and attack-move, and a Scout Drone's buildings and mining.
+10. A construction site just after a second Scout Drone was sent to join it.
 
 ## Padding
 

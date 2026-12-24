@@ -1,6 +1,5 @@
 import { BUILDING_DEFINITIONS } from "./construction";
 import type { TitaniumDepositState } from "./harvesting";
-import { MAX_SCOUT_DRONES, scoutDroneCommitment } from "./production";
 import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import type { BuildingKind, BuildingState, PlayerCommand, SimPoint, UnitState } from "./units";
@@ -50,6 +49,9 @@ const RALLY_DISTANCE = metres(16);
 const BEHEMOTH_TICK = seconds(180);
 const ARMY_MIX: Record<Exclude<UnitKind, "scout-drone">, number> = { ghostrunner: 0.3, hornet: 0.2, behemoth: 0.5 };
 
+/** Three Scouts keep one base in Titanium. More would mine faster but leave less for the army. */
+const SCOUTS_PER_BASE = 3;
+const MAX_SCOUTS = 9;
 /** Ore this close to a Command Center is what that base lives on. */
 const BASE_ORE_DISTANCE = metres(45);
 /** About four minutes of mining: long enough to save for the next Command Center and build it. */
@@ -295,15 +297,16 @@ export class SkirmishAi {
 
   /** Buys the most important thing still missing, and saves up when it costs more than there is. */
   private spend(view: SkirmishView, known: Survey) {
-    const trainer = known.activeCenters
+    const trainers = known.activeCenters
       .filter((center) => (center.productionQueue?.length ?? 0) < 2)
-      .sort((a, b) => (a.productionQueue?.length ?? 0) - (b.productionQueue?.length ?? 0))[0];
-    const train = (kind: UnitKind) => trainer
-      && view.order({ type: "train", buildingId: trainer.id, kind });
+      .sort((a, b) => (a.productionQueue?.length ?? 0) - (b.productionQueue?.length ?? 0));
+    const trainer = trainers[0];
+    const train = (kind: UnitKind, center = trainer) => center
+      && view.order({ type: "train", buildingId: center.id, kind });
 
-    if (trainer && known.scouts.length < MAX_SCOUT_DRONES
-      && scoutDroneCommitment(this.playerId, view.units, view.buildings) < MAX_SCOUT_DRONES) {
-      train("scout-drone");
+    const shortOfScouts = this.shortOfScouts(view, known, trainers);
+    if (shortOfScouts) {
+      train("scout-drone", shortOfScouts);
       return;
     }
     const underAttack = strength(known.threats) > strength(known.army);
@@ -323,6 +326,20 @@ export class SkirmishAi {
       }
     }
     if (trainer) train(this.nextRecruit(view, known));
+  }
+
+  /** The Command Center to train a Scout at: one that lacks a crew for its ore, or any while there is not even one crew. */
+  private shortOfScouts(view: SkirmishView, known: Survey, trainers: readonly Building[]) {
+    const inTraining = (center: Building) =>
+      center.productionQueue?.filter((item) => item.kind === "scout-drone").length ?? 0;
+    const scouts = known.scouts.length + known.centers.reduce((sum, center) => sum + inTraining(center), 0);
+    if (scouts < SCOUTS_PER_BASE) return trainers[0];
+    if (scouts >= MAX_SCOUTS) return undefined;
+    return trainers.find((center) => {
+      const crew = known.scouts.filter((scout) => nearest(known.activeCenters, scout.position) === center).length;
+      return crew + inTraining(center) < SCOUTS_PER_BASE
+        && within(view.deposits.filter((ore) => ore.amount > 0), center.position, BASE_ORE_DISTANCE).length > 0;
+    });
   }
 
   /** Sends the closest Scout Drone there to look, unless one is on its way. */
