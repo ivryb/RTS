@@ -235,6 +235,8 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
     downloads.stop();
   }
 
+  // Not awaited: the match can start before its sounds are there, but not before its models.
+  void sound.load();
   loadingScreen.show("navigation");
   await unitSystem.matchReady;
 

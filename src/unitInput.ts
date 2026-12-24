@@ -674,7 +674,11 @@ export class UnitInput {
   }
 
   private select(ids: readonly string[], mode: "replace" | "add" | "toggle" = "replace") {
-    if (this.unitSystem()?.select(ids, mode)) sound.play("select");
+    const system = this.unitSystem();
+    if (system?.select(ids, mode)) {
+      sound.play("select");
+      sound.answer("select", system.selectedCommandableUnits().map(({ kind }) => kind));
+    }
     this.update();
   }
 
