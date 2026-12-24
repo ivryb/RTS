@@ -66,16 +66,18 @@ test("two players meet through an invite link, fight, drop out, return, and play
     await shoot(page, `match-${name}`);
   }
 
-  // Seat 2 gives an order, and seat 1 sees the unit go.
+  // Seat 2 gives an order, and seat 1, whose base is far away, is told of neither the unit nor its base.
   const drone = "player-2-start-1";
-  const before = (await snapshot(ana)).units.find(({ id }) => id === drone)!;
+  const before = (await snapshot(bo)).units.find(({ id }) => id === drone)!;
   await clickEntity(bo, drone);
   // Sideways, because the commands cover the lower part of a phone.
   await clickWorld(bo, before.x + 5, before.z - 5, { y: 0, button: "right" });
-  await waitForSnapshot(ana, ({ units }) => {
+  await waitForSnapshot(bo, ({ units }) => {
     const now = units.find(({ id }) => id === drone)!;
     return Math.hypot(now.x - before.x, now.z - before.z) > 3;
   });
+  const { units, buildings } = await snapshot(ana);
+  expect(new Set([...units, ...buildings].map(({ ownerId }) => ownerId))).toEqual(new Set(["player-1"]));
 
   await bo.goto("about:blank");
   await expect(ana.locator("#match-notice")).toBeVisible({ timeout: 30_000 });
@@ -131,7 +133,7 @@ test("an attack-move and a rally onto ore work online, and the opponent does not
   await Promise.all([inMatch(ana), inMatch(bo)]);
 
   // Seat 1 sends a soldier on an attack-move and rallies onto its ore, and a new Scout mines there
-  // by itself. Seat 2 sees the units, but not where they are headed.
+  // by itself. Seat 2 sees the soldier once it is near, but not where it is headed.
   const opening = await snapshot(ana);
   const base = opening.buildings.find(({ ownerId }) => ownerId === "player-1")!;
   const ore = [...opening.titaniumDeposits].sort((a, b) =>
@@ -140,10 +142,14 @@ test("an attack-move and a rally onto ore work online, and the opponent does not
   await clickEntity(ana, soldier);
   await ana.keyboard.press("a");
   // Where seat 2's drone stands: on any map a place that can be reached.
-  const drone = opening.units.find(({ id }) => id === "player-2-start-1")!;
+  const drone = (await snapshot(bo)).units.find(({ id }) => id === "player-2-start-1")!;
   const door = await minimapPoint(ana, drone.x, drone.z);
   await ana.mouse.click(door.x, door.y);
   await waitForSnapshot(ana, ({ units }) => Boolean(units.find(({ id }) => id === soldier)?.attackMoveTarget));
+  expect((await snapshot(bo)).units.some(({ id }) => id === soldier)).toBe(false);
+  const theirs = await waitForSnapshot(bo, ({ units }) => units.some(({ id }) => id === soldier), 60_000);
+  expect(theirs.units.find(({ id }) => id === soldier)).toMatchObject({ order: "attack-move" });
+  expect(theirs.units.find(({ id }) => id === soldier)!.attackMoveTarget).toBeUndefined();
   await clickEntity(ana, base.id);
   const triangle = await minimapPoint(ana, ore.x, ore.z);
   await ana.mouse.click(triangle.x, triangle.y, { button: "right" });
@@ -153,10 +159,7 @@ test("an attack-move and a rally onto ore work online, and the opponent does not
   const seen = new Set(opening.units.map(({ id }) => id));
   await waitForSnapshot(ana, ({ units }) => units.some(({ id, ownerId, harvest }) =>
     ownerId === "player-1" && !seen.has(id) && harvest?.phase === "extracting"), 60_000);
-  const theirs = await snapshot(bo);
-  expect(theirs.units.find(({ id }) => id === soldier)).toMatchObject({ order: "attack-move" });
-  expect(theirs.units.find(({ id }) => id === soldier)!.attackMoveTarget).toBeUndefined();
-  expect(theirs.buildings.find(({ id }) => id === base.id)!.rallyPoint).toBeUndefined();
+  expect((await snapshot(bo)).buildings.some(({ id }) => id === base.id)).toBe(false);
 });
 
 test("a room that does not exist says so, and the skirmish is one click away", async ({ browser }) => {

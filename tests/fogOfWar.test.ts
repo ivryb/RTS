@@ -142,6 +142,19 @@ describe("the enemy in the fog", () => {
     expect(x).toBeLessThan(80_000);
   });
 
+  test("a group that loses its prey comes to rest together", () => {
+    const hunters = ["a", "b", "c", "d"];
+    const { order, run, sees, unit: find } = match([
+      ...hunters.map((id, index) => unit(id, "hornet", "me", 0, index * 3)), unit("prey", "scout-drone", "foe", 18, 4),
+    ]);
+    order({ type: "move", unitIds: ["prey"], target: toSimPoint(110, 0) }, "foe");
+    expect(order({ type: "attack", unitIds: hunters, targetId: "prey" })).toBe(true);
+    run(40);
+    expect(find("prey")).toBeDefined();
+    expect(sees("prey")).toBe(false);
+    for (const id of hunters) expect(find(id)).toMatchObject({ order: "idle", moving: false });
+  });
+
   test("units leave alone what they do not see, and a shot out of the dark gives its shooter away", () => {
     // It outranges its own sight, so a drone spots for it.
     const { simulation, order, run, sees } = match([

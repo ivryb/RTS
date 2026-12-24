@@ -127,6 +127,7 @@ const survey = (view: SkirmishView, playerId: string) => {
   const scouts = units.filter((unit) => unit.kind === "scout-drone");
   const centers = buildings.filter((building) => building.kind === "command-center");
   const raiders = hostileUnits.filter(isArmed);
+  const hostileCenters = hostileBuildings.filter((building) => building.kind === "command-center");
   return {
     scouts,
     army: units.filter(isArmed),
@@ -139,13 +140,13 @@ const survey = (view: SkirmishView, playerId: string) => {
     hostileUnits,
     hostileTurrets: hostileBuildings.filter((building) =>
       building.kind === "turret" && building.lifecycle === "active"),
-    hostileCenters: hostileBuildings.filter((building) => building.kind === "command-center"),
+    hostileCenters,
     threats: raiders.filter((raider) =>
       buildings.some((building) => distance(raider.position, building.position) <= BASE_THREAT_DISTANCE)
       // An explorer meets the enemy's army at the enemy's base, and the own one must not follow it there.
-      || scouts.some((scout) => distance(raider.position, scout.position) <= SCOUT_THREAT_DISTANCE
-        && (scout.order === "build"
-          || centers.some((center) => distance(center.position, scout.position) <= BASE_ORE_DISTANCE)))),
+      || !hostileCenters.some((center) => distance(center.position, raider.position) <= BASE_ORE_DISTANCE)
+        && scouts.some((scout) => scout.order !== "move"
+          && distance(raider.position, scout.position) <= SCOUT_THREAT_DISTANCE)),
   };
 };
 
