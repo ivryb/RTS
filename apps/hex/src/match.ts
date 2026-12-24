@@ -342,7 +342,7 @@ export class Match {
 
     const ready = new Set(this.isOurTurn ? shown.pieces.filter((other) => isReady(shown, other)).map(({ id }) => id) : []);
     this.labels.render(shown, targets, this.selectedId);
-    const viewer: Owner = this.mode === "hotseat" ? shown.active : 0;
+    const viewer: Owner = this.session.seats.length === 1 ? (this.session.seats[0] === 1 ? 1 : 0) : shown.active;
     this.hud.render({
       state: shown, mode: this.mode, viewer, isOurTurn: this.isOurTurn, readyCount: ready.size,
       selected: piece, actions: piece ? this.cardActions(piece) : [], hint, inspection: this.inspection(piece),

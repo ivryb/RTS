@@ -11,7 +11,7 @@ export interface Piece extends Hex {
   readonly owner: Owner;
   /** Units still standing in the squad; always 1 for a building. */
   readonly count: number;
-  /** Shared by the whole squad: every unit but the wounded lead one is unhurt, so casualties follow from it. */
+  /** Shared by the whole squad. Merging two wounded squads sums HP without dropping paid units, so HP may temporarily sit below `(count - 1) * unitHp` until damaged or repaired. */
   readonly hp: number;
   /** Movement points left this turn. */
   readonly moves: number;

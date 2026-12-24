@@ -34,6 +34,8 @@ export class PieceView {
   private figures: FigureView[] = [];
   /** Figures on their way down, which no longer count. */
   private readonly falling = new Map<FigureView, Promise<void>>();
+  /** Figures walking over from a merging squad, tracked for animation updates and disposal. */
+  private readonly arriving = new Set<FigureView>();
   /** The middle of its hex, or of the squad while it walks. */
   private readonly center = new THREE.Vector3();
   /** Where its label hangs, from the center. */
@@ -105,10 +107,15 @@ export class PieceView {
     if (from.figures.length > 0) void from.closeRanks();
     for (const mover of movers) {
       mover.mine(undefined);
+      this.arriving.add(mover);
       this.group.add(mover.group);
     }
-    // The last hex is this squad's own, where they take their places straight away.
-    for (let index = 1; index < path.length - 1; index += 1) await from.cross(movers, path[index - 1]!, path[index]!);
+    try {
+      // The last hex is this squad's own, where they take their places straight away.
+      for (let index = 1; index < path.length - 1; index += 1) await from.cross(movers, path[index - 1]!, path[index]!);
+    } finally {
+      for (const mover of movers) this.arriving.delete(mover);
+    }
     this.figures.push(...movers);
     await this.closeRanks();
     this.work();
@@ -164,11 +171,12 @@ export class PieceView {
 
   update(seconds: number) {
     for (const figure of this.figures) figure.update(seconds);
+    for (const figure of this.arriving) figure.update(seconds);
   }
 
   dispose() {
     this.group.removeFromParent();
-    for (const figure of [...this.figures, ...this.falling.keys()]) figure.dispose();
+    for (const figure of [...this.figures, ...this.arriving, ...this.falling.keys()]) figure.dispose();
     this.hitbox.geometry.dispose();
   }
 

@@ -51,9 +51,9 @@ export interface HudHandlers {
   readonly restart: () => void;
 }
 
-const playerName = (mode: MatchMode, owner: Owner) => {
+const playerName = (mode: MatchMode, viewer: Owner, owner: Owner) => {
   if (mode === "hotseat") return `Player ${owner + 1}`;
-  return owner === 0 ? "You" : "Enemy";
+  return owner === viewer ? "You" : "Enemy";
 };
 
 const stat = (name: IconName, value: string, label: string) =>
@@ -80,7 +80,7 @@ const portrait = (kind: PieceKind) => `<img src="${PORTRAITS[kind]}" alt="" drag
 const pieceTile = (piece: Piece) => `
   <div class="portrait" data-owner="${piece.owner}">${portrait(piece.kind)}${isUnit(piece) ? `<b class="portrait-count">${piece.count}</b>` : ""}</div>`;
 
-const renderCard = (piece: Piece, { state, mode, actions, hint }: HudModel) => {
+const renderCard = (piece: Piece, { state, mode, viewer, actions, hint }: HudModel) => {
   const rules = pieceRules(piece.kind);
   const supply = supplyOf(state, piece);
   const stats = [
@@ -94,7 +94,7 @@ const renderCard = (piece: Piece, { state, mode, actions, hint }: HudModel) => {
     piece.kind === "command-center" ? stat("titanium", `+${ECONOMY.commandCenterIncome}`, "Per turn") : "",
     piece.mining ? stat("titanium", `+${miningIncomeOf(piece)}`, "Per turn") : "",
   ].join("");
-  const isForeign = mode === "hotseat" ? piece.owner !== state.active : piece.owner !== 0;
+  const isForeign = mode === "hotseat" ? piece.owner !== state.active : piece.owner !== viewer;
   const status = hint ?? (isForeign ? `${mode === "hotseat" ? `Player ${piece.owner + 1}’s` : "Enemy"} ${rules.category}. ${rules.role}.`
     : piece.mining ? "Mining every turn until you move it."
     : rules.role);
@@ -130,7 +130,7 @@ const blockerText = (actions: readonly CardAction[]) => {
 
 const percent = ({ factor }: DamageModifier) => `${factor > 1 ? "+" : "−"}${Math.round(Math.abs(factor - 1) * 100)}%`;
 
-const renderInspection = (inspection: Inspection, { mode }: HudModel) => {
+const renderInspection = (inspection: Inspection, { mode, viewer }: HudModel) => {
   if (inspection.type === "combat") {
     const { attacker, target, forecast } = inspection;
     const side = (piece: Piece, after: number, losses: number) => {
@@ -169,7 +169,7 @@ const renderInspection = (inspection: Inspection, { mode }: HudModel) => {
     else if (moveCost) facts.push(`<li class="is-move">${icon("moves")}<span>Move here for ${moveCost}</span></li>`);
   }
   const title = tile.feature === "deposit" ? "Titanium Deposit" : tile.feature === "vent" ? "Solar vent" : rules.name;
-  const occupant = piece ? `<p class="occupant" data-owner="${piece.owner}">${playerName(mode, piece.owner) === "You" ? "Your" : playerName(mode, piece.owner)} ${nameOf(piece)}, ${isUnit(piece) ? `${units(piece.count)}, ` : ""}${piece.hp} HP</p>` : "";
+  const occupant = piece ? `<p class="occupant" data-owner="${piece.owner}">${playerName(mode, viewer, piece.owner) === "You" ? "Your" : playerName(mode, viewer, piece.owner)} ${nameOf(piece)}, ${isUnit(piece) ? `${units(piece.count)}, ` : ""}${piece.hp} HP</p>` : "";
   return `<h2>${title}</h2>${occupant}<ul>${facts.join("")}</ul>`;
 };
 
@@ -178,7 +178,7 @@ const MAX_CELLS = 16;
 
 const renderTopBar = ({ state, viewer, mode, isOurTurn }: HudModel) => {
   const { used, supply } = energyOf(state, viewer);
-  const turnText = mode === "hotseat" ? `Player ${state.active + 1}’s turn` : state.active === 0 ? "Your turn" : "Enemy’s turn";
+  const turnText = mode === "hotseat" ? `Player ${state.active + 1}’s turn` : state.active === viewer ? "Your turn" : "Enemy’s turn";
   return `
     <div class="turn" data-owner="${state.active}" aria-live="polite"><i></i><b>${turnText}</b><span>Turn ${state.turn}</span></div>
     <div class="resources${isOurTurn ? "" : " is-waiting"}">
@@ -246,10 +246,10 @@ export class Hud {
     this.renderOutcome(model);
   }
 
-  private renderOutcome({ state, mode }: HudModel) {
+  private renderOutcome({ state, mode, viewer }: HudModel) {
     this.outcome.hidden = state.winner === undefined;
     if (state.winner === undefined) return;
-    const won = mode === "hotseat" || state.winner === 0;
+    const won = mode === "hotseat" || state.winner === viewer;
     this.outcome.dataset.owner = String(state.winner);
     this.outcome.querySelector("h1")!.textContent = mode === "hotseat" ? `Player ${state.winner + 1} wins` : won ? "Victory" : "Defeat";
     this.outcome.querySelector("p")!.textContent = `${won ? "The enemy" : "Your"} Command Center fell on turn ${state.turn}.`;
