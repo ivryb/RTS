@@ -6,6 +6,7 @@
 - `art/workbench/` contains local WIP, old generations, third-party visual references, preview renders, and rejected assets. Git ignores the entire directory.
 - `assets/models/` contains runtime GLBs loaded by the game.
 - `assets/textures/` contains runtime terrain textures.
+- `assets/sounds/` contains the runtime effects and unit voices.
 - `assets/ui/` contains runtime portraits and interface images.
 - `assets/source/` contains the current editable or original inputs for shipped assets.
 - `tools/assets/` contains repeatable inspection and conversion scripts.
@@ -40,6 +41,19 @@ The Scout Drone, Ghostrunner, Hornet, and Behemoth predate the generators: they 
 
 `assets/ui/loading-wide.webp` and `loading-tall.webp` are renders of the game's own units, terrain and rock textures from `tools/loading-art/`, whose `capture.mjs` has the command. After a unit's look changes, render them again, copy both files over, and update two things in `rts/index.html`: the inlined 32-pixel copies (`*-blur.webp` in the same output folder), and the unit positions the script prints, which place the brackets around each unit.
 
+## Sounds
+
+[`tools/assets/build_sounds.py`](../tools/assets/build_sounds.py) builds every file in `assets/sounds/`. An effect is a few recordings from `assets/source/sounds/`, cut, pitched, layered and mastered to a level relative to the rest of the set, so the game plays files as they are; change a sound there, not in `src/audio.ts`. `assets/source/sounds/manifest.json` records each recording's title, author and page, and the CC0 license they share. To add one, use CC0 only and add its entry.
+
+```sh
+box python3 tools/assets/build_sounds.py turret-shot
+box pull assets/sounds/
+```
+
+It prints each file's level and peak and fails when one is too hot. Without names it builds the whole set.
+
+`assets/source/voices/` holds the recorded unit lines, named by unit and by what they say. The script trims them, matches their loudness and adds a light radio effect; versions without the effect land in `art/workbench/sounds/voices-clean/`. `src/unitVoices.ts` says which orders each line answers. The Hornet and the Behemoth have no recorded lines yet, so their machinery answers instead.
+
 ## Procedural building materials
 
 [`tools/assets/building_materials/`](../tools/assets/building_materials/README.md) owns the shared **Aged desert** palette and repeatable Blender material generation. It provides aged sand-ivory armor, weathered roof paint, neutral graphite machinery, ochre bronze, joint rubber, smoked glass, and cyan indicators. New procedural buildings should reuse this palette instead of copying material definitions from another model.
@@ -72,6 +86,8 @@ The approved New terrain is used by both the main game and terrain hub. Its envi
 - Code and documentation use AGPL-3.0-or-later under the root [`LICENSE`](../LICENSE).
 - Project-created 2D concepts, UI images, textures, 3D models, and model source files use CC BY-SA 4.0 under [`ASSET-LICENSE`](../ASSET-LICENSE), to the extent that copyright applies.
 - Poly Haven source images and their derived runtime textures remain CC0.
+- The recordings in `assets/source/sounds/` are CC0, and so are the effects built from them.
+- The Scout Drone's and Ghostrunner's voice lines were generated for Dune77 with ElevenLabs, under its terms.
 - The games catalog's Anybody typeface is under the SIL Open Font License, kept beside it in `apps/catalog/fonts/OFL.txt`.
 - The robot-dog rigging prototype names its separately licensed animation reference in its own README. The third-party model is not stored in this repository.
 

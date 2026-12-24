@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SOUND_IDS, SoundMixer } from "../src/audio";
+import { EFFECT_FILES, SOUND_IDS, SoundMixer } from "../src/audio";
 
 const fakeStorage = (saved?: string) => {
   const values = new Map(saved === undefined ? [] : [["dune77.sound", saved]]);
@@ -26,7 +26,7 @@ describe("how many sounds a battle makes", () => {
       for (const id of battle) if (mixer.admit(id, now, { x: 0, z: 0 })) heard += 1;
     }
     expect(heard).toBeGreaterThan(5);
-    expect(heard).toBeLessThan(60);
+    expect(heard).toBeLessThan(40);
     expect(mixer.admit("order", 1)).toBeDefined();
   });
 });
@@ -87,4 +87,9 @@ describe("the player's sound settings", () => {
     mixer.volume = 0.3;
     expect(mixer.volume).toBe(0.3);
   });
+});
+
+test("every sound has its recordings, and no recording is left unused", async () => {
+  const files = await Array.fromAsync(new Bun.Glob("*.mp3").scan(`${import.meta.dir}/../assets/sounds/effects`));
+  expect(files.map((file) => file.replace(".mp3", "")).sort()).toEqual([...EFFECT_FILES].sort());
 });

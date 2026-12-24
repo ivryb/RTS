@@ -297,6 +297,8 @@ interface PendingGroundShot {
   seed: number;
 }
 
+/** A Scout Drone sent this close to an enemy says it has seen one. */
+const ENEMY_NEAR_METRES = 10;
 const RECENT_COMBAT_TICKS = Math.round(3 / SIMULATION_TICK_SECONDS);
 
 const toFrame = (unit: UnitState): UnitFrame => ({
@@ -1326,21 +1328,24 @@ export class UnitSystem {
   }
 
   moveSelected(x: number, z: number) {
-    const unitIds = this.selectedCommandableUnits().map((unit) => unit.id);
+    const units = this.selectedCommandableUnits();
+    const unitIds = units.map((unit) => unit.id);
     if (!unitIds.length || !this.submit({ type: "move", unitIds, target: toSimPoint(x, z) })) return false;
     this.showDestination(unitIds, x, z);
     sound.play("order");
+    const unarmed = units.every(({ kind }) => UNIT_CATALOG[kind].attack === "none");
+    sound.answer(unarmed && this.enemyNear(x, z) ? "approach" : "move", units.map(({ kind }) => kind));
     return true;
   }
 
   /** Sends the armed units there to fight whatever they meet. Scout Drones keep at what they are doing. */
   attackMoveSelected(x: number, z: number) {
-    const unitIds = this.selectedCommandableUnits()
-      .filter((unit) => UNIT_CATALOG[unit.kind].attack !== "none")
-      .map((unit) => unit.id);
+    const units = this.selectedCommandableUnits().filter((unit) => UNIT_CATALOG[unit.kind].attack !== "none");
+    const unitIds = units.map((unit) => unit.id);
     if (!unitIds.length || !this.submit({ type: "attack-move", unitIds, target: toSimPoint(x, z) })) return false;
     this.showDestination(unitIds, x, z, UI_ATTACK_COLOR);
     sound.play("attack-order");
+    sound.answer("attack", units.map(({ kind }) => kind));
     return true;
   }
 
@@ -1412,6 +1417,7 @@ export class UnitSystem {
     if (!unitIds.length || !this.submit({ type: "gather", unitIds, depositId })) return false;
     this.showDestination(unitIds, deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
     sound.play("order");
+    sound.answer("work", scouts.map(({ kind }) => kind));
     return true;
   }
 
@@ -1465,15 +1471,15 @@ export class UnitSystem {
       return false;
     }
     this.syncSessionFrame();
-    if (submission.status === "accepted") {
-      this.hideConstructionPreview();
-      onResolved?.(true);
-    } else {
-      this.pendingCommandResults.set(submission.commandId, (accepted) => {
-        if (accepted) this.hideConstructionPreview();
-        onResolved?.(accepted);
-      });
-    }
+    const resolve = (accepted: boolean) => {
+      if (accepted) {
+        this.hideConstructionPreview();
+        sound.answer("work", ["scout-drone"]);
+      }
+      onResolved?.(accepted);
+    };
+    if (submission.status === "accepted") resolve(true);
+    else this.pendingCommandResults.set(submission.commandId, resolve);
     return true;
   }
 
@@ -1486,17 +1492,18 @@ export class UnitSystem {
       return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
     });
     if (!unitIds.length) return false;
-    return this.confirmed(this.submit({ type: "resume-construction", unitIds, buildingId }));
+    const accepted = this.confirmed(this.submit({ type: "resume-construction", unitIds, buildingId }));
+    if (accepted) sound.answer("work", ["scout-drone"]);
+    return accepted;
   }
 
   attackSelected(targetId: string) {
     const attackers = this.selectedCommandableUnits()
-      .filter((unit) => this.presentations.get(unit.id)?.attack === "direct")
-      .map((unit) => unit.id);
+      .filter((unit) => this.presentations.get(unit.id)?.attack === "direct");
     if (!attackers.length) return false;
     const accepted = this.submit({
       type: "attack",
-      unitIds: attackers,
+      unitIds: attackers.map((unit) => unit.id),
       targetId,
     });
     if (!accepted) return false;
@@ -1504,17 +1511,17 @@ export class UnitSystem {
     this.markAttackTarget(targetId);
     this.feedbackAge = 0;
     sound.play("attack-order");
+    sound.answer("attack", attackers.map(({ kind }) => kind));
     return true;
   }
 
   attackGroundSelected(x: number, z: number) {
     const attackers = this.selectedCommandableUnits()
-      .filter((unit) => this.presentations.get(unit.id)?.attack === "ground")
-      .map((unit) => unit.id);
+      .filter((unit) => this.presentations.get(unit.id)?.attack === "ground");
     if (!attackers.length) return false;
     const accepted = this.submit({
       type: "attack-ground",
-      unitIds: attackers,
+      unitIds: attackers.map((unit) => unit.id),
       target: toSimPoint(x, z),
     });
     if (!accepted) return false;
@@ -1524,6 +1531,7 @@ export class UnitSystem {
     placeGroundOverlay(this.attackGroundMarker, this.map, { x, y: 0, z });
     this.attackGroundMarker.visible = true;
     sound.play("attack-order");
+    sound.answer("attack", attackers.map(({ kind }) => kind));
     return true;
   }
 
@@ -1591,6 +1599,11 @@ export class UnitSystem {
   isFriendly(id: string) {
     const entity = this.current.get(id) ?? this.currentBuildings.get(id);
     return entity?.ownerId === this.localPlayerId && entity.health > 0;
+  }
+
+  private enemyNear(x: number, z: number) {
+    return this.tacticalState().entities.some((entity) =>
+      !entity.friendly && Math.hypot(entity.x - x, entity.z - z) < ENEMY_NEAR_METRES);
   }
 
   selectedCommandableUnits() {

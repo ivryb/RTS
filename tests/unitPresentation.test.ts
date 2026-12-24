@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as THREE from "three";
 import { ARM_PARTS } from "../src/construction/scoutArms";
+import { sound } from "../src/audio";
 import { sampleHeight, type GeneratedMap } from "../src/map";
 import type { MatchFrame, MatchSession } from "../src/matchSession";
 import {
@@ -336,6 +337,21 @@ describe("where an order goes", () => {
     expect(flag.visible).toBe(true);
     next(3, { order: "idle" });
     expect(flag.visible).toBe(false);
+  });
+
+  test("an attack-move is answered like an attack, by the armed units alone", async () => {
+    const { system, soldier, scout } = await scene();
+    const answer = spyOn(sound, "answer");
+    try {
+      system.select([scout.id]);
+      system.attackMoveSelected(-10, 0);
+      expect(answer).not.toHaveBeenCalled();
+      system.select([scout.id, soldier.id]);
+      system.attackMoveSelected(-10, 0);
+      expect(answer.mock.calls).toEqual([["attack", [soldier.kind]]]);
+    } finally {
+      answer.mockRestore();
+    }
   });
 
   test("the flag of an attack-move does not wait for a Scout that was not sent", async () => {
