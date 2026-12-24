@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DEFAULT_ZOOM, MapCamera } from '../../src/camera';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import './style.css';
-import {createMapTerrainMaterial,createMapTerrainGeometry} from '../../src/terrainRendering';
+import {createMapTerrainMaterial,createMapTerrainGeometry,createWalkabilityGeometry} from '../../src/terrainRendering';
 import {createEnvironmentMaterial} from '../../src/terrainRendering/environmentMaterial';
 import { generateMapLayout, type PlayerCount, type Point } from '../../src/mapGenerators';
 import { createDemoLayout } from './demoLayout';
@@ -181,16 +181,16 @@ function rebuild() {
   size=landscape.size;cells=landscape.cells;row=cells+1;step=size/cells;
   continuousRockMaterial=terrainVersion==='new'?createEnvironmentMaterial(size,seed):createMapTerrainMaterial(size,seed);
   heights=landscape.heights;blocked=study?.blocked??landscape.blocked;
-  mapCamera?.setTerrain(landscape);
+  mapCamera?.setTerrain({size,segments:cells,heights:landscape.heights,trianglePattern:'fixed'});
   sun.shadow.camera.left=sun.shadow.camera.bottom=-size*.72;
   sun.shadow.camera.right=sun.shadow.camera.top=size*.72;
   sun.shadow.camera.updateProjectionMatrix();
   navigation=inspectRoutes(heights,cells,size,landscape.starts[0],blocked);
-  const {geometry,walkGeometry}=createMapTerrainGeometry({...landscape,blocked},study?.ground);
+  const geometry=createMapTerrainGeometry(landscape,study?.ground);
   const terrain=new THREE.Mesh(geometry,continuousRockMaterial);
   terrain.name='terrain-surface';
   terrain.receiveShadow=true;terrain.castShadow=true;root.add(terrain);terrainMesh=terrain;
-  walkMesh=new THREE.Mesh(walkGeometry,overlayMaterial);walkMesh.visible=overlay;root.add(walkMesh);
+  walkMesh=new THREE.Mesh(createWalkabilityGeometry(geometry,blocked),overlayMaterial);walkMesh.visible=overlay;root.add(walkMesh);
   const skirtPositions:number[]=[];
   for(let i=0;i<cells;i++)for(const [a,b] of [[i,i+1],[cells*row+i,cells*row+i+1],[i*row,(i+1)*row],[i*row+cells,(i+1)*row+cells]]) {
     const ax=(a%row)*step-size/2,az=Math.floor(a/row)*step-size/2,bx=(b%row)*step-size/2,bz=Math.floor(b/row)*step-size/2;
@@ -229,13 +229,7 @@ function setCamera() {
   if(mapCamera){
     document.querySelector('#camera')!.textContent=focusedView==='units'?(close?'Regular view':'Closer view'):'Reset view';
     const target=focusedView!=='landscape'&&study?study.views[focusedView].position:landscape.starts[0];
-    if(focusedView==='units'&&study){
-      // MapCamera focuses on y=0. Project the elevated units along its view
-      // direction so they stay centered at every regular gameplay zoom.
-      const offset=camera.position.clone().sub(mapCamera.focusPoint);
-      const height=study.views.units.position.y;
-      mapCamera.focus({x:target.x-height*offset.x/offset.y,z:target.z-height*offset.z/offset.y});
-    }else mapCamera.focus(target);
+    mapCamera.focus(target);
     if(focusedView==='units'&&close){camera.zoom=DEFAULT_ZOOM*1.8;camera.updateProjectionMatrix();}
     render();return;
   }

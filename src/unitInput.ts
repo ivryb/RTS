@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { BUILDING_CATALOG } from "./buildingCatalog";
+import type { MapCamera } from "./camera";
 import { healthMeter, hudIcon } from "./hudIcons";
 import {
+  TRAIN_HOTKEYS,
   UNIT_ACTIONS,
   type ActionTargetMode,
   type UnitActionId,
@@ -13,6 +15,16 @@ import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
 type TargetMode = ActionTargetMode | "attack-any" | "rally";
 type AttackTargetMode = Exclude<TargetMode, "move" | "rally">;
+/** What one finger dragging over the map does. */
+type TouchDrag = "pan" | "box-select";
+const DEFAULT_TOUCH_DRAG: TouchDrag = "pan";
+
+const DOUBLE_PRESS_MS = 350;
+/** How far a press may wander and still count as a click; a fingertip rolls more than a mouse. */
+const CLICK_SLOP = { mouse: 5, touch: 12 };
+
+interface ScreenBox { left: number; right: number; top: number; bottom: number }
+
 type AttackCommander = Pick<UnitSystem, "attackSelected" | "attackGroundSelected">;
 
 export function resolveAttackTarget(
@@ -79,6 +91,8 @@ export class UnitInput {
   private readonly buildKindButtons: Record<BuildingKind, HTMLButtonElement>;
   private readonly trainButtons: Record<UnitKind, HTMLButtonElement>;
   private readonly rallyButton: HTMLButtonElement;
+  private readonly cancelButton: HTMLButtonElement;
+  private readonly deselectButton: HTMLButtonElement;
   private readonly productionQueue: HTMLElement;
   private world?: THREE.Group;
   private pointerId?: number;
@@ -92,15 +106,29 @@ export class UnitInput {
   private downX = 0;
   private downY = 0;
   private dragged = false;
+  private touchDrag = DEFAULT_TOUCH_DRAG;
+  private touching = false;
+  private lastClick?: { id: string; time: number };
+  private lastGroupPress?: { group: string; time: number };
+  /** Entity ids by the digit key that recalls them. */
+  private readonly controlGroups = new Map<string, readonly string[]>();
   private rosterSignature = "";
+  private productionQueueSignature = "";
+  private productionQueueSlots: { button: HTMLButtonElement; label: HTMLSpanElement }[] = [];
   private renderedHudState = "";
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly camera: THREE.Camera,
+    private readonly view: MapCamera,
     private readonly panel: HTMLElement,
     private readonly selectionBox: HTMLElement,
+    private readonly boxSelectButton: HTMLButtonElement,
   ) {
+    view.oneFingerPans = () => this.touchDrag === "pan" && !this.aiming;
+    this.setTouchDrag(DEFAULT_TOUCH_DRAG);
+    boxSelectButton.prepend(hudIcon("box-select"));
+    boxSelectButton.addEventListener("click", () =>
+      this.setTouchDrag(this.touchDrag === "pan" ? "box-select" : "pan"));
     this.roster = panel.querySelector("#unit-roster")!;
     this.status = panel.querySelector("#unit-status")!;
     this.actionGrid = panel.querySelector(".action-grid")!;
@@ -124,6 +152,13 @@ export class UnitInput {
     };
     this.rallyButton = panel.querySelector("[data-set-rally]")!;
     this.rallyButton.prepend(hudIcon("rally"));
+    this.rallyButton.title = "Set rally point · Right-click the ground";
+    this.cancelButton = panel.querySelector("[data-cancel]")!;
+    this.cancelButton.prepend(hudIcon("cancel"));
+    this.cancelButton.addEventListener("click", () => this.cancelOrder());
+    this.deselectButton = panel.querySelector("[data-deselect]")!;
+    this.deselectButton.prepend(hudIcon("cancel"));
+    this.deselectButton.addEventListener("click", () => this.deselect());
     for (let index = 0; index < 12; index++) {
       const slot = document.createElement("span");
       slot.className = "action-slot";
@@ -160,13 +195,13 @@ export class UnitInput {
       portrait.alt = "";
       portrait.className = "command-portrait";
       button.prepend(portrait);
-      button.title = `Train ${UNIT_CATALOG[kind].name} · ${TRAINING_SECONDS[kind]} seconds`;
+      const key = document.createElement("kbd");
+      key.textContent = TRAIN_HOTKEYS[kind].replace("Key", "");
+      button.append(key);
+      button.title = `Train ${UNIT_CATALOG[kind].name} · ${key.textContent} · ${TRAINING_SECONDS[kind]} seconds`;
       const duration = button.querySelector("small");
       if (duration) duration.textContent = `${TRAINING_SECONDS[kind]}s`;
-      button.addEventListener("click", () => {
-        this.unitSystem()?.trainSelected(kind);
-        this.update();
-      });
+      button.addEventListener("click", () => this.train(kind));
     }
     this.rallyButton.addEventListener("click", () => this.setTargetMode("rally"));
     canvas.addEventListener("pointerdown", this.onPointerDown);
@@ -182,8 +217,8 @@ export class UnitInput {
   setWorld(world: THREE.Group) {
     this.unitSystem()?.select();
     this.world = world;
-    this.cancelBuild();
-    this.setTargetMode();
+    this.controlGroups.clear();
+    this.cancelOrder();
     this.panel.hidden = true;
     this.rosterSignature = "";
     this.renderedHudState = "";
@@ -202,8 +237,7 @@ export class UnitInput {
     if (hudState === this.renderedHudState) return;
     this.renderedHudState = hudState;
     if (system?.matchResult) {
-      this.cancelBuild();
-      this.setTargetMode();
+      this.cancelOrder();
       this.cancelSelection();
       this.panel.hidden = true;
       return;
@@ -370,32 +404,45 @@ export class UnitInput {
     }
     this.rallyButton.hidden = !commandCenter;
     this.rallyButton.setAttribute("aria-pressed", String(this.targetMode === "rally"));
+    this.cancelButton.hidden = !this.aiming && !this.buildMenuOpen;
+    this.deselectButton.hidden = !this.cancelButton.hidden;
     this.productionQueue.hidden = !commandCenter?.productionQueue?.length;
     if (commandCenter) {
       const queue = commandCenter.productionQueue ?? [];
-      const slots = queue.map((item, index) => {
-        const slot = document.createElement("button");
-        slot.className = "production-slot";
-        const progress = Math.round(item.progressTicks / item.totalTicks * 100);
-        slot.style.setProperty("--progress", `${progress}%`);
-        const waitingForExit = index === 0 && item.progressTicks === item.totalTicks;
-        const image = document.createElement("img");
-        image.src = UNIT_CATALOG[item.kind].portrait;
-        image.alt = "";
-        const label = document.createElement("span");
-        label.textContent = waitingForExit ? "Exit" : index === 0 ? `${progress}%` : String(index + 1);
-        slot.append(image, label);
-        slot.setAttribute("aria-label", `Cancel ${UNIT_CATALOG[item.kind].name}`);
-        slot.title = `${UNIT_CATALOG[item.kind].name} · ${waitingForExit ? "Waiting for exit" : `${progress}%`} · Click to cancel`;
-        slot.addEventListener("click", () => {
-          system?.cancelTrainingSelected(item.id);
-          this.update();
+      const queueSignature = `${commandCenter.id}:${queue.map((item) => item.id).join(",")}`;
+      // Rebuild slot buttons only when queued items change, so progress ticks never drop an active click/tap.
+      if (queueSignature !== this.productionQueueSignature) {
+        this.productionQueueSlots = queue.map((item) => {
+          const button = document.createElement("button");
+          button.className = "production-slot";
+          const image = document.createElement("img");
+          image.src = UNIT_CATALOG[item.kind].portrait;
+          image.alt = "";
+          const label = document.createElement("span");
+          button.append(image, label);
+          button.setAttribute("aria-label", `Cancel ${UNIT_CATALOG[item.kind].name}`);
+          button.addEventListener("click", () => {
+            this.unitSystem()?.cancelTrainingSelected(item.id);
+            this.update();
+          });
+          return { button, label };
         });
-        return slot;
+        this.productionQueue.replaceChildren(...this.productionQueueSlots.map(({ button }) => button));
+        this.productionQueueSignature = queueSignature;
+      }
+      queue.forEach((item, index) => {
+        const slot = this.productionQueueSlots[index];
+        if (!slot) return;
+        const progress = Math.round(item.progressTicks / item.totalTicks * 100);
+        const waitingForExit = index === 0 && item.progressTicks === item.totalTicks;
+        slot.button.style.setProperty("--progress", `${progress}%`);
+        slot.label.textContent = waitingForExit ? "Exit" : index === 0 ? `${progress}%` : String(index + 1);
+        slot.button.title = `${UNIT_CATALOG[item.kind].name} · ${waitingForExit ? "Waiting for exit" : `${progress}%`} · Click to cancel`;
       });
-      this.productionQueue.replaceChildren(...slots);
-    } else {
+    } else if (this.productionQueueSignature) {
       this.productionQueue.replaceChildren();
+      this.productionQueueSlots = [];
+      this.productionQueueSignature = "";
     }
     this.actionGrid.hidden = !commandable.length && !commandCenter;
     const attacking = units.filter((unit) => unit.attacking).length;
@@ -410,7 +457,7 @@ export class UnitInput {
     ];
     const harvestStatus = harvestActivities.filter(([count]) => count > 0)
       .map(([count, activity]) => `${count} ${activity}`).join(" · ");
-    this.status.textContent = this.buildPending
+    const activity = this.buildPending
       ? "Submitting construction order"
       : this.placementKind
       ? `Place ${this.placementKind === "turret" ? "Turret" : "Command Center"}`
@@ -431,20 +478,42 @@ export class UnitInput {
           : constructing
             ? `${constructing} constructing`
           : "";
+    this.status.textContent = [activity, this.selectedControlGroup()].filter(Boolean).join(" · ");
     // Status changes must not resize the selection panel when orders start or finish.
     this.status.hidden = false;
   }
 
+  /** Clears the selection; an armed order goes with it. */
+  deselect() {
+    this.cancelOrder();
+    this.unitSystem()?.select();
+    this.update();
+  }
+
   private onKeyDown = (event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea, #minimap")) return;
+    if (event.target instanceof HTMLElement
+      && event.target.closest("input, select, textarea, dialog")) return;
     if (this.matchResolved()) return;
-    if (event.code === "Escape" && this.targetMode) {
-      this.setTargetMode();
+    const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
+    if (digit && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.ctrlKey) this.assignControlGroup(digit);
+      else this.recallControlGroup(digit, event.timeStamp);
       return;
     }
-    if (event.code === "Escape" && (this.placementKind || this.buildMenuOpen)) {
-      this.cancelBuild();
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // Escape reaches the page only when there is no order to cancel; the page closes its menus first.
+    if (event.code === "Escape" && (this.aiming || this.buildMenuOpen)) {
+      event.stopPropagation();
+      this.cancelOrder();
+      return;
+    }
+    const trained = (Object.keys(TRAIN_HOTKEYS) as UnitKind[]).find((kind) => TRAIN_HOTKEYS[kind] === event.code);
+    if (trained && this.unitSystem()?.selectedCommandCenter()) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) this.train(trained);
       return;
     }
     const system = this.unitSystem();
@@ -474,13 +543,23 @@ export class UnitInput {
 
   private onPointerDown = (event: PointerEvent) => {
     if (this.matchResolved()) return;
+    this.touching = event.pointerType === "touch";
+    if (this.touching && this.view.multiTouch) {
+      // A second finger turns the gesture into a pan or a pinch, so the first is no longer an order.
+      this.cancelSelection();
+      this.onPointerLeave();
+      return;
+    }
     this.rememberPointer(event);
-    if (event.button !== 0 || this.targetMode || this.placementKind) return;
+    // On a Mac, Ctrl with a click is a right click and also opens the context menu.
+    if (event.button !== 0 || event.ctrlKey) return;
     this.pointerId = event.pointerId;
     this.downX = event.clientX;
     this.downY = event.clientY;
     this.dragged = false;
     this.canvas.setPointerCapture(event.pointerId);
+    this.showAttackGroundPreview();
+    this.showConstructionPreview();
   };
 
   private onPointerEnter = (event: PointerEvent) => {
@@ -491,19 +570,17 @@ export class UnitInput {
   };
 
   private onPointerMove = (event: PointerEvent) => {
-    if (this.matchResolved()) return;
+    if (this.matchResolved() || event.pointerType === "touch" && event.pointerId !== this.pointerId) return;
     this.rememberPointer(event);
-    if (this.targetMode === "attack-ground" || this.targetMode === "attack-any") {
+    if (this.aiming) {
       this.showAttackGroundPreview();
-      return;
-    }
-    if (this.placementKind) {
       this.showConstructionPreview();
       return;
     }
     if (event.pointerId !== this.pointerId) return;
-    this.dragged ||= Math.hypot(event.clientX - this.downX, event.clientY - this.downY) > 5;
-    if (this.dragged) this.showSelectionBox(event.clientX, event.clientY);
+    this.dragged ||= Math.hypot(event.clientX - this.downX, event.clientY - this.downY)
+      > CLICK_SLOP[this.touching ? "touch" : "mouse"];
+    if (this.dragged && !this.dragPans) this.showSelectionBox(this.dragBox(event));
   };
 
   private onPointerLeave = () => {
@@ -517,81 +594,153 @@ export class UnitInput {
       this.cancelSelection();
       return;
     }
-    if (event.button !== 0) return;
-    if (this.targetMode) {
-      this.issueTarget(event.clientX, event.clientY);
-      return;
-    }
-    if (this.placementKind) {
-      this.issueConstruction(event.clientX, event.clientY);
-      return;
-    }
     if (event.pointerId !== this.pointerId) return;
-    const system = this.unitSystem();
+    if (event.button !== 0) {
+      this.cancelSelection();
+      return;
+    }
     if (this.canvas.hasPointerCapture(event.pointerId)) {
       this.canvas.releasePointerCapture(event.pointerId);
     }
-    this.pointerId = undefined;
-    this.selectionBox.hidden = true;
-    if (this.dragged) {
-      const ids = system ? this.unitsInBox(system, event.clientX, event.clientY) : [];
-      system?.select(ids, event.shiftKey ? "add" : "replace");
+    const dragged = this.dragged;
+    this.cancelSelection();
+    if (this.targetMode) this.issueTarget(event.clientX, event.clientY);
+    else if (this.placementKind) this.issueConstruction(event.clientX, event.clientY);
+    else if (!dragged) this.click(event);
+    else if (!this.dragPans) this.boxSelect(event);
+  };
+
+  private boxSelect(event: PointerEvent) {
+    const system = this.unitSystem();
+    if (!system) return;
+    system.select(this.unitsInBox(system, this.dragBox(event)), event.shiftKey ? "add" : "replace");
+    this.update();
+  }
+
+  private click(event: PointerEvent) {
+    const system = this.unitSystem();
+    if (!system) return;
+    const { clientX, clientY } = event;
+    const id = selectableEntityId(this.pick(system.selectables, clientX, clientY)?.object);
+    const again = id !== undefined && id === this.lastClick?.id
+      && event.timeStamp - this.lastClick.time < DOUBLE_PRESS_MS;
+    this.lastClick = id === undefined ? undefined : { id, time: event.timeStamp };
+    if (again && this.selectKindOnScreen(system, id, event.shiftKey)) return;
+    // A finger has no right button: with units selected, tapping gives the order a right click would.
+    if (this.touching && system.selectedCommandableUnits().length
+      && (id === undefined ? this.moveTo(clientX, clientY) : this.orderOn(id, clientX, clientY))) {
       this.update();
       return;
     }
-
-    const hit = system && this.pick(system.selectables, event.clientX, event.clientY);
-    const id = selectableEntityId(hit?.object);
-    system?.select(id ? [id] : [], event.shiftKey ? "toggle" : "replace");
+    system.select(id === undefined ? [] : [id], event.shiftKey ? "toggle" : "replace");
     this.update();
-  };
+  }
+
+  /** Selects every friendly unit of this one's kind in view. */
+  private selectKindOnScreen(system: UnitSystem, id: string, add: boolean) {
+    if (!system.isFriendly(id)) return false;
+    const { left, right, top, bottom } = this.canvas.getBoundingClientRect();
+    const ids = system.unitsLike(id, this.unitsInBox(system, { left, right, top, bottom }));
+    if (!ids.length) return false;
+    system.select(ids, add ? "add" : "replace");
+    this.update();
+    return true;
+  }
 
   private onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
-    if (this.matchResolved()) return;
-    this.cancelBuild();
-    this.setTargetMode();
+    // Android opens a context menu after a long press, which is no order.
+    if (this.matchResolved() || this.touching) return;
+    this.cancelOrder();
     const system = this.unitSystem();
-    const terrain = this.world?.userData.terrain as THREE.Object3D | undefined;
-    if (!system?.selectedCommandableUnits().length || !terrain) return;
-    const selectable = this.pick(system.selectables, event.clientX, event.clientY);
-    const selectableId = selectableEntityId(selectable?.object);
-    if (selectableId && system.resumeConstructionSelected(selectableId)) {
-      this.update();
-      return;
+    if (!system) return;
+    const { clientX, clientY } = event;
+    if (system.selectedCommandCenter()) {
+      const point = this.groundPoint(clientX, clientY);
+      if (point) system.setRallyPointSelected(point.x, point.z);
+    } else if (system.selectedCommandableUnits().length) {
+      const id = selectableEntityId(this.pick(system.selectables, clientX, clientY)?.object);
+      if (!this.orderOn(id, clientX, clientY)) this.moveTo(clientX, clientY);
     }
-    if (selectableId && system.gatherSelected(selectableId)) {
-      this.update();
-      return;
-    }
-    const target = this.pickAttackTarget(system, event.clientX, event.clientY);
-    const hit = this.pick([terrain], event.clientX, event.clientY);
-    if (target && resolveAttackTarget(
-      system,
-      "attack-any",
-      target.id,
-      hit?.point,
-    )) {
-      this.update();
-      return;
-    }
-    if (hit) system.moveSelected(hit.point.x, hit.point.z);
     this.update();
   };
 
+  /** Resumes, gathers or attacks, whichever the thing under the pointer calls for. */
+  private orderOn(id: string | undefined, clientX: number, clientY: number) {
+    const system = this.unitSystem();
+    if (!system) return false;
+    if (id && (system.resumeConstructionSelected(id) || system.gatherSelected(id))) return true;
+    const target = this.pickAttackTarget(system, clientX, clientY);
+    // A tapped friendly unit is selected, even when an enemy stands behind it.
+    if (!target || this.touching && target.id !== id) return false;
+    return resolveAttackTarget(system, "attack-any", target.id, this.groundPoint(clientX, clientY));
+  }
+
+  private moveTo(clientX: number, clientY: number) {
+    const point = this.groundPoint(clientX, clientY);
+    return Boolean(point && this.unitSystem()?.moveSelected(point.x, point.z));
+  }
+
+  private train(kind: UnitKind) {
+    this.unitSystem()?.trainSelected(kind);
+    this.update();
+  }
+
+  private assignControlGroup(digit: string) {
+    const ids = this.unitSystem()?.selectedFriendlyIds() ?? [];
+    if (ids.length) this.controlGroups.set(digit, ids);
+    this.renderedHudState = "";
+  }
+
+  private recallControlGroup(digit: string, time: number) {
+    const system = this.unitSystem();
+    const ids = this.controlGroups.get(digit);
+    if (!system || !ids) return;
+    this.cancelOrder();
+    // A group whose members all died keeps the current selection.
+    const center = system.centerOf(ids);
+    if (!center) return;
+    system.select(ids);
+    if (this.lastGroupPress?.group === digit && time - this.lastGroupPress.time < DOUBLE_PRESS_MS) {
+      this.view.panTo(center);
+    }
+    this.lastGroupPress = { group: digit, time };
+    this.update();
+  }
+
+  private selectedControlGroup() {
+    const selected = new Set(this.unitSystem()?.selectedFriendlyIds());
+    if (!selected.size) return "";
+    const digit = [...this.controlGroups].find(([, ids]) => {
+      const alive = ids.filter((id) => this.unitSystem()?.isFriendly(id));
+      return alive.length === selected.size && alive.every((id) => selected.has(id));
+    })?.[0];
+    return digit ? `Group ${digit}` : "";
+  }
+
+  private setTouchDrag(mode: TouchDrag) {
+    this.touchDrag = mode;
+    this.boxSelectButton.setAttribute("aria-pressed", String(mode === "box-select"));
+  }
+
+  /** An order or a building waits for a point on the map. */
+  private get aiming() {
+    return Boolean(this.targetMode || this.placementKind);
+  }
+
+  private get dragPans() {
+    return this.touching && this.touchDrag === "pan";
+  }
+
   private issueTarget(clientX: number, clientY: number) {
     const system = this.unitSystem();
-    const terrain = this.world?.userData.terrain as THREE.Object3D | undefined;
     const mode = this.targetMode;
-    if (!system || !terrain || !mode) return;
+    if (!system || !mode) return;
     const building = this.pickAttackTarget(system, clientX, clientY);
-    const terrainHit = this.pick([terrain], clientX, clientY);
     // Ground attacks always use terrain, even when the ray also hits an enemy.
-    const point = terrainHit?.point;
-    if (mode === "move" && terrainHit) system.moveSelected(terrainHit.point.x, terrainHit.point.z);
-    if (mode === "rally" && terrainHit) {
-      system.setRallyPointSelected(terrainHit.point.x, terrainHit.point.z);
-    }
+    const point = this.groundPoint(clientX, clientY);
+    if (mode === "move" && point) system.moveSelected(point.x, point.z);
+    if (mode === "rally" && point) system.setRallyPointSelected(point.x, point.z);
     if (mode !== "move" && mode !== "rally") {
       resolveAttackTarget(system, mode, building?.id, point);
     }
@@ -601,8 +750,7 @@ export class UnitInput {
 
   private stopSelected = () => {
     this.unitSystem()?.stopSelected();
-    this.cancelBuild();
-    this.setTargetMode();
+    this.cancelOrder();
     this.update();
   };
 
@@ -627,6 +775,11 @@ export class UnitInput {
     this.update();
   }
 
+  private cancelOrder() {
+    this.cancelBuild();
+    this.setTargetMode();
+  }
+
   private cancelBuild() {
     this.placementKind = undefined;
     this.buildMenuOpen = false;
@@ -637,13 +790,12 @@ export class UnitInput {
 
   private issueConstruction(clientX: number, clientY: number) {
     const system = this.unitSystem();
-    const terrain = this.world?.userData.terrain as THREE.Object3D | undefined;
     const kind = this.placementKind;
-    if (!system || !terrain || !kind || this.buildPending) return;
-    const hit = this.pick([terrain], clientX, clientY);
-    if (!hit) return;
+    if (!system || !kind || this.buildPending) return;
+    const point = this.groundPoint(clientX, clientY);
+    if (!point) return;
     this.buildPending = true;
-    const submitted = system.buildSelected(kind, hit.point.x, hit.point.z, (accepted) => {
+    const submitted = system.buildSelected(kind, point.x, point.z, (accepted) => {
       this.buildPending = false;
       if (accepted) this.cancelBuild();
       this.renderedHudState = "";
@@ -688,10 +840,9 @@ export class UnitInput {
 
   private showConstructionPreview() {
     const kind = this.placementKind;
-    const terrain = this.world?.userData.terrain as THREE.Object3D | undefined;
-    if (!this.pointerInside || !kind || !terrain) return;
-    const hit = this.pick([terrain], this.lastPointerX, this.lastPointerY);
-    if (hit) this.unitSystem()?.previewConstruction(kind, hit.point.x, hit.point.z);
+    if (!this.pointerInside || !kind) return;
+    const point = this.groundPoint(this.lastPointerX, this.lastPointerY);
+    if (point) this.unitSystem()?.previewConstruction(kind, point.x, point.z);
     else this.unitSystem()?.hideConstructionPreview();
   }
 
@@ -706,10 +857,8 @@ export class UnitInput {
   }
 
   private groundPoint(clientX: number, clientY: number) {
-    const system = this.unitSystem();
     const terrain = this.world?.userData.terrain as THREE.Object3D | undefined;
-    if (!system || !terrain) return;
-    return this.pick([terrain], clientX, clientY)?.point;
+    return terrain && this.pick([terrain], clientX, clientY)?.point;
   }
 
   private pick(objects: THREE.Object3D[], clientX: number, clientY: number) {
@@ -718,30 +867,35 @@ export class UnitInput {
       (clientX - bounds.left) / bounds.width * 2 - 1,
       -(clientY - bounds.top) / bounds.height * 2 + 1,
     );
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.raycaster.setFromCamera(this.pointer, this.view.camera);
     return pickSurface(this.raycaster.intersectObjects(objects, true));
   }
 
-  private showSelectionBox(clientX: number, clientY: number) {
-    this.selectionBox.hidden = false;
-    this.selectionBox.style.left = `${Math.min(this.downX, clientX)}px`;
-    this.selectionBox.style.top = `${Math.min(this.downY, clientY)}px`;
-    this.selectionBox.style.width = `${Math.abs(clientX - this.downX)}px`;
-    this.selectionBox.style.height = `${Math.abs(clientY - this.downY)}px`;
+  private dragBox({ clientX, clientY }: PointerEvent): ScreenBox {
+    return {
+      left: Math.min(this.downX, clientX),
+      right: Math.max(this.downX, clientX),
+      top: Math.min(this.downY, clientY),
+      bottom: Math.max(this.downY, clientY),
+    };
   }
 
-  private unitsInBox(system: UnitSystem, clientX: number, clientY: number) {
+  private showSelectionBox({ left, right, top, bottom }: ScreenBox) {
+    this.selectionBox.hidden = false;
+    this.selectionBox.style.left = `${left}px`;
+    this.selectionBox.style.top = `${top}px`;
+    this.selectionBox.style.width = `${right - left}px`;
+    this.selectionBox.style.height = `${bottom - top}px`;
+  }
+
+  private unitsInBox(system: UnitSystem, { left, right, top, bottom }: ScreenBox) {
     const bounds = this.canvas.getBoundingClientRect();
-    const left = Math.min(this.downX, clientX);
-    const right = Math.max(this.downX, clientX);
-    const top = Math.min(this.downY, clientY);
-    const bottom = Math.max(this.downY, clientY);
     return system.selectables.flatMap((unit) => {
       const id = unit.userData.unitId as string | undefined;
       if (!id) return [];
       unit.getWorldPosition(this.worldPosition);
       this.worldPosition.y += (unit.userData.selectionCenterY as number | undefined) ?? 1.1;
-      this.worldPosition.project(this.camera);
+      this.worldPosition.project(this.view.camera);
       if (this.worldPosition.z < -1 || this.worldPosition.z > 1) return [];
       const x = bounds.left + (this.worldPosition.x + 1) * bounds.width / 2;
       const y = bounds.top + (1 - this.worldPosition.y) * bounds.height / 2;

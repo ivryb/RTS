@@ -194,7 +194,8 @@ const build = async (page: Page, kind: Kind) => {
   expect(work.from[1]).toBeGreaterThan(work.to[1]);
   // Every shader a site needs was compiled at startup, so no frame of the build stops for one.
   expect(await compiledSince()).toEqual([]);
-  const away = await screenPoint(page, site.x + 9, site.z + 9);
+  // Beside the site on screen: lower ground below it can lie under the unit panel.
+  const away = await screenPoint(page, site.x + 7, site.z - 7);
   await page.mouse.click(away.x, away.y, { button: "right" });
   await waitForSnapshot(page, (snap) => scout(snap).order !== "build");
   // Ordered away, it puts its tools away.

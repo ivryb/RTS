@@ -54,7 +54,7 @@ Every flash, fireball, puff, spark, piece of scrap and scorch mark of a death is
 - **Wrecks** (`src/death/wrecks.ts`): one instanced mesh per wreck model.
 - **Scrap** (`src/death/debris.ts`): two instanced meshes of thrown pieces that bounce once, rest, and sink.
 
-No effect has a light. Every pool has a fixed size, the casualties being posed are fixed slots too, and the staging allocates nothing per frame. A pool is not drawn while it is empty. `UnitSystem.prepareRendering` shows one of everything below the terrain while the match loads, so no death stops to compile a shader (see `tools/verify/PERFORMANCE.md`).
+No effect has a light. Every pool has a fixed size, the casualties being posed are fixed slots too, and the staging allocates nothing per frame. A pool is not drawn while it is empty. `UnitSystem.prepareRendering` draws one of everything below the terrain while the match loads, so no death stops to compile a shader (see `tools/verify/PERFORMANCE.md`).
 
 The Ghostrunner's body darkens on eight shared copies of its material, made the first time one dies. They use the shader its own material compiled.
 

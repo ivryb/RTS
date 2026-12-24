@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { BehemothBarrage, BEHEMOTH_ROCKET_COUNT } from "../src/behemothBarrage";
-import { generateMap } from "../src/map";
+import { sharedMap } from "./generatedMaps";
 
 test("artillery uploads only active effects and stops after they expire", () => {
   const world = new THREE.Group();
-  const barrage = new BehemothBarrage(world, generateMap(77));
+  const barrage = new BehemothBarrage(world, sharedMap(77, 2));
   const effects: (THREE.Mesh | THREE.Points | THREE.LineSegments)[] = world.children.filter((object) => object instanceof THREE.Mesh
     || object instanceof THREE.Points || object instanceof THREE.LineSegments);
   const versions = () => effects.flatMap((effect) =>

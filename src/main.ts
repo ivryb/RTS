@@ -1,7 +1,10 @@
 import * as THREE from "three";
-import { DEFAULT_ZOOM, MapCamera } from "./camera";
+import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
-import { generateMap, MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
+import { hudIcon } from "./hudIcons";
+import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
+import { MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
+import { loadMap } from "./mapLoader";
 import {
   applyGroundStyle,
   BASE_GROUND_TEXTURES,
@@ -10,14 +13,15 @@ import {
   type GroundTextureId,
 } from "./materials";
 import "./style.css";
-import { UI_ATTACK_COLOR } from "./uiColors";
+import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import { TacticalMap } from "./tacticalMap";
 import { UnitInput } from "./unitInput";
 import type { MatchOutcome, UnitSystem } from "./unitSystem";
 import { createWorld, disposeWorld, updateWorld } from "./world";
 
-const attackColor = `#${UI_ATTACK_COLOR.toString(16).padStart(6, "0")}`;
+const attackColor = cssColor(UI_ATTACK_COLOR);
 document.documentElement.style.setProperty("--attack-color", attackColor);
+document.documentElement.style.setProperty("--ore-color", cssColor(UI_ORE_COLOR));
 const attackCursor = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M16 2v8m0 12v8M2 16h8m12 0h8" stroke="black" stroke-width="4"/><path d="M16 2v8m0 12v8M2 16h8m12 0h8" stroke="${attackColor}" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="${attackColor}"/></svg>`;
 document.documentElement.style.setProperty("--attack-cursor", `url('data:image/svg+xml,${encodeURIComponent(attackCursor)}') 16 16`);
 
@@ -32,6 +36,10 @@ const matchOutcome = document.querySelector<HTMLElement>("#match-outcome")!;
 const matchOutcomeTitle = document.querySelector<HTMLElement>("#match-outcome-title")!;
 const matchOutcomeDetail = document.querySelector<HTMLElement>("#match-outcome-detail")!;
 const restartMatchButton = document.querySelector<HTMLButtonElement>("#restart-match")!;
+const restartConfirm = document.querySelector<HTMLDialogElement>("#restart-confirm")!;
+const menus = [...document.querySelectorAll<HTMLDetailsElement>(".match-bar details")];
+const helpMenu = document.querySelector<HTMLDetailsElement>(".help")!;
+const scrollMode = document.querySelector<HTMLSelectElement>("#scroll-mode")!;
 const groundTexture =
   document.querySelector<HTMLSelectElement>("#ground-texture")!;
 const groundSecondaryTexture = document.querySelector<HTMLSelectElement>(
@@ -62,7 +70,7 @@ groundTint.value = `#${new THREE.Color(groundStyle.tint).getHexString(
 )}`;
 groundTintValue.value = groundTint.value;
 
-// Read before loadMap: it rewrites the URL to ?seed=N and drops the rest.
+// Read before the match loads: that rewrites the URL to ?seed=N and drops the rest.
 const params = new URLSearchParams(location.search);
 const verifyEnabled = params.has("verify");
 // Behavioral verify specs add render=light: Boat has no GPU, and shadows, rocks, vegetation
@@ -71,6 +79,9 @@ const lightRender = verifyEnabled && params.get("render") === "light";
 // A deposit holds 16,000 Titanium or more, hours of mining. Verify specs add titanium=N to start
 // every deposit at N, so a Scout mines one out in seconds. Players never reach it.
 const verifyDepositAmount = verifyEnabled && params.has("titanium") ? Number(params.get("titanium")) : undefined;
+// The terrain's texture controls are a development tool: add dev=1 to see them in Settings.
+const developer = params.has("dev");
+document.querySelector<HTMLElement>("#developer-settings")!.hidden = !developer;
 if (lightRender) {
   const badge = Object.assign(document.createElement("span"), { className: "render-mode", textContent: "Light render" });
   document.body.append(badge);
@@ -110,9 +121,10 @@ scene.add(sun, sun.target);
 const mapCamera = new MapCamera(canvas, MAP_SIZE);
 const unitInput = new UnitInput(
   canvas,
-  mapCamera.camera,
+  mapCamera,
   unitPanel,
-  selectionBox
+  selectionBox,
+  document.querySelector<HTMLButtonElement>("#box-select")!,
 );
 const tacticalMap = new TacticalMap(
   document.querySelector<HTMLCanvasElement>("#minimap")!, mapCamera,
@@ -123,7 +135,10 @@ let world: THREE.Group | undefined;
 let activeMap: GeneratedMap | undefined;
 let currentSeed = Number(params.get("seed")) || 77;
 let visibleOutcome: MatchOutcome | undefined;
-let renderingReady = Promise.resolve();
+let matchReady = Promise.resolve();
+/** Nothing draws the scene or runs the match until everything it needs is ready. */
+let loading = false;
+const loadingScreen = createLoadingScreen(document.querySelector<HTMLElement>("#loading")!);
 
 const updateSunFocus = () => {
   sun.target.position.copy(mapCamera.focusPoint);
@@ -152,17 +167,21 @@ groundSecondaryTexture.addEventListener("change", updateGroundStyle);
 groundSmoothBorders.addEventListener("change", updateGroundStyle);
 groundTint.addEventListener("input", updateGroundStyle);
 
-const loadMap = (seed: number) => {
+const loadMatch = async (seed: number) => {
+  loadingScreen.show("terrain");
+  const map = await loadMap(seed);
+  if (verifyDepositAmount !== undefined) {
+    for (const deposit of map.titaniumDeposits) deposit.amount = deposit.initialAmount = verifyDepositAmount;
+  }
+
+  loadingScreen.show("assets");
+  await nextPaint();
+  const downloads = trackDownloads(THREE.DefaultLoadingManager, (done, total) =>
+    loadingScreen.show("assets", total ? done / total : 0, total ? `${done}/${total}` : ""));
   const loaded = replaceCombatProofWorld(world, seed, {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
-    create: (nextSeed) => {
-      const map = generateMap(nextSeed, 6);
-      if (verifyDepositAmount !== undefined) {
-        for (const deposit of map.titaniumDeposits) deposit.amount = deposit.initialAmount = verifyDepositAmount;
-      }
-      return { map, world: createWorld(map) };
-    },
+    create: () => ({ map, world: createWorld(map, { scenery: !lightRender }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),
     resetOutcome: () => {
@@ -170,29 +189,72 @@ const loadMap = (seed: number) => {
       matchOutcome.hidden = true;
     },
   });
-  const { map } = loaded;
   world = loaded.world;
-  // Rocks and vegetation are scenery: the simulation and input never read their meshes.
-  if (lightRender) world.userData.environment.group.visible = false;
   activeMap = map;
-  tacticalMap.setWorld(map, world.userData.unitSystem as UnitSystem);
+  const unitSystem = world.userData.unitSystem as UnitSystem;
+  tacticalMap.setWorld(map, unitSystem);
   mapCamera.setTerrain(map);
   updateGroundStyle();
   mapCamera.focus(world.userData.focus);
   updateSunFocus();
-  const loadingWorld = world;
-  renderingReady = loadingWorld.userData.environment.ready.then(() =>
-    (loadingWorld.userData.unitSystem as UnitSystem).prepareRendering(renderer, scene, mapCamera.camera));
   seedLabel.textContent = `Seed ${map.seed} · Shifting Frontiers`;
-  history.replaceState(null, "", `?seed=${map.seed}`);
+  history.replaceState(null, "", `?seed=${map.seed}${developer ? "&dev=1" : ""}`);
+  try {
+    await Promise.all([world.userData.environment?.ready, unitSystem.loadModels(), downloads.settled()]);
+  } finally {
+    // One file failing ends the load while others still arrive; they must not replace the error shown.
+    downloads.stop();
+  }
+
+  loadingScreen.show("navigation");
+  await unitSystem.matchReady;
+
+  loadingScreen.show("shaders");
+  let painted = performance.now();
+  await unitSystem.prepareRendering(renderer, scene, mapCamera.camera, async (done, total) => {
+    if (performance.now() - painted < 50) return;
+    loadingScreen.show("shaders", done / total);
+    await nextPaint();
+    painted = performance.now();
+  });
+  // The first full frame uploads what the steps above left out, so it is drawn before the match shows.
+  drawFrame(performance.now(), 0);
+  await nextPaint();
 };
 
-const newMap = () => {
-  currentSeed = Math.floor(Math.random() * 2_147_483_647);
-  loadMap(currentSeed);
+const startMatch = (seed: number) => {
+  // A second match would replace the world the first is still loading into.
+  if (loading) return;
+  loading = true;
+  currentSeed = seed;
+  matchReady = loadMatch(seed).then(() => {
+    loading = false;
+    (world!.userData.unitSystem as UnitSystem).startMatch();
+    void loadingScreen.finish();
+  });
+  matchReady.catch((error: unknown) => {
+    console.error(error);
+    loadingScreen.fail();
+  });
 };
 
-const restartMatch = () => loadMap(currentSeed);
+const restartMatch = () => {
+  restartConfirm.close();
+  startMatch(currentSeed);
+};
+
+/** A match still being played is worth a question; a finished one restarts at once. */
+const requestRestart = () => {
+  if (loading) return;
+  if (visibleOutcome || restartConfirm.open) restartMatch();
+  else restartConfirm.showModal();
+};
+
+const closeMenus = () => {
+  const open = menus.filter((menu) => menu.open);
+  for (const menu of open) menu.open = false;
+  return open.length > 0;
+};
 
 const updateMatchOutcome = () => {
   const outcome = (world?.userData.unitSystem as UnitSystem | undefined)?.matchOutcome;
@@ -219,33 +281,52 @@ const updateMatchOutcome = () => {
   restartMatchButton.focus();
 };
 
-newMapButton.addEventListener("click", newMap);
+document.querySelector(".help summary")!.prepend(hudIcon("help"));
+document.querySelector(".settings summary")!.prepend(hudIcon("settings"));
+
+// The browser may refuse storage, in private windows for example; the choice then lasts for the visit.
+const SCROLL_MODE_KEY = "dune77.scroll-mode";
+const setScrollMode = (value: string | null) => {
+  mapCamera.scrollMode = SCROLL_MODES.find((mode) => mode === value) ?? "auto";
+  scrollMode.value = mapCamera.scrollMode;
+};
+try { setScrollMode(localStorage.getItem(SCROLL_MODE_KEY)); } catch { setScrollMode(null); }
+scrollMode.addEventListener("change", () => {
+  setScrollMode(scrollMode.value);
+  try { localStorage.setItem(SCROLL_MODE_KEY, scrollMode.value); } catch { /* See above. */ }
+});
+
+newMapButton.addEventListener("click", () => {
+  closeMenus();
+  startMatch(Math.floor(Math.random() * 2_147_483_647));
+});
 restartMatchButton.addEventListener("click", restartMatch);
+document.querySelector("#request-restart")!.addEventListener("click", () => {
+  closeMenus();
+  requestRestart();
+});
+document.querySelector("#confirm-restart")!.addEventListener("click", restartMatch);
+document.querySelector("#keep-playing")!.addEventListener("click", () => restartConfirm.close());
+canvas.addEventListener("pointerdown", closeMenus);
 window.addEventListener("keydown", (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea")) return;
-  if (event.key === "?") {
-    const help = document.querySelector<HTMLDetailsElement>(".help")!;
-    help.open = !help.open;
-  }
-  if (event.code === "KeyR" && !event.repeat) restartMatch();
+  if (event.key === "?") helpMenu.open = !helpMenu.open;
+  if (event.code === "KeyR") requestRestart();
+  // The browser closes the open dialog itself.
+  if (event.code === "Escape" && !restartConfirm.open && !closeMenus()) unitInput.deselect();
 });
 window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 });
 
-loadMap(currentSeed);
-
 // Read-only diagnostics for verification tooling; inert without ?verify=1.
 if (verifyEnabled) {
   (window as unknown as Record<string, unknown>).__dune77 = {
-    ready: () => renderingReady,
+    ready: () => matchReady,
     inspect: () => (world?.userData.unitSystem as UnitSystem | undefined)?.inspect() ?? null,
     view: (x: number, z: number, zoom = 1) => {
-      // Focus is on y=0; slide along the view ray so the elevated ground point lands centered.
       mapCamera.focus({ x, z });
-      const toCamera = mapCamera.camera.position.clone().sub(mapCamera.focusPoint);
-      const lift = (activeMap ? sampleHeight(activeMap, x, z) : 0) / toCamera.y;
-      mapCamera.focus({ x: x - toCamera.x * lift, z: z - toCamera.z * lift });
       mapCamera.camera.zoom = DEFAULT_ZOOM * zoom;
       mapCamera.camera.updateProjectionMatrix();
     },
@@ -265,9 +346,7 @@ if (verifyEnabled) {
   };
 }
 
-let previousFrame = performance.now();
-renderer.setAnimationLoop((frame) => {
-  const delta = Math.min((frame - previousFrame) / 1000, 0.05);
+const drawFrame = (time: number, delta: number) => {
   mapCamera.update(delta);
   updateSunFocus();
   if (world) {
@@ -279,7 +358,14 @@ renderer.setAnimationLoop((frame) => {
   }
   const zoomLabel = `${(mapCamera.camera.zoom / DEFAULT_ZOOM).toFixed(2)}×`;
   if (zoomLevel.value !== zoomLabel) zoomLevel.value = zoomLabel;
-  tacticalMap.update(frame);
-  previousFrame = frame;
+  tacticalMap.update(time);
   renderer.render(scene, mapCamera.camera);
+};
+
+let previousFrame = performance.now();
+renderer.setAnimationLoop((frame) => {
+  if (!loading) drawFrame(frame, Math.min((frame - previousFrame) / 1000, 0.05));
+  previousFrame = frame;
 });
+
+startMatch(currentSeed);

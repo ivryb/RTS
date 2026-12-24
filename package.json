@@ -11,8 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "bun test tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts",
-    "test:unit": "bun test tests/*.test.ts",
+    "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts",
+    "test:unit": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts",
     "test:hex": "bun test apps/hex/tests/",
     "benchmark:worker-stack": "bun prototypes/cloudflare-worker/benchmark.ts",
     "probe:cloudflare": "bun prototypes/cloudflare-worker/run.ts",
@@ -24,7 +24,7 @@
     "preview:capture:construction": "playwright test --config tools/preview/construction/playwright.config.ts --reporter=line",
     "preview:capture:death-effects": "bun tools/preview/death-effects/capture.mjs",
     "preview:capture:hex": "bun apps/hex/capture.mjs",
-    "test:terrain": "bun test tests/mapGenerators/*.test.ts",
+    "test:terrain": "bun test --parallel --no-isolate --timeout 30000 tests/mapGenerators/*.test.ts",
     "preview:capture:terrain-hub": "bun prototypes/terrain-playground/capture-multiplayer.mjs",
     "preview:capture:mountains": "bun prototypes/terrain-playground/capture-multiplayer.mjs --mountains"
   },

@@ -1,5 +1,6 @@
 import {beforeAll,expect,test} from 'bun:test';
-import {canPlaceAt,generateMap,sampleHeight} from '../src/map';
+import {canPlaceAt,sampleHeight} from '../src/map';
+import {sharedMap} from './generatedMaps';
 import {createCombatProofEncounter} from '../src/combatProofEncounter';
 import {initializeNavigation,RecastNavigation} from '../src/sim/navigation';
 import {LocalUnitSimulation,toSimPoint,type UnitState} from '../src/sim/units';
@@ -10,7 +11,7 @@ beforeAll(()=>initializeNavigation());
 
 test('six-player combat proof has usable nearby bases and a route around their buildings',()=>{
  for(const seed of [14446,56204,77]){
-  const map=generateMap(seed,6),encounter=createCombatProofEncounter(map);
+  const map=sharedMap(seed,6),encounter=createCombatProofEncounter(map);
   const buildings=encounter.buildings.map(b=>({position:toSimPoint(b.x,b.z),radius:b.radius*1000,health:b.health}));
   const units=encounter.units.map(u=>({position:toSimPoint(u.x,u.z),radius:u.radius*1000,health:u.health}));
   const navigation=new RecastNavigation(map);
@@ -77,7 +78,7 @@ for(const kind of ['scout-drone','hornet'] as const)test(`${kind} follows ground
 
 
 test.each(['flat ground','Shifting Frontiers'] as const)('ground-routed Scout completes construction on %s',kind=>{
- const map=kind==='Shifting Frontiers'?generateMap(77,6):undefined;
+ const map=kind==='Shifting Frontiers'?sharedMap(77,6):undefined;
  const site=map?.startingLocations[0]??{x:0,z:0};
  const definition=UNIT_DEFINITIONS['scout-drone'],position=toSimPoint(site.x-12,site.z);
  const scout:UnitState={id:'builder',kind:'scout-drone',ownerId:'p',position,target:{...position},

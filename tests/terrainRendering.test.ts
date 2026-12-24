@@ -1,5 +1,6 @@
 import {test,expect} from 'bun:test';
 import {rockContactDistances} from '../src/terrainRendering/rockContact';
+import {sharedLayout} from './generatedMaps';
 
 test('rock deposits measure world distance without wrapping across map edges',()=>{
   const mask=new Uint8Array(81);mask[4*9]=1;
@@ -13,10 +14,9 @@ test('rock deposits measure world distance without wrapping across map edges',()
 });
 
 test('indexed terrain keeps sampled heights, triangle diagonals and per-face walkability',async()=>{
-  const {generateMapLayout}=await import('../src/mapGenerators');
-  const {createMapTerrainGeometry}=await import('../src/terrainRendering/geometry');
-  const layout=generateMapLayout({generator:'multiplayer',seed:56204,players:2});
-  const {geometry,walkGeometry}=createMapTerrainGeometry(layout);
+  const {createMapTerrainGeometry,createWalkabilityGeometry}=await import('../src/terrainRendering/geometry');
+  const layout=sharedLayout(56204,2);
+  const geometry=createMapTerrainGeometry(layout),walkGeometry=createWalkabilityGeometry(geometry,layout.blocked);
   const positions=geometry.attributes.position,index=geometry.getIndex()!,row=layout.cells+1;
   expect(positions.count).toBe(layout.heights.length);
   expect(index.count).toBe(layout.cells*layout.cells*6);

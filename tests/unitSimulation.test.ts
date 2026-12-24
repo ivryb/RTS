@@ -637,7 +637,7 @@ describe("unit simulation", () => {
 
     simulation.step();
 
-    expect(simulation.snapshot().find(({ id }) => id === scout.id)?.health).toBe(0);
+    expect(simulation.snapshot().some(({ id }) => id === scout.id)).toBe(false);
     expect(simulation.buildingSnapshot()[0]).toMatchObject({
       id: site.id,
       lifecycle: "constructing",
@@ -1406,7 +1406,7 @@ describe("unit simulation", () => {
 
     for (let tick = 0; tick < 20; tick += 1) simulation.step();
     const result = simulation.snapshot();
-    expect(result.find(({ id }) => id === victim.id)?.health).toBe(0);
+    expect(result.some(({ id }) => id === victim.id)).toBe(false);
     expect(result.some((unit) => {
       const destination = unit.path.at(-1) ?? unit.position;
       return stagedIds.has(unit.id) && distanceBetween(
@@ -1927,7 +1927,7 @@ describe("unit simulation", () => {
     expect(simulation.drainEvents()).toEqual([]);
 
     simulation.step();
-    expect(simulation.snapshot()[0]?.health).toBe(0);
+    expect(simulation.snapshot()).toEqual([]);
     expect(simulation.drainEvents().map((event) => event.type)).toEqual([
       "damage",
       "unit-died",
@@ -2220,7 +2220,7 @@ describe("unit simulation", () => {
     simulation.step();
 
     byId = new Map(simulation.snapshot().map((unit) => [unit.id, unit]));
-    expect(byId.get(firstTarget.id)?.health).toBe(0);
+    expect(byId.has(firstTarget.id)).toBe(false);
     expect(byId.get(secondTarget.id)?.health).toBe(40);
     expect(byId.get(safeUnit.id)?.health).toBe(140);
     expect(simulation.buildingSnapshot().find(({ id }) => id === building.id)?.health).toBe(140);
@@ -2229,7 +2229,7 @@ describe("unit simulation", () => {
     for (let tick = 0; tick < 19; tick += 1) simulation.step();
     expect(simulation.snapshot().find((unit) => unit.id === secondTarget.id)?.health).toBe(40);
     simulation.step();
-    expect(simulation.snapshot().find((unit) => unit.id === secondTarget.id)?.health).toBe(0);
+    expect(simulation.snapshot().some((unit) => unit.id === secondTarget.id)).toBe(false);
     expect(simulation.buildingSnapshot().filter(({ id }) =>
       id === building.id || id === friendlyBuilding.id
     )).toEqual([]);
@@ -2290,7 +2290,7 @@ describe("unit simulation", () => {
     expect(Math.hypot(settled.position.x - 2 * POSITION_SCALE, settled.position.z))
       .toBeCloseTo(7 * POSITION_SCALE + 0.15 * POSITION_SCALE, -1);
     expect(settled).toMatchObject({ moving: false, attacking: true });
-    expect(byId.get(target.id)?.health).toBe(0);
+    expect(byId.has(target.id)).toBe(false);
   });
 
 });
@@ -2420,7 +2420,7 @@ describe("shared construction", () => {
 
     withEnemy.step();
 
-    expect(unit(withEnemy, "scout-1").health).toBe(0);
+    expect(withEnemy.snapshot().some(({ id }) => id === "scout-1")).toBe(false);
     expect(unit(withEnemy, "scout-2")).toMatchObject({ order: "build", constructionTargetId: SITE_ID });
     expect(progressOverTicks(withEnemy, 3)).toBeCloseTo(3 / T, 12);
   });

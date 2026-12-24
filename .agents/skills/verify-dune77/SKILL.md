@@ -10,8 +10,8 @@ description: >
 # Verifying Dune77
 
 Dune77 is a browser RTS. The user-facing surface is the live game at the vite
-dev server root (`/`): a full-screen WebGL canvas driven by mouse and keyboard,
-plus a DOM HUD (unit panel, ground controls, match outcome). Two other surfaces
+dev server root (`/`): a full-screen WebGL canvas driven by mouse, trackpad,
+keyboard or touch, plus a DOM HUD (unit panel, minimap, menus, match outcome). Two other surfaces
 already have their own harnesses — see "Other surfaces" below. This skill covers
 the live game.
 
@@ -38,8 +38,9 @@ tests and feature proofs.
 The launch command runs it before driving — it answers "is this instance worth
 driving?" without changing anything.
 
-It loads `/?seed=77&verify=1` in headless Chromium, waits for the match to boot,
-and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":7,"buildings":4,"tick":3}`.
+It loads `/?seed=77&verify=1` in headless Chromium, waits for the match to load,
+and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":7,"buildings":4,"clock":"00:00","tick":0}`.
+The match clock starts only when loading is done, so `clock` reads `00:00`.
 Non-zero exit or `"ok":false` means: wrong server, stale build, or a runtime
 error on the page — fix that first. `units: 7, buildings: 4` is the expected
 opening of the combat-proof encounter (1 Scout Drone, 3 friendly Ghostrunners,
@@ -55,17 +56,17 @@ regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
 - `openGame(page, seed?, { render?, titanium? })` — opens `/?seed=N&verify=1`,
-  waits for sim frames **and** model GLB fetches (`networkidle`). Skipping the
-  model wait makes raycast picking silently miss buildings. It opens the light
+  waits until the match has loaded and its clock runs. Before that, raycast
+  picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
   below. `titanium: N` starts every Titanium Deposit at N instead of 16,000 or
   more, so a Scout can mine one out; the game honours it only with `verify=1`.
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
-  match state from the `?verify=1` hook: `tick`, `outcome`, `units[]`
+  match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
   harvest, miningLaser, buildingWork`),
   `buildings[]` (`id, kind, ownerId, lifecycle, constructionProgress, health,
-  productionQueue`),
+  productionQueue, rallyPoint`),
   `titaniumDeposits[]` (`id, x, z, radius, amount, shown` — `shown` is the
   model drawn, `"full"` or `"depleted"`),
   `selected.unitIds/buildingIds`. Poll, never sleep.
@@ -76,20 +77,22 @@ broke the first time — use them instead of raw Playwright calls:
   camera's screen-right axis is a world diagonal; a world-aligned rectangle
   projects to a zero-width line and selects nothing.
 - `clickWorld(page, x, z, { y?, button? })` — ground clicks (right button =
-  move/attack order, left = place building / cancel). `y` is height above
+  move/attack order, or the rally point of a selected Command Center; left =
+  place the building or give the armed order). `y` is height above
   terrain; the default projects onto terrain elevation, not y=0.
 - `screenPoint(page, x, z, y?)` — raw projection for custom gestures.
 - `window.__dune77.view(x, z, zoom?)` in `page.evaluate` — centres the camera
   on a ground point for a screenshot; zoom 1 is the default view, 3 the closest.
 - `minimapPoint(page, x, z)` — page pixels of a world point on `#minimap`,
   from the minimap's own mapping and the map's real size. Click it with
-  `page.mouse`; never recompute the mapping from `mapSizeForPlayerCount`.
+  `page.mouse`; never recompute the mapping yourself.
 
 HUD interaction uses plain `page.click` with the stable handles from
 `index.html`: buttons `[data-action="move|stop|attack|attack-ground|build"]`,
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
-`[data-set-rally]`; readouts `#unit-roster`, `#unit-status`,
+`[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
+`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`; readouts `#unit-roster`, `#unit-status`,
 `#production-queue`, `#match-outcome-title`, `#seed`, `#zoom-level`.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is
@@ -98,7 +101,18 @@ drive gameplay through it. Orders go through real pointer/keyboard input, state
 assertions go through `inspect()`.
 
 Keyboard shortcuts on `page.keyboard`: `A` attack, `B` build, `M` move, `S`
-stop, `R` restart match, wheel zoom, middle-drag pan, WASD/arrow pan.
+stop; `Z` `X` `C` `V` train a Scout Drone, Ghostrunner, Hornet, Behemoth with a
+Command Center selected; `Control+Digit1` sets a control group, `1` recalls it,
+twice centres on it; WASD/arrows and middle drag pan. `Escape` cancels the armed
+order, else closes a menu, else deselects. `R` restarts at once after the match
+is resolved; during a match it opens a confirmation, so press it twice.
+
+`page.mouse.wheel` always reports whole notches, so the game takes it for a mouse
+and zooms toward the cursor. A trackpad's two-finger pan needs a dispatched
+`WheelEvent`, as in `specs/controls.spec.ts`.
+
+For touch, set `hasTouch` and `isMobile` and drive multi-finger gestures through
+CDP as `specs/touch.spec.ts` does.
 
 ## Render modes
 
@@ -171,10 +185,10 @@ never delete it during teardown). Standards:
 - A drag box in world coordinates selects nothing (screen axes are world
   diagonals) — use `dragSelectUnits`.
 - The simulation runs in real time inside a Web Worker; there is no time-scale
-  control. Training times: Scout Drone 8 s, Ghostrunner 12 s, Hornet 20 s,
-  Behemoth 35 s wall clock; a full siege victory takes ~3.5 minutes. Budget
+  control. Training times: Scout Drone 1 s, Ghostrunner 2 s, Hornet 3 s,
+  Behemoth 4 s (`TRAINING_SECONDS` in `src/sim/production.ts`); a full siege victory takes ~3.5 minutes. Budget
   waits accordingly (`waitForSnapshot` timeouts).
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
-- `loadMap` rewrites the URL to `?seed=N`, dropping extra params — anything
+- `loadMatch` rewrites the URL to `?seed=N`, dropping every other param but `dev` — anything
   reading `location.search` at init must run before it (the verify hook does).

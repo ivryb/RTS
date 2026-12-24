@@ -2,8 +2,8 @@ import type { Point } from './types';
 
 export type Rock = Point & { sx:number; sy:number; sz:number; angle:number; obstacle:boolean };
 
-export function createRockClusters({sample,blocked,sites,ramps,hash,size=220}:{
-  size?:number;
+export function createRockClusters({sample,blocked,sites,ramps,hash,size}:{
+  size:number;
   sample:(x:number,z:number)=>number;
   blocked:(x:number,z:number)=>boolean;
   sites:Point[];

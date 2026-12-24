@@ -76,9 +76,11 @@ export const createCombatProofEncounter = (map: GeneratedMap): CombatProofEncoun
   const length = Math.hypot(deltaX, deltaZ) || 1;
   const towardEnemy = { x: deltaX / length, z: deltaZ / length };
   const towardPlayer = { x: -towardEnemy.x, z: -towardEnemy.z };
-  const playerFacing = Math.atan2(towardEnemy.x, towardEnemy.z);
   const enemyFacing = Math.atan2(towardPlayer.x, towardPlayer.z);
   const commandCenterRotation = BUILDING_CATALOG["command-center"].defaultRotation;
+  // The player's units stand at the door, which faces the camera. On the enemy's side of the
+  // building its radar dish would hide them.
+  const door = { x: Math.sin(commandCenterRotation), z: Math.cos(commandCenterRotation) };
 
   return {
     focus: { ...player },
@@ -117,15 +119,15 @@ export const createCombatProofEncounter = (map: GeneratedMap): CombatProofEncoun
         "scout-drone-1",
         "scout-drone",
         "local-player",
-        pointAt(player, towardEnemy, -3.2, 7.8),
-        playerFacing,
+        pointAt(player, door, 3.4, 9.4),
+        commandCenterRotation,
       ),
-      ...[-1.2, 0, 1.2].map((side, index) => unitAt(
+      ...[-1.4, 0, 1.4].map((side, index) => unitAt(
         `ghostrunner-${index + 1}`,
         "ghostrunner",
         "local-player",
-        pointAt(player, towardEnemy, side, 7),
-        playerFacing,
+        pointAt(player, door, side, 9.4),
+        commandCenterRotation,
       )),
       ...[-2, 2].map((side, index) => unitAt(
         `enemy-ghostrunner-${index + 1}`,

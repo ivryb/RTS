@@ -4,9 +4,9 @@ import type {BiomeGround} from '../mapGenerators/biomeGround';
 import {rockContactDistances} from './rockContact';
 import {createPatchWeights} from './patchWeights';
 
-/** Shared terrain surface and optional diagnostic overlay. Caller owns/disposes both geometries. */
+/** The terrain surface. The caller owns and disposes it. */
 export function createMapTerrainGeometry(layout:MapLayout,biomes?:BiomeGround){
-  const {size,cells,heights,blocked,seed}=layout;
+  const {size,cells,heights,seed}=layout;
   // Keep the heightfield indexed: adjacent triangles share the same height,
   // normal and material weights. Expanding them costs six times the vertex work.
   const geometry=new THREE.PlaneGeometry(size,size,cells,cells);
@@ -29,11 +29,16 @@ export function createMapTerrainGeometry(layout:MapLayout,biomes?:BiomeGround){
   geometry.setAttribute('patchWeight',createPatchWeights({seed},positions));
   for(const name of ['mountainWeight','mountainFoundationWeight'])
     geometry.setAttribute(name,new THREE.Float32BufferAttribute(heights.length,1));
+  return geometry;
+}
 
-  // Walkability is a per-face diagnostic, so only this hidden overlay needs
+/** The terrain hub's walkability overlay. The caller owns and disposes it. */
+export function createWalkabilityGeometry(terrain:THREE.BufferGeometry,blocked:MapLayout['blocked']){
+  // Walkability is a per-face diagnostic, so unlike the surface it needs
   // separate corners. Its triangle order exactly matches the terrain index.
+  const positions=terrain.attributes.position;
   const walkGeometry=new THREE.BufferGeometry();
-  const indices=geometry.getIndex()!;
+  const indices=terrain.getIndex()!;
   const vertices=new Float32Array(indices.count*3),colors=new Float32Array(indices.count*3);
   const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),normal=new THREE.Vector3();
   for(let i=0;i<indices.count;i+=3){
@@ -50,5 +55,5 @@ export function createMapTerrainGeometry(layout:MapLayout,biomes?:BiomeGround){
   }
   walkGeometry.setAttribute('position',new THREE.BufferAttribute(vertices,3));
   walkGeometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
-  return {geometry,walkGeometry};
+  return walkGeometry;
 }

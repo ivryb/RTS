@@ -55,6 +55,10 @@ test('right-clicking the minimap moves the selected unit to that world location'
   const unit = (await snapshot(page)).units.find((unit) => unit.id === 'ghostrunner-1')!;
   const target = { x: unit.x - 10, z: unit.z + 10 };
   const point = await minimapPoint(page, target.x, target.z);
+  // The minimap takes the focus, and command keys still work from there.
+  await page.mouse.click(point.x, point.y);
+  await page.keyboard.press('m');
+  await expect(page.locator('#game')).toHaveClass(/is-targeting/);
   await page.mouse.click(point.x, point.y, { button: 'right' });
   await waitForSnapshot(page, (state) => {
     const moved = state.units.find((unit) => unit.id === 'ghostrunner-1')!;

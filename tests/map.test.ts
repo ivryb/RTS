@@ -5,18 +5,18 @@ import {
   terrainPathExists,
   type TerrainSurface,
 } from "../src/map";
-import { generateMapLayout } from "../src/mapGenerators";
 import { createTerrainEnvironment } from "../src/mapGenerators/environment";
 import {
   MAXIMUM_GROUND_CLEARANCE,
   MAXIMUM_WALKABLE_SLOPE,
 } from "../src/navigationConfig";
 import { CellFlag } from "../src/placement";
+import { sharedLayout, sharedMap } from "./generatedMaps";
 
 describe("procedural map", () => {
   test("uses the same sculpted surface and solid props as New terrain in the hub", () => {
-    const map = generateMap(77);
-    const preview = createTerrainEnvironment(generateMapLayout({generator:"multiplayer",seed:77,players:2}));
+    const map = sharedMap(77, 2);
+    const preview = createTerrainEnvironment(sharedLayout(77, 2));
 
     expect(map.heights).toEqual(preview.layout.heights);
     expect(map.mountainMask).toEqual(Float32Array.from(preview.layout.blocked));
@@ -26,7 +26,7 @@ describe("procedural map", () => {
   });
 
   test("is deterministic for a seed", () => {
-    const first = generateMap(77);
+    const first = sharedMap(77, 2);
     const second = generateMap(77);
 
     expect([...first.heights]).toEqual([...second.heights]);
@@ -36,7 +36,7 @@ describe("procedural map", () => {
 
   test("keeps starting areas flat and connected with terrain near the map edges", () => {
     for (const seed of [17, 49, 77, 194, 1234, 2026, 9001]) {
-      const map = generateMap(seed);
+      const map = sharedMap(seed, 2);
 
       expect(terrainPathExists(
         map,
@@ -63,7 +63,7 @@ describe("procedural map", () => {
   }, 30_000);
 
   test("generates a varied dry battlefield with placeholder trees disabled", () => {
-    const map = generateMap(1234);
+    const map = sharedMap(1234, 2);
     const hillCoverage = [...map.placement.flags].filter(
       (flags) => flags & CellFlag.Hill,
     ).length / map.placement.flags.length;
@@ -75,7 +75,7 @@ describe("procedural map", () => {
   });
 
   test("creates broad level hilltops", () => {
-    const map = generateMap(1234);
+    const map = sharedMap(1234, 2);
     const matchingHeights = new Map<number, number>();
     for (const height of map.heights) {
       const level = Math.round(height * 1_000);

@@ -6,14 +6,17 @@ import { createModelLibrary } from "./modelAssets";
 import { UnitSystem } from "./unitSystem";
 import { createEnvironmentProps } from "./environmentProps";
 
-export const createWorld = (map: GeneratedMap) => {
+/** `scenery` is the rocks and vegetation, whose meshes the simulation and input never read. */
+export const createWorld = (map: GeneratedMap, { scenery = true } = {}) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
   world.add(terrain);
   world.userData.terrain = terrain;
-  const environment = createEnvironmentProps(map.environment);
-  world.add(environment.group);
-  world.userData.environment = environment;
+  if (scenery) {
+    const environment = createEnvironmentProps(map.environment);
+    world.add(environment.group);
+    world.userData.environment = environment;
+  }
 
   const encounter = createCombatProofEncounter(map);
   const models = createModelLibrary();

@@ -1,7 +1,8 @@
 export type Point = { x:number; z:number };
 export type PlayerCount = 2 | 4 | 6;
 export type Site = Point & {label:string;role:'base'|'expansion'|'contest';player:number};
-export type MapGeneratorId = 'mesas' | 'ridges' | 'canyons' | 'procedural' | 'multiplayer';
+/** `multiplayer` is Shifting Frontiers, the live terrain; `procedural` is its saved two-player reference, kept for regression tests. */
+export type MapGeneratorId = 'procedural' | 'multiplayer';
 export type MapRequest = {generator:MapGeneratorId;seed:number;players:PlayerCount};
 /** Strategic territory polygon before contour warping; regionIds follows its rendered boundary. */
 export type TerrainRegion = Point & {
@@ -23,7 +24,7 @@ export interface MapLayout {
   blocked:Uint8Array;
   rockEdges:Float32Array;
   regions:TerrainRegion[];
-  /** Contour-warped territory identity at each height sample; -1 for unsegmented families. */
+  /** Contour-warped territory identity at each height sample. */
   regionIds:Int16Array;
   sites:Site[];
   ramps:{a:Point;b:Point;width:number;height:number}[];

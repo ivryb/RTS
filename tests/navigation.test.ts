@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { generateMap, type TerrainSurface } from "../src/map";
+import type { TerrainSurface } from "../src/map";
+import { sharedMap } from "./generatedMaps";
 
 import { initializeNavigation, RecastNavigation } from "../src/sim/navigation";
 
@@ -44,7 +45,7 @@ const narrowPassTerrain = (): TerrainSurface => {
 
 describe("terrain navigation", () => {
   test("connects every player base through the generated terrain", () => {
-    const map = generateMap(1_174_711_418);
+    const map = sharedMap(1_174_711_418, 2);
     const navigation = new RecastNavigation(map);
     const start = {
       x: Math.round(map.startingLocations[0].x * 1_000),
@@ -62,7 +63,7 @@ describe("terrain navigation", () => {
 
   test("reaches the authored sites on elevated Shifting Frontiers maps",()=>{
     for(const seed of [77,56204]){
-      const map=generateMap(seed,4),navigation=new RecastNavigation(map);
+      const map=sharedMap(seed,4),navigation=new RecastNavigation(map);
       const start={x:Math.round(map.startingLocations[0].x*1000),z:Math.round(map.startingLocations[0].z*1000)};
       try{
         for(const site of map.layout.sites)expect(navigation.plan(start,{x:Math.round(site.x*1000),z:Math.round(site.z*1000)},1524),`${seed} ${site.label}`).toBeDefined();

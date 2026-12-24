@@ -105,7 +105,7 @@ const wreckKit = async () => Object.fromEntries(WRECK_MODEL_NAMES.map((name) => 
 
 /** Loads the kits and warms the effects up as the game does while it loads, with nothing to draw on. */
 const prepareEffects = (system: UnitSystem) => system.prepareRendering(
-  { compile() {}, render() {} } as unknown as THREE.WebGLRenderer,
+  { compile() {}, async compileAsync() {}, render() {} } as unknown as THREE.WebGLRenderer,
   new THREE.Scene(),
   new THREE.Camera(),
 );
@@ -569,7 +569,7 @@ describe("the mining laser stops when", () => {
     "the Scout gets a new order": ({ scouts }) => Object.assign(scouts[0]!, {
       order: "move", moving: true, harvest: undefined,
     }),
-    "the Scout is destroyed": ({ scouts }) => Object.assign(scouts[0]!, { health: 0 }),
+    "the Scout is destroyed": ({ scouts }) => scouts.splice(0, 1),
     "the deposit runs out": ({ scouts, deposit }) => {
       deposit.amount = 0;
       Object.assign(scouts[0]!, { order: "idle", harvest: undefined });
@@ -1525,9 +1525,8 @@ describe("unit presentation timing", () => {
     turretRoot.add(head);
     system.attachBuilding(turret.id, turretRoot);
     await prepareEffects(system);
-    const dead = { ...structuredClone(intruder), health: 0 };
 
-    session.frames.push(frame(5, dead, turret, [
+    session.frames.push(frame(5, [], turret, [
       {
         type: "weapon-fired",
         tick: 1,
@@ -1717,6 +1716,7 @@ describe("unit presentation timing", () => {
     const body = new THREE.MeshStandardMaterial();
     const corpse = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), body);
     root.add(corpse);
+    world.add(root);
     const clips = [
       new THREE.AnimationClip("Idle", 1, []),
       new THREE.AnimationClip("Female_Throwing_Stance_Charge_inplace", 1, []),
@@ -1728,14 +1728,10 @@ describe("unit presentation timing", () => {
 
     system.select([ghostrunner.id]);
     expect(root.getObjectByName("Selection ring")?.visible).toBe(true);
-    const dead = structuredClone(ghostrunner);
-    dead.health = 0;
-    dead.order = "idle";
-    dead.attacking = false;
-    session.frames.push(frame(2, dead, building, [{
+    session.frames.push(frame(2, [], building, [{
       type: "unit-died",
       tick: 1,
-      id: dead.id,
+      id: ghostrunner.id,
       attackerId: "behemoth-1",
     }]));
 
@@ -1753,7 +1749,7 @@ describe("unit presentation timing", () => {
     expect(presentation.actions.death.isRunning()).toBe(true);
     expect(leftovers(world, "ghostrunner-wreck")).toHaveLength(0);
 
-    session.frames.push(frame(3, dead, building));
+    session.frames.push(frame(3, [], building));
     // The clip runs on while the body, once down, darkens on materials of its own.
     play(system, 1.5);
     expect(root.visible).toBe(true);
@@ -1765,6 +1761,7 @@ describe("unit presentation timing", () => {
     // Then a husk takes the body's place, and sinks into the sand half a minute later.
     play(system, 0.6);
     expect(root.visible).toBe(false);
+    expect(root.parent).toBeNull();
     expect(leftovers(world, "ghostrunner-wreck")).toHaveLength(1);
     play(system, 20);
     expect(leftovers(world, "ghostrunner-wreck")).toHaveLength(1);
@@ -1791,10 +1788,7 @@ describe("unit presentation timing", () => {
     await prepareEffects(system);
     // It flies towards +x at 5 m/s.
     play(system, 0.3);
-    const dead = structuredClone(hornet);
-    dead.health = 0;
-    dead.moving = false;
-    session.frames.push(frame(2, dead, [], [{ type: "unit-died", tick: 1, id: dead.id, attackerId: "turret-1" }]));
+    session.frames.push(frame(2, [], [], [{ type: "unit-died", tick: 1, id: hornet.id, attackerId: "turret-1" }]));
 
     system.update(0);
     expect(root.visible).toBe(true);
@@ -1820,9 +1814,7 @@ describe("unit presentation timing", () => {
     const visual = new THREE.Group();
     root.add(visual);
     system.attachHornet(hornet.id, root, visual, options);
-    const dead = structuredClone(hornet);
-    dead.health = 0;
-    session.frames.push(frame(2, dead, [], [{ type: "unit-died", tick: 1, id: dead.id, attackerId: "turret-1" }]));
+    session.frames.push(frame(2, [], [], [{ type: "unit-died", tick: 1, id: hornet.id, attackerId: "turret-1" }]));
     system.update(0);
     expect(root.visible).toBe(false);
     expect(system.select([hornet.id])).toBe(0);
@@ -1883,12 +1875,10 @@ describe("unit presentation timing", () => {
       target: behemoth.target,
     }]));
     system.update(0);
-    const dead = structuredClone(ghostrunner);
-    dead.health = 0;
-    session.frames.push(frame(3, [behemoth, dead], building, [{
+    session.frames.push(frame(3, [behemoth], building, [{
       type: "unit-died",
       tick: 2,
-      id: dead.id,
+      id: ghostrunner.id,
       attackerId: behemoth.id,
     }]));
     system.update(0.1);
@@ -1948,7 +1938,7 @@ describe("unit presentation timing", () => {
     expect(world.getObjectByName("Hornet projectile")).toBeDefined();
   });
 
-  test("reuses flash lights without shading inactive lights or dropping shot animations", () => {
+  test("keeps the number of lights fixed through a volley and still draws every shot", () => {
     const hornets = Array.from({ length: 12 }, (_, index) => ({
       ...unit("hornet"), id: `hornet-${index}`, facing: Math.PI / 2,
     }));
@@ -1974,8 +1964,6 @@ describe("unit presentation timing", () => {
     };
     const lights = world.children.filter((object) => object instanceof THREE.PointLight);
     const idleVisible = visibleLights();
-    expect(lights.filter((light) => light.name === "Muzzle flash light")
-      .every((light) => !light.visible)).toBe(true);
     const fire = (version: number) => {
       session.frames.push(frame(version, hornets, building, hornets.map((hornet) => ({
         type: "weapon-fired", tick: version - 1, attackerId: hornet.id,
@@ -1984,17 +1972,19 @@ describe("unit presentation timing", () => {
       }))));
       system.update(0.01);
     };
+    expect(lights.every((light) => light.intensity === 0)).toBe(true);
     fire(2);
-    expect(visibleLights()).toHaveLength(idleVisible.length + 8);
-    expect(lights.filter((light) => light.intensity > 0)).toHaveLength(8);
+    expect(visibleLights()).toEqual(idleVisible);
+    const lit = lights.filter((light) => light.intensity > 0).length;
+    expect(lit).toBeGreaterThan(0);
     expect(world.children.filter((child) => child instanceof THREE.Sprite)).toHaveLength(12);
     expect(world.children.filter((child) => child.name === "Hornet projectile")).toHaveLength(12);
     system.update(0.2);
     expect(visibleLights()).toEqual(idleVisible);
     expect(lights.every((light) => light.intensity === 0)).toBe(true);
     fire(3);
-    expect(visibleLights()).toHaveLength(idleVisible.length + 8);
-    expect(lights.filter((light) => light.intensity > 0)).toHaveLength(8);
+    expect(visibleLights()).toEqual(idleVisible);
+    expect(lights.filter((light) => light.intensity > 0)).toHaveLength(lit);
     system.dispose();
     expect(visibleLights()).toHaveLength(0);
   });

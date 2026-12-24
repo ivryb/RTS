@@ -308,6 +308,34 @@ const directApproachRadius = (unit: UnitState, target: DirectAttackTarget) => {
   const reach = unit.attackRange || MELEE_REACH;
   return maximum - Math.min(PATH_CLEARANCE, reach / 2);
 };
+/**
+ * Where to head for a target: a moving unit is met at the first point of its route where the
+ * attacker can have it in range as it comes by. Heading for where it stands now would leave the
+ * attacker a step short of it for as long as it runs.
+ */
+const meetingPoint = (attacker: UnitState, target: DirectAttackTarget): SimPoint => {
+  if (!isUnitTarget(target) || !target.moving) return target.position;
+  const range = directMaximumRange(attacker, target);
+  const stride = target.speed * SIMULATION_TICK_SECONDS;
+  const reach = attacker.speed * SIMULATION_TICK_SECONDS;
+  let ticks = 0;
+  let from = target.position;
+  // How far along the current leg of the route the target is after `ticks`.
+  let along = 0;
+  for (const waypoint of target.path) {
+    const length = distance(from, waypoint);
+    for (; along < length; along += stride, ticks += 1) {
+      const point = {
+        x: Math.round(from.x + (waypoint.x - from.x) * along / length),
+        z: Math.round(from.z + (waypoint.z - from.z) * along / length),
+      };
+      if (distance(attacker.position, point) - range <= reach * ticks) return point;
+    }
+    along -= length;
+    from = waypoint;
+  }
+  return from;
+};
 const groundApproachRadius = (unit: UnitState, targetDistance: number) => {
   const minimum = unit.attackMinRange ?? 0;
   const maximum = unit.attackRange ?? 0;
@@ -1434,6 +1462,7 @@ export class LocalUnitSimulation implements GameSimulation {
 
         if (!unit.path.length) {
           unit.moving = false;
+          if (unit.order === "move") unit.order = "idle";
           unit.attacking = unit.order === "attack" || unit.order === "attack-ground";
           const directTarget = unit.attackTargetId && this.directTarget(unit.attackTargetId);
           if (directTarget) unit.target = { ...directTarget.position };
@@ -1771,7 +1800,7 @@ export class LocalUnitSimulation implements GameSimulation {
       approachRadius,
       unit.radius * 2 + ATTACK_SEPARATION_GAP,
     )) return undefined;
-    return planApproachRing(unit, target.position, approachRadius, reservations, planner);
+    return planApproachRing(unit, meetingPoint(unit, target), approachRadius, reservations, planner);
   }
 
   private planAttackGroundPath(
@@ -1880,20 +1909,24 @@ export class LocalUnitSimulation implements GameSimulation {
         attacker.attacking = true;
         attacker.target = { ...target.position };
       } else {
-        if (this.tick % ATTACK_RETRY_TICKS === retrySlot(attacker.id)
-          && attacker.formationPosition) {
+        const adjusts = this.tick % ATTACK_RETRY_TICKS === retrySlot(attacker.id);
+        const slot = attacker.formationPosition;
+        if (adjusts && isUnitTarget(target)
+          && !(slot && distance(slot, meetingPoint(attacker, target)) <= range)) {
+          // The target has turned away from where this route meets it.
+          const path = this.planAttackPath(attacker, target, this.createPathPlanner(attacker));
+          if (path?.length) this.followAttackPath(attacker, target, path);
+        } else if (adjusts && attacker.formationPosition) {
           const blockers = [...this.units.values()].filter((unit) => unit.id !== attacker.id
             && unit.health > 0 && unit.pushable && !unit.moving
             && !routeIsClear(attacker.position, attacker.path, [unit], attacker.radius));
           if (blockers.length) {
             const path = this.createPathPlanner(attacker, blockers)
               .plan(attacker.position, attacker.formationPosition);
-            if (path?.length) {
-              attacker.path = path;
-              attacker.target = { ...path[0]! };
-            }
+            if (path?.length) attacker.path = path;
           }
         }
+        this.faceApproach(attacker, target);
         return;
       }
     }
@@ -1909,10 +1942,7 @@ export class LocalUnitSimulation implements GameSimulation {
       );
       if (!path) return;
       if (path.length) {
-        attacker.path = path;
-        attacker.formationPosition = { ...path.at(-1)! };
-        attacker.target = { ...path[0]! };
-        attacker.moving = true;
+        this.followAttackPath(attacker, target, path);
         return;
       }
       attacker.attacking = true;
@@ -1934,12 +1964,7 @@ export class LocalUnitSimulation implements GameSimulation {
         attacker.target = { ...target.position };
         return;
       }
-      if (!path.length) return;
-      attacker.path = path;
-      attacker.formationPosition = { ...path.at(-1)! };
-      attacker.target = { ...path[0]! };
-      attacker.moving = true;
-      attacker.attacking = false;
+      if (path.length) this.followAttackPath(attacker, target, path);
       return;
     }
     if (attacker.attackCooldownTicks > 0 || !this.isFacingTarget(attacker)) return;
@@ -1971,6 +1996,37 @@ export class LocalUnitSimulation implements GameSimulation {
     } else if (isUnitTarget(target)) this.damageUnit(attacker, target, attacker.attackDamage);
     else this.damageBuilding(attacker, target, attacker.attackDamage);
     attacker.attackCooldownTicks = attacker.attackIntervalTicks ?? 10;
+  }
+
+  private followAttackPath(attacker: UnitState, target: DirectAttackTarget, path: SimPoint[]) {
+    attacker.path = path;
+    attacker.formationPosition = { ...path.at(-1)! };
+    attacker.moving = true;
+    attacker.attacking = false;
+    this.faceApproach(attacker, target);
+  }
+
+  /**
+   * An attacker looks where it runs, and at a unit for the last steps to it: a fleeing target is
+   * in reach for a tick at a time, too short to stop and turn before striking.
+   */
+  private faceApproach(attacker: UnitState, target: DirectAttackTarget) {
+    const lastSteps = isUnitTarget(target) && attacker.path.length === 1
+      && distance(attacker.position, target.position)
+        <= directMaximumRange(attacker, target) + 2 * attacker.speed * SIMULATION_TICK_SECONDS;
+    attacker.target = { ...(lastSteps ? target.position : attacker.path[0]!) };
+  }
+
+  /**
+   * An idle unit fights back. One with orders, or told to hold its position, keeps to them, and
+   * artillery waits for the player because its blast also hurts its own side.
+   */
+  private retaliate(unit: UnitState, attackerId: string) {
+    const attacker = this.directTarget(attackerId);
+    if (!attacker || attacker.ownerId === unit.ownerId || unit.order !== "idle"
+      || unit.guardMode || !unit.attackDamage || unit.attackGroundRadius) return;
+    unit.order = "attack";
+    unit.attackTargetId = attacker.id;
   }
 
   private resolveDirectImpacts() {
@@ -2049,8 +2105,8 @@ export class LocalUnitSimulation implements GameSimulation {
         continue;
       }
       this.pendingGroundImpacts.splice(index, 1);
-      const attacker = this.units.get(impact.attackerId);
-      if (!attacker) continue;
+      // A volley outlives the Behemoth that fired it.
+      const attacker = { id: impact.attackerId };
       for (const unit of [...this.units.values()].sort(compareIds)) {
         if (unit.health <= 0 || distance(unit.position, impact.target) > impact.radius) continue;
         this.damageUnit(attacker, unit, impact.damage);
@@ -2109,10 +2165,13 @@ export class LocalUnitSimulation implements GameSimulation {
       amount: damage,
       health,
     });
-    if (health > 0) return;
+    if (health > 0) {
+      this.retaliate(target, attacker.id);
+      return;
+    }
     this.stop(target);
-    target.cargoTitanium = 0;
     this.events.push({ type: "unit-died", tick: this.tick, id: target.id, attackerId: attacker.id });
+    this.units.delete(target.id);
   }
 
   private damageBuilding(attacker: CombatAttacker, target: BuildingState, amount: number) {

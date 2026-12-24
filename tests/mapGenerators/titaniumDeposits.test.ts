@@ -1,13 +1,14 @@
 import {expect,test} from 'bun:test';
-import {generateMapLayout,type PlayerCount} from '../../src/mapGenerators';
+import type {PlayerCount} from '../../src/mapGenerators';
 import {createBiomeTerrain} from '../../src/mapGenerators/biomeTerrain';
 import {createTitaniumDeposits} from '../../src/mapGenerators/titaniumDeposits';
 import {inspectRoutes} from '../../src/mapGenerators/navigation';
 import {sampleMapField} from '../../src/mapGenerators/sampling';
+import {sharedLayout} from '../generatedMaps';
 
 for(const [players,seed] of [[2,77],[2,56204],[4,77],[4,56204],[6,77],[6,56204]] satisfies [PlayerCount,number][])
 test(`${players} players, seed ${seed}: titanium leaves Command Centers, entrances and alternate routes accessible`,()=>{
-  const source=generateMapLayout({generator:'multiplayer',seed,players});
+  const source=sharedLayout(seed,players);
   const {layout}=createBiomeTerrain(source);
   const originalBlocked=layout.blocked.slice();
   const {deposits,blocked}=createTitaniumDeposits(layout);
@@ -46,7 +47,7 @@ test(`${players} players, seed ${seed}: titanium leaves Command Centers, entranc
 });
 
 test('titanium placement is deterministic, with no mutable resource state shared between calls',()=>{
-  const layout=generateMapLayout({generator:'multiplayer',seed:56204,players:4});
+  const layout=sharedLayout(56204,4);
   const first=createTitaniumDeposits(layout),second=createTitaniumDeposits(layout);
   expect(first).toEqual(second);
   expect(first.deposits).not.toBe(second.deposits);

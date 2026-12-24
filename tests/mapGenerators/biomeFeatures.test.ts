@@ -1,14 +1,15 @@
 import {expect,test} from 'bun:test';
-import {generateMapLayout,createTerrainBiomes,type PlayerCount} from '../../src/mapGenerators';
+import {createTerrainBiomes,type PlayerCount} from '../../src/mapGenerators';
 import {createBiomeFeatures} from '../../src/mapGenerators/biomeFeatures';
 import {inspectRoutes} from '../../src/mapGenerators/navigation';
 import {createBiomeTerrain} from '../../src/mapGenerators/biomeTerrain';
 import {createTitaniumDeposits} from '../../src/mapGenerators/titaniumDeposits';
 import {sampleMapField} from '../../src/mapGenerators/sampling';
+import {sharedLayout} from '../generatedMaps';
 
 for(const [players,seed] of [[2,77],[2,56204],[4,77],[4,56204],[6,77],[6,56204]] satisfies [PlayerCount,number][])
 test(`${players} players, seed ${seed}: vegetation and titanium preserve sites and center bypass routes`,()=>{
-  const source=generateMapLayout({generator:'multiplayer',seed,players});
+  const source=sharedLayout(seed,players);
   const originalHeights=source.heights.slice(),originalBlocked=source.blocked.slice(),originalRock=source.rockEdges.slice();
   const biomes=createTerrainBiomes(source),terrain=createBiomeTerrain(source),layout=terrain.layout;
   const features=createBiomeFeatures(layout,biomes,terrain);

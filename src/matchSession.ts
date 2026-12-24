@@ -35,6 +35,10 @@ export interface CommandSubmission {
 }
 
 export interface MatchSession {
+  /** Settles once the match can start. A session without it can start at once. */
+  readonly ready?: Promise<void>;
+  /** Starts the match clock, for a session whose clock runs on its own. */
+  start?(): void;
   submit(command: PlayerCommand): CommandSubmission;
   advance(deltaSeconds: number): void;
   readFrame(afterVersion: number): MatchFrame | undefined;
@@ -156,9 +160,12 @@ export type LocalWorkerMessage =
     terrain?: ConstructionTerrain;
     options?: SimulationOptions;
   }
+  | { type: "start" }
   | ClientMatchMessage;
 
+/** Runs the match in a Worker. Its clock stands still until `start`, so loading costs no match time. */
 export class WorkerMatchSession implements MatchSession {
+  readonly ready: Promise<void>;
   private sequence = 0;
   private readonly frames: MatchFrame[];
   private latestVersion = 1;
@@ -179,7 +186,14 @@ export class WorkerMatchSession implements MatchSession {
       titaniumDeposits: options?.titaniumDeposits ?? [],
       playerTitanium: {},
     }];
+    let settleReady = () => {};
+    this.ready = new Promise((resolve, reject) => {
+      settleReady = resolve;
+      this.worker.onerror = (event) => reject(new Error(`The match failed to start: ${event.message}`));
+    });
     this.worker.onmessage = ({ data }: MessageEvent<ServerMatchMessage>) => {
+      // The Worker reports its first frame once it has built the navigation mesh.
+      settleReady();
       if (data.type === "frame" && data.frame.version > this.latestVersion) {
         this.latestVersion = data.frame.version;
         this.frames.push(data.frame);
@@ -196,6 +210,10 @@ export class WorkerMatchSession implements MatchSession {
       terrain,
       options,
     } satisfies LocalWorkerMessage);
+  }
+
+  start() {
+    this.worker.postMessage({ type: "start" } satisfies LocalWorkerMessage);
   }
 
   submit(command: PlayerCommand): CommandSubmission {

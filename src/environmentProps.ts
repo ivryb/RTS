@@ -13,6 +13,31 @@ const modelUrls = [
   new URL('../assets/models/terrain/rooibos.glb', import.meta.url),
 ];
 
+/**
+ * Lights every blade as the ground it stands on. The blades point their normals sideways, and the
+ * renderer flips the normal of a face seen from behind, so half of a bed faced away from the sun
+ * and turned black.
+ */
+function lightAsGroundCover(grass: THREE.Object3D) {
+  grass.traverse(child => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const normals = child.geometry.getAttribute('normal');
+    const up = new THREE.Vector3().copy(THREE.Object3D.DEFAULT_UP)
+      .applyQuaternion(child.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const normal = new THREE.Vector3();
+    for (let index = 0; index < normals.count; index++) {
+      normal.fromBufferAttribute(normals, index).lerp(up, .8).normalize();
+      normals.setXYZ(index, normal.x, normal.y, normal.z);
+    }
+    const material: THREE.Material = child.material;
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    };
+    material.customProgramCacheKey = () => 'ground-cover';
+  });
+}
+
 /** Instance the approved rocks and vegetation; callers own readiness and disposal. */
 export function createEnvironmentProps(environment: ReturnType<typeof createTerrainEnvironment>) {
   const { layout, features } = environment;
@@ -116,8 +141,10 @@ export function createEnvironmentProps(environment: ReturnType<typeof createTerr
     scatter(sources.tree, vegetation, features.trees, {normalizeByHeight:true});
     const shrubs=[...variants(sources.rooibos),...variants(sources.shrub)];
     shrubs.forEach((mesh, index, all) => scatter(mesh, vegetation, features.shrubs.filter((_, i) => i % all.length === index), {normalizeByHeight:true,castShadow:false}));
+    lightAsGroundCover(sources.grass);
     variants(sources.grass).forEach((mesh, index, all) => scatter(mesh, vegetation, features.grass.filter((_, i) => i % all.length === index), {
-      normalizeByHeight:true, alignToGround:true,
+      // Blades this low only speckle each other with shadow, for a second draw of every bed.
+      normalizeByHeight:true, alignToGround:true, castShadow:false,
       // Low grass should read as walkable cover. Keep the full root spread:
       // shrinking entire patches reopens gaps and separates them into tufts.
       verticalScale:p=>.6*(.45+.55*THREE.MathUtils.smoothstep(sampleMapField(layout,features.oasisMoisture,p.x,p.z),.10,.28)),

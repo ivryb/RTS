@@ -31,7 +31,7 @@ Each manifest records capture hashes, source snapshots, asset hashes, browser/re
 
 Follow the [visual review contract](../../docs/terrain_generation.md#visual-review) before accepting a candidate. The [5 October recovery](../../art/workbench/renders/terrain-playground/baselines/approved-2026-10-05/README.md) holds original approved-scene evidence and recovered source, with explicit gaps that prevent calling it a complete runnable baseline.
 
-`bun run preview:capture:terrain-hub` adds route plans, supported player counts and mobile/control checks. The older `capture-contact.mjs`, `capture-cliffs.mjs`, `capture-sediment.mjs` and `capture-summits.mjs` explicitly inspect **Old terrain** and overwrite exploratory files; they are not New-terrain acceptance evidence. Other map-family generators remain in source and regression tests, not as extra hub choices.
+`bun run preview:capture:terrain-hub` adds route plans, supported player counts and mobile/control checks. The older `capture-contact.mjs`, `capture-cliffs.mjs`, `capture-sediment.mjs` and `capture-summits.mjs` explicitly inspect **Old terrain** and overwrite exploratory files; they are not New-terrain acceptance evidence.
 
 ## Rendering and profiling
 

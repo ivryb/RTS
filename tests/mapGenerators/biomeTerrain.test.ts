@@ -1,11 +1,12 @@
 import {expect,test} from 'bun:test';
-import {generateMapLayout,type PlayerCount} from '../../src/mapGenerators';
+import type {PlayerCount} from '../../src/mapGenerators';
 import {createBiomeTerrain} from '../../src/mapGenerators/biomeTerrain';
 import {inspectRoutes} from '../../src/mapGenerators/navigation';
+import {sharedLayout} from '../generatedMaps';
 
 for(const [players,seed] of [[2,77],[2,56204],[4,77],[4,56204],[6,77],[6,56204]] satisfies [PlayerCount,number][])
 test(`${players} players, seed ${seed}: sculpted biome terrain keeps pads, entrances and alternate routes`,()=>{
-  const source=generateMapLayout({generator:'multiplayer',seed,players});
+  const source=sharedLayout(seed,players);
   const originalHeights=source.heights.slice(),originalBlocked=source.blocked.slice(),originalRock=source.rockEdges.slice();
   const {layout,talus}=createBiomeTerrain(source);
   const bases=layout.sites.filter(site=>site.role==='base'),row=layout.cells+1,step=layout.size/layout.cells;
@@ -38,22 +39,16 @@ test(`${players} players, seed ${seed}: sculpted biome terrain keeps pads, entra
   expect(source.rockEdges).toEqual(originalRock);
 });
 
-test('the optional sculpted surface is deterministic and leaves non-regional families unchanged',()=>{
-  const source=generateMapLayout({generator:'multiplayer',seed:56204,players:4});
+test('the optional sculpted surface is deterministic',()=>{
+  const source=sharedLayout(56204,4);
   const first=createBiomeTerrain(source),second=createBiomeTerrain(source);
   expect(first.layout.heights).toEqual(second.layout.heights);
   expect(first.layout.blocked).toEqual(second.layout.blocked);
   expect(first.talus).toEqual(second.talus);
-  const other=generateMapLayout({generator:'mesas',seed:77,players:2});
-  const unchanged=createBiomeTerrain(other);
-  expect(unchanged.layout.heights).toEqual(other.heights);
-  expect(unchanged.layout.blocked).toEqual(other.blocked);
-  expect(unchanged.layout.rockEdges).toEqual(other.rockEdges);
-  expect(unchanged.talus.some(Boolean)).toBe(false);
 });
 
 test('talus from a higher mountain foot does not stamp a cliff onto the lower terrace',()=>{
-  const source=generateMapLayout({generator:'multiplayer',seed:56204,players:4});
+  const source=sharedLayout(56204,4);
   const {layout}=createBiomeTerrain(source),row=layout.cells+1,step=layout.size/layout.cells;
   let uplift=0,edge=0;
   // The curved terrace beside Base C previously acquired a straight,

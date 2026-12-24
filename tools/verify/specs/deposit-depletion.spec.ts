@@ -18,8 +18,8 @@ test("a Titanium Deposit that a Scout Drone mines out turns into its depleted ro
   expect(opening.titaniumDeposits.every((deposit) => deposit.shown === "full")).toBe(true);
 
   // Order: select the Scout, then right-click the rock. The ray has to meet the model, so try a few heights.
-  await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 1), [nearest.x, nearest.z] as const);
   await clickEntity(page, scoutId);
+  await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 1), [nearest.x, nearest.z] as const);
   for (const height of [1.2, 0.5, 2]) {
     await clickWorld(page, nearest.x, nearest.z, { y: height, button: "right" });
     if (await waitForSnapshot(page, (snap) => scoutIn(snap).order === "gather", 4_000).then(() => true, () => false)) break;

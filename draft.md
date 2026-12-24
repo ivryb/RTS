@@ -80,7 +80,7 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 ### Current controls and presentation
 
 - Left click or drag to select. Shift adds to the selection.
-- Right click moves, attacks, harvests ore, resumes construction, or sets a rally point.
+- Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
 - `A`, `B`, `M`, and `S` select attack, build, move, and stop actions.
 - Selection rings, range boundaries, health bars, projectiles, and animations present authoritative state without deciding outcomes.
 
@@ -92,7 +92,7 @@ The game uses seeded Shifting Frontiers from the terrain hub, including shared r
 
 The current encounter uses six-player terrain for a local 1v1 combat proof. The enemy occupies the nearest expansion instead of another player start, keeping combat testing nearby. All units, including Scout Drones and Hornets, obey ground routes around mountains and across usable ramps. Rendering and Recast share the elevation mesh and blocked-rock mask.
 
-Other map families remain available in the [terrain hub](prototypes/terrain-playground/README.md). Roads, water, ruins and vegetation remain planned match layers. See [terrain generation](docs/terrain_generation.md) for ownership and validation.
+Roads, water, ruins and vegetation remain planned match layers. See [terrain generation](docs/terrain_generation.md) for ownership and validation.
 
 ### Current technical shape
 
@@ -118,7 +118,6 @@ The next goal is a repeatable match against a basic strategic AI. It should add:
 - Roads, water, and resource-driven expansion
 - Strategic AI that can build, produce, defend, scout, and attack
 - Six to eight combat units introduced in small batches
-- Persistent control groups and production rallying
 - One clear victory condition based on Command Centers
 
 The slice succeeds when fighting the AI for ten to fifteen minutes produces meaningful scouting, expansion, army composition, and attack decisions.

@@ -2,10 +2,19 @@
 
 ## Runtime flow
 
-`index.html` loads `src/main.ts`, which creates the map, renderer, input system, and match session.
+`index.html` paints the loading screen and loads `src/main.ts`, which owns the renderer, input and the loading of a match.
+
+A match loads in the stages the screen names, each finished before the next is shown:
+
+1. **Generating terrain.** `src/mapLoader.ts` runs `generateMap` in a Web Worker and keeps the latest map, so restarting a match reuses it.
+2. **Downloading assets.** `createWorld` starts every model and texture the match can draw; `src/loadingScreen.ts` counts the files.
+3. **Building navigation.** `matchWorker` has been building the navigation mesh since the world was created; this waits for its first frame.
+4. **Preparing shaders.** `UnitSystem.prepareRendering` compiles and draws everything the match can show, a part at a time, and lets the page paint in between.
+
+Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. Until then nothing else draws the scene.
 
 ```text
-mouse and keyboard
+mouse, keyboard and touch
         |
         v
     unitInput
@@ -20,6 +29,8 @@ WorkerMatchSession ---> matchWorker ---> LocalUnitSimulation
 ```
 
 `src/sim/` owns commands, movement, harvesting, cargo, Titanium stockpiles, construction, production, combat, and victory. It runs on fixed ticks and does not depend on Three.js or browser input. `src/matchSession.ts` is the boundary between the renderer and either a local worker or a future remote match server.
+
+`src/unitInput.ts` turns clicks, taps and keys into selections and orders; `src/camera.ts` owns every way of moving the view, including two-finger gestures and telling a trackpad from a mouse wheel. One finger pans unless `UnitInput` needs it, for an armed order or a box selection; `DEFAULT_TOUCH_DRAG` picks which comes first.
 
 Three.js owns presentation only. Projectiles, animations, health bars, selection state, and effects visualize authoritative state and events without deciding gameplay outcomes.
 

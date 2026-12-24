@@ -158,9 +158,7 @@ describe("Scout titanium harvesting", () => {
     until(sim, () => (worker(sim).cargoTitanium ?? 0) >= 6);
     const remaining = sim.depositSnapshot()[0]!.amount;
     sim.dispatch("enemy", { type: "attack", unitIds: ["attacker"], targetId: "scout" });
-    until(sim, () => worker(sim).health === 0);
-    expect(worker(sim).cargoTitanium).toBe(0);
-    expect(worker(sim).harvest).toBeUndefined();
+    until(sim, () => !sim.snapshot().some(({ id }) => id === "scout"));
     expect(sim.titaniumSnapshot().player ?? 0).toBe(0);
     expect(sim.depositSnapshot()[0]!.amount).toBeLessThanOrEqual(remaining);
   });
