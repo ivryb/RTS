@@ -16,8 +16,8 @@ test("a mining Scout Drone fires a laser at the rock, and stops it to haul or on
     Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0]!;
 
   // Order: select the Scout, then right-click the rock. The ray has to meet the model, so try a few heights.
-  await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 1), [deposit.x, deposit.z] as const);
   await clickEntity(page, scoutId);
+  await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 1), [deposit.x, deposit.z] as const);
   const gathering = (snap: MatchSnapshot) => scoutIn(snap).order === "gather";
   for (const height of [1.2, 0.5, 2]) {
     await clickWorld(page, deposit.x, deposit.z, { y: height, button: "right" });

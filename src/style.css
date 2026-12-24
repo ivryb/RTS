@@ -19,6 +19,13 @@ html, body {
   margin: 0;
   overflow: hidden;
   background: #000;
+  overscroll-behavior: none;
+  /* The page is a game: no text selection, callouts or tap flashes under a finger. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 button, select, input {
@@ -71,15 +78,24 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   top: 0;
   left: 0;
   right: 0;
+  z-index: 5;
   height: 46px;
-  display: flex;
+  /* The clock keeps the middle until the sides need the room, then gives way instead of overlapping. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   padding: 0 22px;
   background: linear-gradient(#111, rgb(14 14 14 / 92%));
   border-bottom: 1px solid #505050;
   box-shadow: 0 2px 12px #0005;
-  user-select: none;
+}
+
+.match-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 22px;
 }
 
 .wordmark {
@@ -92,9 +108,10 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   font-weight: 400;
 }
 
-.match-mode, .force-count {
+.force-count {
   color: #aaa;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .force-count strong {
@@ -103,22 +120,14 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
 }
 
 #match-clock {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-}
-
-.force-count {
-  margin-left: 0;
 }
 
 .titanium-stockpile {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-left: auto;
   font-size: 12px;
   color: #aaa;
   font-variant-numeric: tabular-nums;
@@ -161,25 +170,80 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   color: #d3c7a8;
 }
 
-.settings {
+.match-bar details {
+  position: relative;
   font-size: 12px;
-  z-index: 6;
+  color: #ddd;
 }
 
-.settings summary {
+.match-bar summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
   padding: 8px 0 8px 14px;
   border-left: 1px solid #444;
 }
 
-.settings-panel {
+.match-bar summary::-webkit-details-marker {
+  display: none;
+}
+
+.match-bar summary svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The key hint is already a question mark; the icon takes over where the hint is dropped. */
+.help summary svg {
+  display: none;
+}
+
+.settings-panel, .help-panel {
   position: absolute;
-  top: 54px;
-  right: 14px;
-  width: 300px;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(330px, calc(100vw - 24px));
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
   padding: 18px;
   background: #171717;
   border: 1px solid #555;
   box-shadow: 0 12px 36px #0008;
+}
+
+.help-panel dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 16px;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.help-panel dt { color: #f1f1ef; white-space: nowrap; }
+.help-panel dd { margin: 0; color: #b5b5b5; }
+.for-touch { display: none !important; }
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.settings-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.settings select {
+  min-height: 32px;
+  background: #262626;
+  color: inherit;
+  border: 1px solid #555;
+  padding: 5px;
 }
 
 .ground-controls {
@@ -198,9 +262,6 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   min-width: 0;
   margin-left: auto;
   max-width: 190px;
-  background: #262626;
-  border: 1px solid #555;
-  padding: 5px;
 }
 
 .ground-controls input {
@@ -220,7 +281,7 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   margin-bottom: 14px;
 }
 
-.settings button, .match-outcome button {
+.settings button, .match-outcome button, #confirm-restart {
   background: #e3e3df;
   color: #101010;
   border: 1px solid white;
@@ -258,17 +319,48 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   margin-top: 4px;
 }
 
-.unit-panel {
+.command-dock {
   position: fixed;
   left: 18px;
   bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.command-dock > * {
+  pointer-events: auto;
+}
+
+.box-select {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #ddd;
+  font-size: 12px;
+}
+
+.box-select svg { width: 20px; height: 20px; }
+
+.box-select[aria-pressed=true] {
+  background: #e3e3df;
+  border-color: #fff;
+  color: #101010;
+}
+
+.unit-panel {
   width: min(740px, calc(100vw - var(--map-size) - 54px));
   display: flex;
   align-items: stretch;
   background: var(--panel);
   border: 1px solid var(--line);
   color: #eee;
-  user-select: none;
 }
 
 .selection-summary {
@@ -465,6 +557,13 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   text-shadow: 0 1px 3px #000;
 }
 
+/* Training time, across from its key. */
+.action-grid small {
+  right: auto;
+  left: 4px;
+  color: #cfcfcf;
+}
+
 .production-queue {
   display: grid;
   grid-template-columns: repeat(2, 36px);
@@ -491,9 +590,6 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
 }
 
 .empty-selection {
-  position: fixed;
-  left: 18px;
-  bottom: 18px;
   width: 355px;
   height: 110px;
   display: flex;
@@ -534,7 +630,6 @@ body:has(.unit-panel:not([hidden])) .empty-selection {
   border: 1px solid var(--line);
   border-top-color: #868686;
   box-shadow: 0 8px 30px #0007;
-  user-select: none;
 }
 
 .minimap-heading, .minimap-legend {
@@ -573,51 +668,6 @@ body:has(.unit-panel:not([hidden])) .empty-selection {
   font-variant-numeric: tabular-nums;
 }
 
-.help {
-  position: relative;
-  z-index: 6;
-  font-size: 12px;
-  color: #ddd;
-}
-
-.help summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  list-style: none;
-  padding: 8px 0 8px 14px;
-  border-left: 1px solid #444;
-}
-
-.help summary::-webkit-details-marker {
-  display: none;
-}
-
-.help summary::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-}
-
-.help[open] summary::before {
-  transform: rotate(45deg);
-}
-
-.help p {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  margin: 0;
-  width: 285px;
-  padding: 16px;
-  background: #111f;
-  border: 1px solid #555;
-  line-height: 1.9;
-}
-
 kbd {
   font-family: inherit;
 }
@@ -625,7 +675,35 @@ kbd {
 .help kbd {
   padding: 0 4px;
   border: 1px solid #777;
-  margin-left: 14px;
+}
+
+.restart-confirm {
+  width: min(340px, calc(100vw - 32px));
+  padding: 22px;
+  background: #161616;
+  border: 1px solid #888;
+  color: #eee;
+  box-shadow: 0 20px 70px #0009;
+}
+
+.restart-confirm::backdrop { background: #0005; }
+.restart-confirm strong { font-size: 16px; font-weight: 600; }
+.restart-confirm p { margin: 8px 0 20px; color: #bbb; font-size: 13px; }
+.restart-confirm div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.restart-confirm button {
+  min-height: 44px;
+  font-size: 13px;
+}
+
+#keep-playing {
+  background: #2b2b2b;
+  border: 1px solid #666;
+}
+
+.restart-confirm kbd {
+  margin-left: 6px;
+  opacity: .6;
 }
 
 .match-outcome {
@@ -671,84 +749,127 @@ kbd {
     height: 86px;
     flex-basis: 64px;
   }
-  .selection-summary {
-    padding: 12px;
-  }
   .action-grid {
     grid-template-columns: repeat(4, 52px);
-    grid-template-rows: repeat(3, 48px);
-    padding: 8px;
   }
-  .unit-card {
-    gap: 10px;
+  .match-bar {
+    gap: 12px;
+    padding: 0 14px;
   }
-  .match-mode {
+  .match-status {
+    gap: 12px;
+  }
+}
+
+/* A finger needs 44 px. Compact windows get the same sizes, since most of them are touch screens. */
+@media (pointer: coarse), (max-width: 1000px) {
+  .match-bar summary {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+  .match-bar summary kbd {
     display: none;
   }
+  .help summary svg {
+    display: block;
+  }
+  .settings button, .settings select, .match-outcome button {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .for-touch { display: grid !important; }
+  .for-mouse { display: none !important; }
+  .box-select { display: flex; }
+  .action-grid {
+    grid-template-columns: repeat(4, 60px);
+    grid-template-rows: repeat(3, 52px);
+  }
+  .action-grid span { font-size: 10px; }
+  .production-queue { grid-template-columns: repeat(2, 44px); }
+  .production-slot { width: 44px; height: 44px; }
+  /* Key hints mean nothing without a keyboard. */
+  .action-grid kbd, .match-outcome kbd, .restart-confirm kbd { display: none; }
+}
+
+@media (pointer: fine) {
+  .action-grid [data-deselect] { display: none; }
 }
 
 @media (max-width: 700px) {
   :root {
     --map-size: 152px;
   }
-  .match-bar {
-    padding: 0 12px;
-    gap: 12px;
-  }
   .wordmark {
     font-size: 14px;
+    letter-spacing: .08em;
+  }
+  .match-bar summary span, .titanium-label, .force-count {
+    display: none;
+  }
+  .match-status { gap: 6px; }
+  .match-bar details { position: static; }
+  .settings-panel, .help-panel {
+    top: 54px;
+    right: 8px;
+    width: min(330px, calc(100vw - 16px));
   }
   .objective {
-    left: 0;
-    padding-left: 12px;
     top: 54px;
+    padding: 6px 12px;
+    max-width: calc(100vw - var(--map-size) - 16px);
   }
-  .objective div > span {
+  .objective-mark, .objective div > span {
     display: none;
   }
   .objective strong {
-    max-width: 245px;
     font-size: 11px;
   }
-  .unit-panel {
-    left: 8px;
-    bottom: 8px;
-    width: calc(100vw - 16px);
-
-  }
+  /* The minimap moves up so the commands can have the full width under the thumbs. */
   .minimap-panel {
+    top: 54px;
     right: 8px;
-    bottom: 226px;
+    bottom: auto;
   }
   .minimap-heading {
-    padding: 6px 8px;
+    display: none;
   }
   .minimap-legend {
+    flex-wrap: wrap;
+    justify-content: flex-start;
     padding: 6px;
-    gap: 3px;
+    gap: 3px 8px;
     font-size: 8px;
   }
-  .help {
-    margin-left: auto;
+  .command-dock {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+  }
+  .unit-panel {
+    width: 100%;
+    flex-direction: column;
   }
   .empty-selection {
-    left: 8px;
-    bottom: 8px;
-    width: calc(100vw - 16px);
+    width: 100%;
+    height: auto;
+    padding: 14px;
   }
   .action-grid {
-    grid-template-columns: repeat(4, 43px);
-    grid-template-rows: repeat(3, 44px);
-    gap: 3px;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(3, 46px);
     padding: 6px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
+  .action-grid span { font-size: 10px; }
   .unit-portrait, .building-emblem {
     width: 48px;
-    height: 68px;
+    height: 56px;
     flex-basis: 48px;
-  }
-  .unit-card > div:last-child {
-    min-width: 0;
   }
   .unit-card strong {
     font-size: 13px;
@@ -756,18 +877,17 @@ kbd {
   .unit-card span {
     font-size: 10px;
   }
-  .force-count {
-    display: none;
-  }
-  .titanium-label {
-    display: none;
-  }
-  .titanium-stockpile {
-    gap: 4px;
-  }
-  .settings {
-    margin-left: 0;
-  }
+}
+
+/* A phone on its side: the bar and the panels are all the height there is. */
+@media (max-height: 480px) {
+  :root { --map-size: 190px; }
+  .minimap-heading, .objective div > span { display: none; }
+  .minimap-panel, .command-dock { bottom: 8px; }
+  .minimap-legend { padding: 5px 8px; }
+  .objective { top: 50px; padding-block: 6px; }
+  .action-grid { grid-template-rows: repeat(3, 46px); }
+  .empty-selection { height: auto; padding: 12px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -790,6 +910,8 @@ kbd {
 .action-grid [data-action="build"], .action-grid [data-set-rally] { grid-area: 2 / 1; }
 .action-grid [data-build-kind="turret"] { grid-area: 3 / 1; }
 .action-grid [data-build-kind="command-center"] { grid-area: 3 / 2; }
+.action-grid [data-cancel], .action-grid [data-deselect] { grid-area: 3 / 4; }
+.action-grid [data-cancel] { border-color: #a9a9a9; }
 .action-grid [data-action^="attack"] svg { color: var(--attack-color); }
 .action-grid [data-action^="attack"][aria-pressed=true] { border-color: var(--attack-color); }
 .action-grid [data-action^="attack"][aria-pressed=true]::after { background: var(--attack-color); }
@@ -804,6 +926,7 @@ kbd {
 }
 
 .minimap-hostile { color: var(--attack-color); }
+.minimap-ore { color: var(--ore-color); }
 
 
 .unit-roster:has(.unit-card:nth-child(2)) {

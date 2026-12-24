@@ -12,6 +12,10 @@ type WorkerScope = {
 };
 
 const scope = globalThis as unknown as WorkerScope;
+// Surface rejections from async onmessage handlers to worker.onerror so loading fails instead of hanging.
+globalThis.addEventListener("unhandledrejection", (event) => {
+  throw (event as PromiseRejectionEvent).reason;
+});
 let simulation: LocalUnitSimulation | undefined;
 let playerId = "";
 let version = 0;
@@ -63,16 +67,17 @@ scope.onmessage = async ({ data }) => {
     playerId = data.playerId;
     simulation?.dispose();
     simulation = new LocalUnitSimulation(data.units, data.buildings, data.terrain, data.options);
-    previousTime = performance.now();
-    accumulator = 0;
     publishFrame();
-    timer ??= setInterval(pump, 25);
     return;
   }
   if (!simulation) return;
+  if (data.type === "start") {
+    previousTime = performance.now();
+    accumulator = 0;
+    timer ??= setInterval(pump, 25);
+    return;
+  }
   const result = simulation.dispatch(playerId, data.command);
   scope.postMessage({ type: "command-result", result });
   if (result.accepted && !result.duplicate) publishFrame();
 };
-
-void timer;

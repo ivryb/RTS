@@ -23,13 +23,13 @@ run without other benchmarks or tests to reduce interference. CPU sampling adds
 overhead, so use it for attribution rather than headline frame timings.
 
 The first-combat regression came from muzzle flashes changing the number of point
-lights in Three.js shader variants. Startup now compiles and draws all nine supported
-flash-light counts (zero through eight), including effect, wreck and death-effect materials.
-Inactive flash lights are hidden, so they do not add per-pixel lighting work during
-play. Eight flashes may illuminate surfaces simultaneously; all projectiles and
-flash sprites still render. Preparing these variants costs startup time and shader
-memory instead of interrupting combat. Prepared pooled effects regain their normal
-frustum culling after warmup.
+lights in Three.js shader variants. The number of lights is now fixed: two flash lights
+stay in the scene at intensity 0 between shots, so each material has one variant and none
+compiles during play. Every lit pixel pays for each of them, so there are only two; in a
+larger volley the remaining flashes draw their sprites without lighting the ground.
+Startup compiles and draws each part of the world once, a part at a time, including effect,
+wreck and death-effect materials. Prepared pooled effects regain their normal frustum
+culling after warmup.
 
 Artillery buffers upload only active or changed portions; empty particle systems
 and unused scorch slots have zero draw ranges. Regression tests cover simultaneous
@@ -50,7 +50,8 @@ Seed 77, 1440 × 900, Chromium/ANGLE Metal on Apple M2; no CPU sampling:
 | Main-thread tasks over 50 ms | 4 | 0 | 0 |
 | Buffer uploads per captured frame | 10.2 | 2.2 | 2.3 |
 
-These are individual local captures, not hardware-independent thresholds. The final
+The last column is the version before the light count was fixed at two (2026-12-22), which has
+not been measured on the M2 yet. These are individual local captures, not hardware-independent thresholds. The final
 approach was measured twice: p95 was 17.4–17.6 ms and the longest frame was
 17.7–17.8 ms. Total navigation-to-ready time was 2.52 seconds in the confirming run;
 this includes loading and is not a measurement of added shader-preparation time.
@@ -68,6 +69,33 @@ simulation tests). Browser checks cover selection/movement, Scout training, the
 unit preview, and artillery effects. The 400-unit local Worker prototype benchmark
 also ran after fixing its missing spawn-factory return; simulation ticks had a
 6.145 ms 95th percentile in that run.
+
+## First load
+
+With the production build served by `bunx vite preview --port 4173`:
+
+```sh
+node tools/verify/measure-load.mjs <label>
+```
+
+It loads seed 77 in a fresh browser and reports when each loading stage began, when the match
+became playable, how long the page was blocked, how many shader programs compiled, what the
+match clock read, and how long a restart takes. Reports and screenshots go to
+`art/workbench/verify/first-load/`.
+
+Seed 77 at 1440 × 900 on Boat, which draws in software (2026-12-22). Two loads of each version,
+taken in turn on one machine; the first load on a freshly started machine is much slower for
+either version, so discard it.
+
+| Metric | One blocking load | Staged load |
+| --- | ---: | ---: |
+| Match playable after | 13.8 s, 14.7 s | 6.4 s, 7.1 s |
+| Longest block of the page | 8.1 s, 8.6 s | 1.1 s, 1.2 s |
+| Total time blocked | 13.0 s, 14.0 s | 2.7 s, 2.9 s |
+| Shader programs compiled | 364 | 43 |
+| Restart of the same seed | 12.2 s, 12.9 s | 4.5 s |
+
+The longest block left is the first draw of the terrain, which also uploads its textures.
 
 ## Mining laser check
 

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createCombatProofEncounter } from "../src/combatProofEncounter";
-import { generateMap } from "../src/map";
+import { sharedMap } from "./generatedMaps";
 import { constructionPlacementIsValid } from "../src/sim/construction";
 import { toSimPoint } from "../src/sim/units";
 
 describe("combat proof encounter", () => {
   test("places the enemy on the nearby expansion in the six-player map", () => {
-    const map = generateMap(77, 6);
+    const map = sharedMap(77, 6);
     const encounter = createCombatProofEncounter(map);
 
     expect(map.layout.playerCount).toBe(6);
@@ -54,7 +54,7 @@ describe("combat proof encounter", () => {
 
   test("keeps both initial bases on valid terrain across deterministic maps", () => {
     for (const seed of [1, 7, 77, 777]) {
-      const map = generateMap(seed, 6);
+      const map = sharedMap(seed, 6);
       const encounter = createCombatProofEncounter(map);
       const buildings = encounter.buildings.map((building) => ({
         position: toSimPoint(building.x, building.z),
@@ -76,6 +76,17 @@ describe("combat proof encounter", () => {
           units,
         )).toBe(true);
       });
+
+      // The camera looks at the door, so units on that side of the building are in plain view.
+      const base = encounter.buildings.find(({ id }) => id === "local-command-center")!;
+      const squad = encounter.units.filter(({ ownerId }) => ownerId === "local-player");
+      for (const unit of squad) {
+        const towardCamera = (unit.x - base.x + unit.z - base.z) * Math.SQRT1_2;
+        expect(towardCamera).toBeGreaterThan(base.radius + unit.radius);
+        expect(constructionPlacementIsValid(
+          map, "turret", toSimPoint(unit.x, unit.z), [], [], map.titaniumDeposits,
+        )).toBe(true);
+      }
     }
   }, 30_000);
 });

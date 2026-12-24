@@ -21,7 +21,7 @@ export interface PalmSpawn extends MapPoint {
 }
 
 export type { TerrainSurface } from "./terrainWalkability";
-export { MAP_SEGMENTS, MAP_SIZE } from "./mapConstants";
+export { MAP_SIZE } from "./mapConstants";
 export { terrainPathExists } from "./terrainWalkability";
 
 export interface GeneratedMap extends TerrainSurface {

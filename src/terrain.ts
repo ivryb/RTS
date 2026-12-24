@@ -82,8 +82,7 @@ export const createTerrainSkirtGeometry = (
 };
 
 export const createTerrain = (map: GeneratedMap) => {
-  const { geometry, walkGeometry } = createMapTerrainGeometry(map.layout, map.environment.ground);
-  walkGeometry.dispose();
+  const geometry = createMapTerrainGeometry(map.layout, map.environment.ground);
   const material = createEnvironmentMaterial(map.size, map.seed);
   const terrain = new THREE.Mesh(geometry, material);
   terrain.receiveShadow = true;

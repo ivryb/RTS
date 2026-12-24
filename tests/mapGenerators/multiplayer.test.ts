@@ -1,8 +1,9 @@
 import {test,expect} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {generateMapLayout,MAP_GENERATORS,type PlayerCount} from '../../src/mapGenerators';
+import {generateMapLayout,type PlayerCount} from '../../src/mapGenerators';
 import {createProceduralRegions} from '../../src/mapGenerators/proceduralRegions';
 import {inspectRoutes} from '../../src/mapGenerators/navigation';
+import {sharedLayout} from '../generatedMaps';
 import reference from './frontiers-reference.json';
 
 test('two-player reference keeps its exact terrain and sites',()=>{
@@ -14,12 +15,12 @@ test('two-player reference keeps its exact terrain and sites',()=>{
   }
 },60000);
 
-test('all map families produce reachable sites through the common layout contract',()=>{
-  for(const family of MAP_GENERATORS)for(const seed of [77,2026,3564,43942]){
-    const l=generateMapLayout({generator:family.id,seed,players:2});
+test('two-player layouts have reachable sites and finite rock contact',()=>{
+  for(const seed of [77,2026,3564,43942]){
+    const l=sharedLayout(seed,2);
     const base=l.sites.find(s=>s.role==='base')!;
     const nav=inspectRoutes(l.heights,l.cells,l.size,base,l.blocked);
-    for(const site of l.sites)expect(nav.pathTo(site).length,`${family.id}: ${site.label}`).toBeGreaterThan(0);
+    for(const site of l.sites)expect(nav.pathTo(site).length,`${seed}: ${site.label}`).toBeGreaterThan(0);
     expect([...l.rockEdges].every(Number.isFinite)).toBe(true);
   }
 },120000);

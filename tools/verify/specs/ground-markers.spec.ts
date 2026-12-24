@@ -129,7 +129,7 @@ test("ground-markers", async ({ page }) => {
     await shoot(page, name, enemy);
   }
 
-  // The squad starts behind the Command Center.
+  // The squad starts at the door of the Command Center.
   const open = { x: base.x + 12, z: base.z - 4 };
   await shoot(page, "units", await gatherAt(page, local, open, 4), CLOSE);
 

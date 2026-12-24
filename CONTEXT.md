@@ -57,13 +57,13 @@ _Avoid_: Road, graph edge
 The unwalkable transition between authored elevation levels. Its visual rocks, broken edge, and debris may be irregular without introducing additional gameplay elevations.
 
 **Map family**:
-A seeded set of layout rules, such as Frontier strongholds or Shifting frontiers. Changing the seed produces a new layout within those rules; changing the family changes the rules themselves.
+A seeded set of layout rules. Shifting Frontiers is the only one. Changing the seed produces a new layout within those rules; changing the family changes the rules themselves.
 
 **Map layout**:
 The deterministic data produced by a map generator: terrain fields, sites and entrances. It is separate from rendering and from a running match.
 
 **Terrain hub**:
-The shared playground for comparing map families and terrain appearance. Its base and supply markers describe intended roles; they are not match entities. For implementation and validation, read [terrain generation](docs/terrain_generation.md).
+The shared playground for comparing generated maps and terrain appearance. Its base and supply markers describe intended roles; they are not match entities. For implementation and validation, read [terrain generation](docs/terrain_generation.md).
 
 **Embedded outcrop**:
 Rock relief formed within the terrain height field, with a buried shoulder and exposed core. Textured dust and fragments around its contact are presentation; they do not by themselves create a movement obstacle.

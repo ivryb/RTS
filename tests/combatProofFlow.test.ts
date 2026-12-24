@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { createCombatProofEncounter, type CombatProofEncounter } from "../src/combatProofEncounter";
-import { generateMap } from "../src/map";
+import { sharedMap } from "./generatedMaps";
 import { initializeNavigation } from "../src/sim/navigation";
 import type { BuildingKind } from "../src/sim/units";
 import {
@@ -83,7 +83,7 @@ const validPlacement = (
 };
 
 const createProof = async () => {
-  const map = generateMap(77, 6);
+  const map = sharedMap(77, 6);
   const encounter = createCombatProofEncounter(map);
   const world = new THREE.Group();
   const system = new UnitSystem(
@@ -104,7 +104,7 @@ beforeAll(() => initializeNavigation());
 
 describe("assembled combat proof", () => {
   test("presents shots fired by an enemy Turret in the live simulation", async () => {
-    const map = generateMap(77, 6);
+    const map = sharedMap(77, 6);
     const encounter = createCombatProofEncounter(map);
     const turret = encounter.buildings.find(({ id }) => id === "enemy-turret-left")!;
     const ghostrunner = {

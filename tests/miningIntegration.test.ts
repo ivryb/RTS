@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { generateMap } from "../src/map";
+import { sharedMap } from "./generatedMaps";
 import { createCombatProofEncounter } from "../src/combatProofEncounter";
 import { initializeNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
@@ -8,7 +8,7 @@ import { LocalUnitSimulation, toSimPoint, type BuildingState } from "../src/sim/
 beforeAll(() => initializeNavigation());
 
 test("the opening Scout can mine and deliver on the real six-player map", () => {
-  const map = generateMap(77, 6);
+  const map = sharedMap(77, 6);
   const encounter = createCombatProofEncounter(map);
   const spawn = encounter.units.find(unit => unit.kind === "scout-drone")!;
   const scout = createTrainedUnitState({

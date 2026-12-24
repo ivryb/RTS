@@ -711,12 +711,12 @@ export class UnitSystem {
   private readonly glowTexture = createGlowTexture();
   private readonly laserProjectiles: LaserProjectile[] = [];
   private readonly laserPool: LaserProjectile[] = [];
-  // Reuse a bounded set of lights, but hide inactive ones to avoid per-pixel work.
-  // prepareRendering warms every light-count variant before combat starts.
-  private readonly muzzleLights = Array.from({ length: 8 }, () => {
+  // three.js compiles every lit material again for each number of visible lights, so these stay
+  // visible at intensity 0 between shots. Every pixel then pays for each, so there are only two:
+  // in a larger volley the other flashes are drawn without lighting the ground.
+  private readonly muzzleLights = Array.from({ length: 2 }, () => {
     const light = new THREE.PointLight(0xff4058, 0, 3.5, 2);
     light.name = "Muzzle flash light";
-    light.visible = false;
     return light;
   });
   private readonly availableMuzzleLights = [...this.muzzleLights];
@@ -727,6 +727,7 @@ export class UnitSystem {
   private readonly groundShotsInFlight = new Set<string>();
   private readonly deferredGroundDeaths = new Map<string, {
     attackerId: string;
+    unit: UnitFrame;
     delay?: number;
   }>();
   private readonly behemothBarrage: BehemothBarrage;
@@ -867,11 +868,38 @@ export class UnitSystem {
     this.syncSessionFrame();
   }
 
-  /** Compile hidden effects and fade variants during loading, before the first fight. */
-  async prepareRendering(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
-    await this.oreReady;
-    await Promise.allSettled([...this.pendingUnits.values(), ...this.pendingBuildings.values()]);
-    await Promise.all([this.constructionSites.load(), this.deathEffects.load()]);
+  /** Settles once the simulation can start. */
+  get matchReady() {
+    return this.session.ready ?? Promise.resolve();
+  }
+
+  /** Starts the match clock. */
+  startMatch() {
+    this.session.start?.();
+  }
+
+  /** Loads every model the match can draw. */
+  async loadModels() {
+    await Promise.all([
+      this.oreReady,
+      Promise.allSettled([...this.pendingUnits.values(), ...this.pendingBuildings.values()]),
+      this.constructionSites.load(),
+      this.deathEffects.load(),
+    ]);
+  }
+
+  /**
+   * Compiles and draws everything the match can show, hidden effects included, so nothing stops
+   * to compile during play. It works through the world in steps, each one short enough not to
+   * freeze the page if `onStep` waits for a paint. Nothing else may draw the scene until it is done.
+   */
+  async prepareRendering(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    onStep?: (done: number, total: number) => void | Promise<void>,
+  ) {
+    await this.loadModels();
     if (this.disposed) return;
     const warmup = new THREE.Group();
     warmup.name = "Prepared combat materials";
@@ -903,9 +931,7 @@ export class UnitSystem {
     this.constructionSites.flush(this.presentationTime);
     // Nor may the first death stop to compile its wrecks, fire and smoke.
     const releaseDeaths = this.deathEffects.prepareRendering();
-    // Drivers can defer pipeline setup until the first draw. Prepare each light
-    // count in one startup task, submitting effect/model variants below the terrain.
-    // No animation frame can observe a partially prepared lighting configuration.
+    // Effect and model variants are drawn below the terrain, out of sight.
     warmup.position.y = -10_000;
     warmup.visible = true;
     const culling = new Map<THREE.Object3D, boolean>();
@@ -913,16 +939,29 @@ export class UnitSystem {
       culling.set(object, object.frustumCulled);
       object.frustumCulled = false;
     });
+    // Lights stay on throughout: their number is part of every lit material's program.
+    const parts = [...this.world.children, ...warmup.children]
+      .filter((part) => part !== warmup && !(part instanceof THREE.Light));
+    const drawn = parts.filter((part) => part.visible);
+    const steps = parts.length + drawn.length;
+    let done = 0;
     try {
-      for (let count = 0; count <= this.muzzleLights.length; count += 1) {
-        for (let index = 0; index < this.muzzleLights.length; index += 1) {
-          this.muzzleLights[index]!.visible = index < count;
-        }
-        renderer.compile(scene, camera);
+      // Submitting every program before waiting lets the driver compile them side by side.
+      for (const part of parts) {
+        renderer.compile(part, camera, scene);
+        await onStep?.(++done, steps);
+      }
+      await renderer.compileAsync(scene, camera);
+      // Drivers put off the rest of a pipeline's setup until something is drawn with it.
+      for (const part of drawn) part.visible = false;
+      for (const part of drawn) {
+        part.visible = true;
         renderer.render(scene, camera);
+        part.visible = false;
+        await onStep?.(++done, steps);
       }
     } finally {
-      for (const light of this.muzzleLights) light.visible = light.intensity > 0;
+      for (const part of drawn) part.visible = true;
       for (const [object, frustumCulled] of culling) object.frustumCulled = frustumCulled;
       warmup.removeFromParent();
       for (const release of releaseSites) release();
@@ -1114,8 +1153,6 @@ export class UnitSystem {
     });
     if (unit && unit.ownerId !== LOCAL_PLAYER_ID) this.attackables.push(root);
     this.renderUnit(id, 1, 0);
-    // After it is placed: a unit that died while its model loaded dies where it stood.
-    if (unit?.health === 0) this.presentUnitDeath(id);
     this.refreshEntityOverlays(id);
   }
 
@@ -1431,6 +1468,38 @@ export class UnitSystem {
     return this.selectedUnitFrames;
   }
 
+  /** The player's own units and buildings among the selection. */
+  selectedFriendlyIds() {
+    return [...this.selectedIds].filter((id) => this.isFriendly(id));
+  }
+
+  /** The friendly units of the same kind as this one among `ids`. */
+  unitsLike(id: string, ids: readonly string[]) {
+    const kind = this.current.get(id)?.kind;
+    return ids.filter((other) => this.current.get(other)?.kind === kind && this.isFriendly(other));
+  }
+
+  /** The middle of the friendly entities still alive among `ids`, in world metres. */
+  centerOf(ids: readonly string[]) {
+    const points = ids.filter((id) => this.isFriendly(id)).flatMap((id) => {
+      const unit = this.current.get(id);
+      const building = this.currentBuildings.get(id);
+      return unit ? [{ x: unit.x, z: unit.z }]
+        : building ? [{ x: building.position.x / POSITION_SCALE, z: building.position.z / POSITION_SCALE }] : [];
+    });
+    if (!points.length) return undefined;
+    return {
+      x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+      z: points.reduce((sum, point) => sum + point.z, 0) / points.length,
+    };
+  }
+
+  /** A living unit or building of the player's. */
+  isFriendly(id: string) {
+    const entity = this.current.get(id) ?? this.currentBuildings.get(id);
+    return entity?.ownerId === LOCAL_PLAYER_ID && entity.health > 0;
+  }
+
   selectedCommandableUnits() {
     return [...this.selectedIds].flatMap((id) => {
       const unit = this.current.get(id);
@@ -1529,7 +1598,7 @@ export class UnitSystem {
     return {
       seconds: this.frameTick * SIMULATION_TICK_SECONDS,
       entities: [
-        ...[...this.current].filter(([, unit]) => unit.health > 0).map(([id, unit]) => ({
+        ...[...this.current].map(([id, unit]) => ({
           x: unit.x, z: unit.z, building: false,
           friendly: unit.ownerId === LOCAL_PLAYER_ID, selected: this.selectedIds.has(id),
         })),
@@ -1539,6 +1608,10 @@ export class UnitSystem {
           selected: this.selectedIds.has(building.id),
         })),
       ],
+      deposits: [...this.currentDeposits.values()].map((deposit) => ({
+        x: deposit.position.x / POSITION_SCALE, z: deposit.position.z / POSITION_SCALE,
+        exhausted: deposit.amount <= 0,
+      })),
     };
   }
 
@@ -1578,6 +1651,9 @@ export class UnitSystem {
         productionQueue: building.productionQueue
           ? [...building.productionQueue]
           : undefined,
+        rallyPoint: building.rallyPoint && {
+          x: building.rallyPoint.x / POSITION_SCALE, z: building.rallyPoint.z / POSITION_SCALE,
+        },
       })),
       selected: {
         unitIds: [...this.selectedIds].filter((id) => this.current.has(id)),
@@ -1638,7 +1714,7 @@ export class UnitSystem {
       death.delay -= deltaSeconds;
       if (death.delay > 0) continue;
       this.deferredGroundDeaths.delete(id);
-      this.presentUnitDeath(id);
+      this.presentUnitDeath(id, death.unit);
     }
     this.updateCombinedRangeGeometry();
     this.updateLaserProjectiles();
@@ -1707,12 +1783,7 @@ export class UnitSystem {
     this.ore.dispose();
     this.miningLasers.dispose();
     this.scoutArms.dispose();
-    for (const presentation of this.presentations.values()) {
-      presentation.mixer?.stopAllAction();
-      disposeEntityOverlays(presentation);
-      presentation.selectionHitbox.geometry.dispose();
-      (presentation.selectionHitbox.material as THREE.Material).dispose();
-    }
+    for (const id of [...this.presentations.keys()]) this.releaseUnit(id);
     for (const presentation of this.buildingById.values()) {
       if (!presentation.destroyed) disposeEntityOverlays(presentation);
       this.endConstruction(presentation);
@@ -1941,7 +2012,10 @@ export class UnitSystem {
     const hiddenIds = frame.full
       ? [...this.current.keys()].filter((id) => !visibleIds.has(id))
       : frame.removedUnitIds ?? [];
+    const casualties: { id: string; unit: UnitFrame; attackerId: string }[] = [];
     for (const id of hiddenIds) {
+      const unit = this.current.get(id);
+      const attackerId = unitDeaths.get(id);
       const wasSelected = this.selectedIds.delete(id);
       selectionChanged ||= wasSelected;
       rangeChanged ||= wasSelected;
@@ -1951,6 +2025,14 @@ export class UnitSystem {
       this.pendingGroundShots.delete(id);
       this.recentCombatUntil.delete(id);
       this.setUnitVisible(id, false);
+      const presentation = this.presentations.get(id);
+      if (presentation) {
+        // A dying unit's model stays in view, never its living-unit overlays.
+        presentation.selectionRing.visible = false;
+        presentation.healthBar.root.visible = false;
+        if (presentation.rangeIndicator) presentation.rangeIndicator.visible = false;
+      }
+      if (unit && attackerId !== undefined) casualties.push({ id, unit, attackerId });
     }
     for (const unit of frame.units) {
       const next = toFrame(unit);
@@ -1963,35 +2045,17 @@ export class UnitSystem {
       }
       if (advancePrevious || !current) this.previous.set(unit.id, current ?? next);
       this.current.set(unit.id, next);
-      if (unit.health > 0 && !this.presentations.has(unit.id)) this.ensureUnitPresentation(unit);
+      if (!this.presentations.has(unit.id)) this.ensureUnitPresentation(unit);
       if (!unit.attacking) {
         this.pendingDirectShots.delete(unit.id);
         this.pendingGroundShots.delete(unit.id);
       }
-      if (unit.health <= 0) {
-        // Corpse animation keeps the model visible, never its living-unit overlays.
-        const presentation = this.presentations.get(unit.id);
-        if (presentation) {
-          presentation.selectionRing.visible = false;
-          presentation.healthBar.root.visible = false;
-          if (presentation.rangeIndicator) presentation.rangeIndicator.visible = false;
-        }
-        const wasSelected = this.selectedIds.delete(unit.id);
-        selectionChanged ||= wasSelected;
-        rangeChanged ||= wasSelected;
-        this.pendingDirectShots.delete(unit.id);
-        this.pendingGroundShots.delete(unit.id);
-        this.recentCombatUntil.delete(unit.id);
-        const attackerId = unitDeaths.get(unit.id);
-        if (attackerId && (this.pendingGroundShots.has(attackerId)
-          || this.groundShotsInFlight.has(attackerId))) {
-          this.deferGroundDeath(unit.id, attackerId);
-        } else if (!this.deferredGroundDeaths.has(unit.id)) {
-          this.presentUnitDeath(unit.id);
-        }
-      } else {
-        this.setUnitVisible(unit.id, true);
-      }
+      this.setUnitVisible(unit.id, true);
+    }
+    for (const { id, unit, attackerId } of casualties) {
+      if (this.pendingGroundShots.has(attackerId) || this.groundShotsInFlight.has(attackerId)) {
+        this.deferGroundDeath(id, unit, attackerId);
+      } else this.presentUnitDeath(id, unit);
     }
     if (frame.full) {
       const buildingIds = new Set(frame.buildings.map((building) => building.id));
@@ -2354,11 +2418,25 @@ export class UnitSystem {
     this.buildingById.delete(id);
   }
 
-  /**
-   * The death effects are done with a casualty's root. A unit's root just stays hidden; a
-   * destroyed building is let go of.
-   */
+  /** Its model's geometry, materials and textures belong to the match's model library. */
+  private releaseUnit(id: string) {
+    const presentation = this.presentations.get(id);
+    if (!presentation) return;
+    presentation.mixer?.stopAllAction();
+    disposeEntityOverlays(presentation);
+    presentation.selectionHitbox.geometry.dispose();
+    (presentation.selectionHitbox.material as THREE.Material).dispose();
+    presentation.visualRoot.traverse((object) => {
+      if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
+    });
+    presentation.root.removeFromParent();
+    this.presentations.delete(id);
+  }
+
+  /** The death effects are done with a casualty's root. */
   private releaseCasualty(root: THREE.Object3D) {
+    const unitId = root.userData.unitId as string | undefined;
+    if (unitId !== undefined) this.releaseUnit(unitId);
     const id = root.userData.buildingId as string | undefined;
     const presentation = id === undefined ? undefined : this.buildingById.get(id);
     if (!id || !presentation?.destroyed) return;
@@ -2421,12 +2499,10 @@ export class UnitSystem {
     if (!visible && index >= 0) this.attackables.splice(index, 1);
   }
 
-  /** Hands a dead unit to the death effects, which pose it from here on. */
-  private presentUnitDeath(id: string) {
+  /** Hands a dead unit, as last seen alive, to the death effects, which pose it from here on. */
+  private presentUnitDeath(id: string, unit: UnitFrame) {
     const presentation = this.presentations.get(id);
-    const unit = this.current.get(id);
-    if (!presentation || !unit) return;
-    if (presentation.state === "death") return;
+    if (!presentation || presentation.state === "death") return;
     // A drone killed at work dies where it is seen: leant in to its site, and risen over it.
     const lean = presentation.visualRoot.position.z;
     const lift = presentation.hover?.lift?.height ?? 0;
@@ -2437,7 +2513,7 @@ export class UnitSystem {
     presentation.state = "death";
     presentation.root.visible = true;
     // A unit killed on the move carries its momentum into its death, along the way it faced.
-    const speed = this.previous.get(id)?.moving ? unit.speed : 0;
+    const speed = unit.moving ? unit.speed : 0;
     const heading = presentation.root.rotation.y;
     presentation.root.position.x += Math.sin(heading) * lean;
     presentation.root.position.z += Math.cos(heading) * lean;
@@ -2456,15 +2532,14 @@ export class UnitSystem {
     this.deathEffects.unitDied(casualty);
   }
 
-  private deferGroundDeath(id: string, attackerId: string) {
-    if (this.deferredGroundDeaths.has(id)) return;
+  private deferGroundDeath(id: string, unit: UnitFrame, attackerId: string) {
     const presentation = this.presentations.get(id);
     if (!presentation) return;
     this.setUnitVisible(id, false);
     const selectableIndex = this.selectables.indexOf(presentation.root);
     if (selectableIndex >= 0) this.selectables.splice(selectableIndex, 1);
     presentation.root.visible = true;
-    this.deferredGroundDeaths.set(id, { attackerId });
+    this.deferredGroundDeaths.set(id, { attackerId, unit });
   }
 
   private presentGroundImpact(attackerId: string) {
@@ -2622,10 +2697,10 @@ export class UnitSystem {
       );
     }
     // The laser waits for the drone to face the rock, so it never leaves the nozzle sideways.
-    presentation.harvesting?.update(current.health > 0 && facingTarget ? miningDeposit?.id : undefined);
+    presentation.harvesting?.update(facingTarget ? miningDeposit?.id : undefined);
     // The same wait before a building drone's tools come out. After that the nose trails their work a little.
     presentation.builderWork?.update(
-      current.health > 0 && constructionSite && (facingTarget || worked) ? site : undefined,
+      constructionSite && (facingTarget || worked) ? site : undefined,
       presentation.root.position,
       this.presentationTime,
       deltaSeconds,
@@ -2650,7 +2725,6 @@ export class UnitSystem {
       tracks.lastX = x;
       tracks.lastZ = z;
     }
-    if (current.health <= 0) return;
     const state = turningToAttack && facingTarget ? "attack" : current.moving ? "move" : "idle";
     if (presentation.state !== state) {
       if (presentation.actions) {
@@ -2796,7 +2870,6 @@ export class UnitSystem {
     sprite.material.opacity = 0.95;
     sprite.renderOrder = 4;
     if (flash.light) {
-      flash.light.visible = true;
       flash.light.position.copy(position);
       flash.light.intensity = 3.5 * scale;
     }
@@ -2844,7 +2917,6 @@ export class UnitSystem {
       if (flash.remaining > 0) continue;
       flash.sprite.removeFromParent();
       if (flash.light) {
-        flash.light.visible = false;
         this.availableMuzzleLights.push(flash.light);
         flash.light = undefined;
       }

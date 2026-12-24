@@ -119,6 +119,8 @@ test("buildings look the same in every presentation state", async ({ page }) => 
   await shot(page, "7-enemy-base-close");
 
   // A restart frees the first match's shared models and loads them again for the next one.
+  // The first press asks, the second confirms.
+  await page.keyboard.press("KeyR");
   await page.keyboard.press("KeyR");
   await page.waitForTimeout(2_000);
   await page.waitForLoadState("networkidle");

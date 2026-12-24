@@ -241,6 +241,8 @@ const createSmokeMaterial = (cloudTexture: THREE.Texture) => new THREE.ShaderMat
 
     void main() {
       vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+      // As for the fireballs: keep the ground from cutting a puff off in a straight line.
+      viewPosition.z += 0.6 * particleSize;
       gl_Position = projectionMatrix * viewPosition;
       float projectionScale = projectionMatrix[1][1];
       float attenuation = projectionMatrix[3][3] == 0.0
@@ -272,6 +274,23 @@ const createSmokeMaterial = (cloudTexture: THREE.Texture) => new THREE.ShaderMat
     }
   `,
 });
+
+/**
+ * A flat sprite facing the tilted camera reaches below the ground it burns on, and the terrain
+ * would cut it off in a straight line. Drawing it nearer the camera by about its own reach keeps
+ * it whole; the camera is orthographic, so it stays the same size in the same place.
+ */
+const clearOfGround = (parameters: THREE.SpriteMaterialParameters) => {
+  const material = new THREE.SpriteMaterial(parameters);
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "gl_Position = projectionMatrix * mvPosition;",
+      "mvPosition.z += 0.6 * scale.y;\ngl_Position = projectionMatrix * mvPosition;",
+    );
+  };
+  material.customProgramCacheKey = () => "clear-of-ground";
+  return material;
+};
 
 const trajectoryPoint = (rocket: Rocket, t: number, target: THREE.Vector3) => {
   target.lerpVectors(rocket.start, rocket.end, t);
@@ -315,29 +334,31 @@ export class BehemothBarrage {
   private readonly rocketFlameGeometry = createIrregularFlameGeometry(0.105, 0.36, 2.1);
   private readonly rocketFlameCoreGeometry = createIrregularFlameGeometry(0.065, 0.26, 4.7);
   private readonly rocketPlumeGeometry = new THREE.PlaneGeometry(0.28, 0.58);
+  // The scene has no environment map, so a full metal reflects nothing and turns black. This
+  // much metalness keeps the sun's highlight along the casing and lets its own colour show.
   private readonly rocketBodyMaterial = new THREE.MeshStandardMaterial({
-    color: 0x171b1d,
-    metalness: 0.9,
-    roughness: 0.34,
+    color: 0xb9bcba,
+    metalness: 0.35,
+    roughness: 0.38,
   });
   private readonly rocketNoseMaterial = new THREE.MeshStandardMaterial({
-    color: 0x252a2c,
-    metalness: 0.82,
-    roughness: 0.38,
+    color: 0x6d7374,
+    metalness: 0.4,
+    roughness: 0.34,
   });
   private readonly rocketFlameMaterial = new THREE.MeshBasicMaterial({
     blending: THREE.NormalBlending,
-    color: 0xf57b2b,
+    color: 0xff7d28,
     depthWrite: false,
-    opacity: 0.28,
+    opacity: 0.6,
     toneMapped: false,
     transparent: true,
   });
   private readonly rocketFlameCoreMaterial = new THREE.MeshBasicMaterial({
     blending: THREE.AdditiveBlending,
-    color: 0xff7624,
+    color: 0xffd07a,
     depthWrite: false,
-    opacity: 0.42,
+    opacity: 0.9,
     toneMapped: false,
     transparent: true,
   });
@@ -353,10 +374,10 @@ export class BehemothBarrage {
   });
   private readonly rocketGlowMaterial = new THREE.SpriteMaterial({
     blending: THREE.AdditiveBlending,
-    color: 0xff6f22,
+    color: 0xff8a3a,
     depthWrite: false,
     map: this.glowTexture,
-    opacity: 0.38,
+    opacity: 0.85,
     toneMapped: false,
     transparent: true,
   });
@@ -646,7 +667,7 @@ export class BehemothBarrage {
     crossedPlume.rotation.y = Math.PI / 2;
     flame.add(plume, crossedPlume, outerFlame, coreFlame);
     glow.position.y = -0.39;
-    glow.scale.setScalar(0.26);
+    glow.scale.setScalar(0.7);
     group.add(body, nose, flame, glow);
     group.renderOrder = 3;
     return {
@@ -845,7 +866,7 @@ export class BehemothBarrage {
   private createExplosion(): Explosion {
     const root = new THREE.Group();
     root.name = "Behemoth explosion";
-    const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+    const flash = new THREE.Sprite(clearOfGround({
       blending: THREE.AdditiveBlending,
       color: 0xffc66b,
       depthWrite: false,
@@ -854,7 +875,7 @@ export class BehemothBarrage {
       transparent: true,
     }));
     const fireballs = [0xff8630, 0xc83b18, 0xed5a1d, 0x9f2815].map((color, index) => {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      const sprite = new THREE.Sprite(clearOfGround({
         blending: index === 0 ? THREE.AdditiveBlending : THREE.NormalBlending,
         color,
         depthWrite: false,

@@ -32,16 +32,14 @@ class ScriptedSession implements MatchSession {
 
 const unitState = (unit: PlacedUnit, time: number): UnitState => {
   const definition = UNIT_DEFINITIONS[unit.kind];
-  const alive = time < unit.diesAt;
-  const travelled = Math.min(time, unit.diesAt);
-  const x = unit.x + unit.vx * travelled;
-  const z = unit.z + unit.vz * travelled;
-  const moving = alive && (unit.vx !== 0 || unit.vz !== 0);
+  const x = unit.x + unit.vx * time;
+  const z = unit.z + unit.vz * time;
+  const moving = unit.vx !== 0 || unit.vz !== 0;
   return {
     id: unit.id,
     kind: unit.kind,
     ownerId: "local-player",
-    health: alive ? definition.maxHealth : 0,
+    health: definition.maxHealth,
     maxHealth: definition.maxHealth,
     pushable: true,
     radius: definition.radius * POSITION_SCALE,
@@ -77,7 +75,7 @@ const buildingState = (building: PlacedBuilding): BuildingState => {
 
 /**
  * The game's own presentation, fed the frames a real match sends when things die: every unit
- * and building is reported dead with a `unit-died` or `building-died` event on its tick.
+ * and building leaves the frame on its tick, with a `unit-died` or `building-died` event.
  */
 export const createScriptedMatch = (
   scene: THREE.Scene,
@@ -100,7 +98,7 @@ export const createScriptedMatch = (
       version: tick + 1,
       tick,
       full: true,
-      units: units.map((unit) => unitState(unit, time)),
+      units: units.filter((unit) => time < unit.diesAt).map((unit) => unitState(unit, time)),
       buildings: buildings.filter((building) => time < building.diesAt).map(buildingState),
       events,
     };

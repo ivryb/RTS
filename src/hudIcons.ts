@@ -6,6 +6,10 @@ const paths = {
   build: "m4 20 11-11M14 3l7 7-3 3-7-7 3-3ZM3 17l4 4",
   turret: "M5 21h14M7 21v-5h10v5M12 16v-5M6 7h11v4H6ZM17 8h6M9 7V4h5v3",
   "command-center": "M3 10l5-4h8l5 4v8l-5 3H8l-5-3V10ZM3 10h18M8 6V3h8v3M9 21v-7h6v7M1 13h2m18 0h2M12 3V1",
+  cancel: "M6 6l12 12M18 6 6 18",
+  "box-select": "M4 8V4h4M12 4h2M18 4h2v4M20 12v2M20 18v2h-4M12 20h-2M6 20H4v-4M4 12v-1",
+  help: "M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.5v.1",
+  settings: "M4 7h9m5 0h2M4 17h2m5 0h9M13 4.5v5M6 14.5v5",
   rally: "M6 22V3m0 1h13l-3 4 3 4H6M2 22h8",
 };
 

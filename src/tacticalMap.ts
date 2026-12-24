@@ -1,4 +1,4 @@
-import { UI_ATTACK_COLOR } from "./uiColors";
+import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import * as THREE from "three";
 import type { MapCamera } from "./camera";
 import { sampleHeight, type GeneratedMap } from "./map";
@@ -60,13 +60,13 @@ export class TacticalMap {
     });
     canvas.addEventListener("keydown", (event) => {
       const steps: Record<string, [number, number]> = {
-        ArrowUp: [-1, -1], ArrowDown: [1, 1], ArrowLeft: [-1, 1], ArrowRight: [1, -1],
+        ArrowUp: [0, 7], ArrowDown: [0, -7], ArrowLeft: [-7, 0], ArrowRight: [7, 0],
       };
       const step = steps[event.key];
       if (!step) return;
       event.preventDefault();
       event.stopPropagation();
-      this.camera.panTo({ x: this.camera.focusPoint.x + step[0] * 5, z: this.camera.focusPoint.z + step[1] * 5 });
+      this.camera.pan(...step);
     });
   }
 
@@ -121,12 +121,28 @@ export class TacticalMap {
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.clip();
+    // Under the units: a quiet ore-coloured triangle, hollow once the deposit is mined out.
+    for (const deposit of state.deposits) {
+      const p = project(deposit.x, deposit.z);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 6);
+      ctx.lineTo(p.x + 6, p.y + 5);
+      ctx.lineTo(p.x - 6, p.y + 5);
+      ctx.closePath();
+      ctx.strokeStyle = deposit.exhausted ? cssColor(UI_ORE_COLOR) : "#1a1712";
+      ctx.fillStyle = cssColor(UI_ORE_COLOR);
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = deposit.exhausted ? 0.5 : 1;
+      if (!deposit.exhausted) ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     for (const entity of state.entities) {
       const p = project(entity.x, entity.z);
       const radius = entity.building ? 5 : 3;
       ctx.save();
       ctx.translate(p.x, p.y);
-      const color = entity.friendly ? "#f5f5f5" : `#${UI_ATTACK_COLOR.toString(16).padStart(6, "0")}`;
+      const color = entity.friendly ? "#f5f5f5" : cssColor(UI_ATTACK_COLOR);
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.lineWidth = 1.8;

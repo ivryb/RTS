@@ -10,12 +10,9 @@ const browser = await chromium.launch({ args: chromiumArgs });
 try {
   const page = await browser.newPage();
   await page.goto(`${baseURL}/?seed=77&verify=1`, { timeout: 15_000 });
-  await page.waitForFunction(
-    () => Boolean(window.__dune77?.inspect()?.units.length),
-    undefined,
-    { timeout: 30_000 },
-  );
-  const status = await page.evaluate(() => {
+  await page.waitForFunction(() => Boolean(window.__dune77), undefined, { timeout: 30_000 });
+  const status = await page.evaluate(async () => {
+    await window.__dune77.ready();
     const snap = window.__dune77.inspect();
     return {
       ok: true,
@@ -23,6 +20,7 @@ try {
       zoom: document.querySelector("#zoom-level")?.textContent ?? null,
       units: snap.units.length,
       buildings: snap.buildings.length,
+      clock: document.querySelector("#match-clock")?.textContent ?? null,
       tick: snap.tick,
     };
   });

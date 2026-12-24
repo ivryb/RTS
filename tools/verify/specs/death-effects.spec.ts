@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { clickWorld, dragSelectUnits, openGame, snapshot, waitForSnapshot } from "../helpers";
+import { clickWorld, dragSelectUnits, openGame, snapshot, waitForSnapshot, type MatchSnapshot } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/death-effects";
 const RUNNERS = ["ghostrunner-1", "ghostrunner-2", "ghostrunner-3"];
@@ -29,8 +29,14 @@ test("a unit killed in the opening fight dies into a wreck without a shader comp
   await page.evaluate(([x, z]) => window.__dune77!.view(x, z), [enemy.x, enemy.z]);
   await clickWorld(page, enemy.x, enemy.z, { button: "right" });
   await waitForSnapshot(page, (snap) => snap.units.some((unit) => RUNNERS.includes(unit.id) && unit.order !== "idle"));
-  const fight = await waitForSnapshot(page, (snap) => snap.units.some((unit) => unit.health <= 0), 600_000);
-  const casualty = fight.units.find((unit) => unit.health <= 0)!;
+  // A killed unit leaves the match at once, so its place is the last one seen.
+  const lastSeen = new Map<string, MatchSnapshot["units"][number]>();
+  const fight = await waitForSnapshot(page, (snap) => {
+    for (const unit of snap.units) lastSeen.set(unit.id, unit);
+    return snap.units.length < lastSeen.size;
+  }, 600_000);
+  const alive = new Set(fight.units.map(({ id }) => id));
+  const casualty = [...lastSeen.values()].find(({ id }) => !alive.has(id))!;
   await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 2), [casualty.x, casualty.z]);
 
   // The game steps at most 50 ms a rendered frame, so each capture is a later moment of the death.

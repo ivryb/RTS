@@ -1,8 +1,9 @@
 import {expect,test} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {generateMapLayout,createTerrainBiomes} from '../../src/mapGenerators';
+import {createTerrainBiomes} from '../../src/mapGenerators';
+import {sharedLayout} from '../generatedMaps';
 
-const layout=generateMapLayout({generator:'multiplayer',seed:56204,players:4});
+const layout=sharedLayout(56204,4);
 
 test('exposing territories and assigning biomes preserves the established battlefield',()=>{
   const biomes=createTerrainBiomes(layout);
@@ -48,13 +49,4 @@ test('seeded groves retain joined soft borders and reach a separate part of the 
   }
   const ordinary=biomes.oasis.reduce((count,value)=>count+Number(value===0),0);
   expect(ordinary/biomes.oasis.length).toBeGreaterThan(.65);
-});
-
-test('unsegmented terrain families retain an empty biome study',()=>{
-  const map=generateMapLayout({generator:'ridges',seed:77,players:2});
-  const biomes=createTerrainBiomes(map);
-  expect(map.regions).toEqual([]);
-  expect(map.regionIds.every(id=>id===-1)).toBe(true);
-  expect(biomes.regions).toEqual([]);
-  expect(biomes.oasis.every(value=>value===0)).toBe(true);
 });

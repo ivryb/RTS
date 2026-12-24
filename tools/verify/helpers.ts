@@ -24,8 +24,8 @@ declare global {
 }
 
 /** Opens a deterministic match with the read-only verify hook enabled.
- * Waits until simulation frames arrive AND model GLBs finish loading,
- * otherwise raycast picking silently misses buildings that have no presentation yet.
+ * Waits until the match has loaded, otherwise raycast picking silently misses buildings that
+ * have no presentation yet.
  * `light` draws no shadows, rocks, vegetation or antialiasing and shows a "Light render" tag
  * under the match bar; the verify-dune77 skill says when a spec needs `{ render: "full" }`.
  * `titanium` starts every Titanium Deposit at that amount, so a spec can mine one out. */
@@ -36,10 +36,7 @@ export async function openGame(
   if (render === "light") query.set("render", "light");
   if (titanium !== undefined) query.set("titanium", String(titanium));
   await page.goto(`./?${query}`);
-  await page.waitForFunction(() =>
-    Boolean(window.__dune77?.inspect()?.units.length),
-  );
-  await page.waitForLoadState("networkidle");
+  await page.waitForFunction(() => Boolean(window.__dune77));
   await page.evaluate(() => window.__dune77!.ready());
 }
 

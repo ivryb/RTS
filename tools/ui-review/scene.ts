@@ -7,16 +7,17 @@ import { UNIT_CATALOG } from "../../src/unitCatalog";
 import { generateMap } from "../../src/map";
 import { MapCamera } from "../../src/camera";
 import { TacticalMap } from "../../src/tacticalMap";
-import { UI_ATTACK_COLOR } from "../../src/uiColors";
+import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "../../src/uiColors";
 import type { MatchFrame, MatchSession } from "../../src/matchSession";
 import { POSITION_SCALE, type UnitState, type BuildingState } from "../../src/sim/units";
 import { states } from "./states";
 
 const state = states.find((value) => value === new URLSearchParams(location.search).get("state")) ?? "empty";
 const parsed = new DOMParser().parseFromString(template, "text/html");
-parsed.querySelectorAll("script").forEach((script) => script.remove());
+parsed.querySelectorAll("script, #loading").forEach((element) => element.remove());
 document.body.replaceChildren(...parsed.body.childNodes);
-document.documentElement.style.setProperty("--attack-color", `#${UI_ATTACK_COLOR.toString(16)}`);
+document.documentElement.style.setProperty("--attack-color", cssColor(UI_ATTACK_COLOR));
+document.documentElement.style.setProperty("--ore-color", cssColor(UI_ORE_COLOR));
 // The background is intentionally cheap; production HUD markup and styles are unchanged.
 document.head.insertAdjacentHTML("beforeend", `<style>body{background:#91623a}#game{background:radial-gradient(ellipse at 65% 25%,#d5a16350,transparent 70%),repeating-linear-gradient(165deg,#ffffff03 0 2px,transparent 2px 7px)}.review-note{position:fixed;top:110px;left:22px;color:#fff9;font:12px system-ui;pointer-events:none}</style>`);
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
@@ -59,7 +60,7 @@ for (const unit of units) {
 }
 for (const building of buildings) system.attachBuilding(building.id, new THREE.Group());
 const camera = new MapCamera(canvas, map.size);
-const input = new UnitInput(canvas, camera.camera, document.querySelector("#unit-panel")!, document.querySelector("#selection-box")!);
+const input = new UnitInput(canvas, camera, document.querySelector("#unit-panel")!, document.querySelector("#selection-box")!, document.querySelector("#box-select")!);
 input.setWorld(world);
 const buildingStates = ["command-center", "turret", "enemy-building", "training", "queue-full", "construction", "construction-paused", "rally"];
 const ids = state === "empty" || state === "settings" || state === "controls" ? []

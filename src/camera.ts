@@ -1,22 +1,59 @@
 import * as THREE from "three";
+import { sampleHeight } from "./map";
 import type { TerrainSurface } from "./terrainWalkability";
 
 const VIEW_HEIGHT = 56;
 export const DEFAULT_ZOOM = 1.3;
 const MIN_ZOOM = DEFAULT_ZOOM * 0.6;
 const MAX_ZOOM = DEFAULT_ZOOM * 3;
+const WHEEL_GESTURE_GAP_MS = 200;
+/** `WheelEvent.DOM_DELTA_PIXEL`, which does not exist outside a browser. */
+const PIXEL_MODE = 0;
+
+/** What an unmodified wheel event does. `auto` zooms with a mouse wheel and pans with a trackpad. */
+export const SCROLL_MODES = ["auto", "zoom", "pan"] as const;
+export type ScrollMode = typeof SCROLL_MODES[number];
+
+/** Safari reports a trackpad pinch with its own event instead of a wheel event with Ctrl. */
+interface SafariGestureEvent extends UIEvent {
+  scale: number;
+  clientX: number;
+  clientY: number;
+}
+
+/**
+ * Browsers do not say which device scrolled. A mouse wheel turns in notches: whole lines, or
+ * multiples of 120 in the legacy `wheelDelta` fields. macOS accelerates a mouse wheel into
+ * fractions of a pixel instead, while a Mac trackpad always moves by whole pixels.
+ */
+export const isMouseWheel = (
+  { deltaX, deltaY, deltaMode, wheelDeltaX = 0, wheelDeltaY = 0 }:
+    Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode"> & { wheelDeltaX?: number; wheelDeltaY?: number },
+  mac: boolean,
+) => {
+  if (deltaMode !== PIXEL_MODE) return true;
+  if ((wheelDeltaX || wheelDeltaY) && wheelDeltaX % 120 === 0 && wheelDeltaY % 120 === 0) return true;
+  return mac && deltaX === 0 && !Number.isInteger(deltaY);
+};
 
 export class MapCamera {
   readonly camera = new THREE.OrthographicCamera();
+  scrollMode: ScrollMode = "auto";
+  /** Whether one finger pans the map right now. Two fingers always pan and zoom. */
+  oneFingerPans = () => true;
 
   private readonly target = new THREE.Vector3();
   private readonly offset = new THREE.Vector3(46, 58, 46);
   private readonly forward = new THREE.Vector3(-this.offset.x, 0, -this.offset.z).normalize();
   private readonly right = new THREE.Vector3().crossVectors(this.forward, THREE.Object3D.DEFAULT_UP).normalize();
+  /** The tilt draws a metre of ground this much shorter up the screen than across it. */
+  private readonly foreshortening = this.offset.y / this.offset.length();
   private readonly keys = new Set<string>();
-  private dragging = false;
-  private pointerX = 0;
-  private pointerY = 0;
+  /** Pointers that move the view: a held middle button, and every finger on the canvas. */
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private terrain?: TerrainSurface;
+  private wheelIsMouse = true;
+  private lastWheel = -Infinity;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -31,33 +68,39 @@ export class MapCamera {
   }
 
   update(deltaSeconds: number) {
-    if (this.keys.size === 0 && !this.dragging) return;
-    const speed = (34 / this.camera.zoom) * deltaSeconds;
-
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) this.target.addScaledVector(this.forward, speed);
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) this.target.addScaledVector(this.forward, -speed);
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) this.target.addScaledVector(this.right, -speed);
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) this.target.addScaledVector(this.right, speed);
-
-    this.clampTarget();
-    this.updatePosition();
+    if (this.keys.size === 0) return;
+    const held = (...codes: string[]) => Number(codes.some((code) => this.keys.has(code)));
+    const distance = (34 / this.camera.zoom) * deltaSeconds;
+    this.pan(
+      (held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft")) * distance,
+      (held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown")) * distance,
+    );
   }
 
+  /** Centres a ground point at the default zoom. */
   focus(point: { x: number; z: number }) {
-    this.target.set(point.x, 0, point.z);
-    this.clampTarget();
     this.camera.zoom = DEFAULT_ZOOM;
     this.camera.updateProjectionMatrix();
-    this.updatePosition();
+    this.panTo(point);
   }
 
+  /** Centres a ground point, however high its terrain stands. */
   panTo(point: { x: number; z: number }) {
     this.target.set(point.x, 0, point.z);
     this.clampTarget();
+    if (this.terrain) this.target.y = sampleHeight(this.terrain, this.target.x, this.target.z);
     this.updatePosition();
   }
 
-  setTerrain(terrain: Pick<TerrainSurface, "size" | "heights">) {
+  /** Slides the view over the ground, in metres to the right and up the screen. */
+  pan(right: number, forward: number) {
+    this.target.addScaledVector(this.right, right).addScaledVector(this.forward, forward);
+    this.clampTarget();
+    this.updatePosition();
+  }
+
+  setTerrain(terrain: TerrainSurface) {
+    this.terrain = terrain;
     this.mapSize = terrain.size;
     const direction = this.offset.clone().normalize();
     const height = terrain.heights.reduce((maximum, y) => Math.max(maximum, Math.abs(y)), 0);
@@ -75,6 +118,11 @@ export class MapCamera {
     return this.target;
   }
 
+  /** Two or more fingers are down, so none of them is a tap or a selection. */
+  get multiTouch() {
+    return this.pointers.size > 1;
+  }
+
   resize = () => {
     const aspect = window.innerWidth / window.innerHeight;
     this.camera.left = (-VIEW_HEIGHT * aspect) / 2;
@@ -88,58 +136,119 @@ export class MapCamera {
     this.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     this.canvas.addEventListener("auxclick", (event) => event.preventDefault());
     this.canvas.addEventListener("pointerdown", (event) => {
-      if (event.button !== 1) return;
+      if (event.pointerType !== "touch" && event.button !== 1) return;
       event.preventDefault();
-      this.dragging = true;
-      this.pointerX = event.clientX;
-      this.pointerY = event.clientY;
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       this.canvas.setPointerCapture(event.pointerId);
     });
-    this.canvas.addEventListener("pointermove", (event) => {
-      if (!this.dragging) return;
+    this.canvas.addEventListener("pointermove", this.onPointerMove);
+    const release = (event: PointerEvent) => {
+      if (this.pointers.delete(event.pointerId)) this.canvas.classList.remove("is-panning");
+    };
+    this.canvas.addEventListener("pointerup", release);
+    this.canvas.addEventListener("pointercancel", release);
+    this.canvas.addEventListener("lostpointercapture", release);
+    this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    this.bindSafariPinch();
 
-      const dx = event.clientX - this.pointerX;
-      const dy = event.clientY - this.pointerY;
-      if (dx || dy) this.canvas.classList.add("is-panning");
-      this.pointerX = event.clientX;
-      this.pointerY = event.clientY;
-
-      const unitsPerPixel = VIEW_HEIGHT / this.camera.zoom / window.innerHeight;
-      this.target.addScaledVector(this.right, -dx * unitsPerPixel);
-      this.target.addScaledVector(this.forward, dy * unitsPerPixel);
-      this.clampTarget();
-      this.updatePosition();
-    });
-    this.canvas.addEventListener("pointerup", (event) => {
-      if (event.button !== 1 || !this.dragging) return;
-      this.dragging = false;
-      this.canvas.classList.remove("is-panning");
-      this.canvas.releasePointerCapture(event.pointerId);
-    });
-    this.canvas.addEventListener("pointercancel", () => {
-      this.dragging = false;
-      this.canvas.classList.remove("is-panning");
-    });
-    this.canvas.addEventListener(
-      "wheel",
-      (event) => {
-        event.preventDefault();
-        this.camera.zoom = THREE.MathUtils.clamp(
-          this.camera.zoom * Math.exp(-event.deltaY * 0.0012),
-          MIN_ZOOM,
-          MAX_ZOOM,
-        );
-        this.camera.updateProjectionMatrix();
-      },
-      { passive: false },
-    );
     window.addEventListener("keydown", (event) => {
-      if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea, #minimap")) return;
+      // macOS never reports the keyup of a key held with Cmd, so Cmd+D would pan forever.
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        this.keys.clear();
+        return;
+      }
+      if (event.target instanceof HTMLElement
+        && event.target.closest("input, select, textarea, dialog")) return;
       this.keys.add(event.code);
     });
-    window.addEventListener("blur", () => this.keys.clear());
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
+    window.addEventListener("blur", () => this.keys.clear());
+    document.addEventListener("visibilitychange", () => this.keys.clear());
     window.addEventListener("resize", this.resize);
+  }
+
+  private onPointerMove = (event: PointerEvent) => {
+    const pointer = this.pointers.get(event.pointerId);
+    if (!pointer) return;
+    const before = this.pointerSpan();
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    if (event.pointerType === "touch" && this.pointers.size === 1 && !this.oneFingerPans()) return;
+    const after = this.pointerSpan();
+    if (event.pointerType !== "touch") this.canvas.classList.add("is-panning");
+    this.dragBy(after.x - before.x, after.y - before.y);
+    if (before.distance && after.distance) this.zoomAt(after.x, after.y, after.distance / before.distance);
+  };
+
+  /** The middle of the held pointers and how far apart the first two are; 0 for a single one. */
+  private pointerSpan() {
+    const [first, second] = [...this.pointers.values()];
+    if (!first) return { x: 0, y: 0, distance: 0 };
+    if (!second) return { ...first, distance: 0 };
+    return {
+      x: (first.x + second.x) / 2,
+      y: (first.y + second.y) / 2,
+      distance: Math.hypot(first.x - second.x, first.y - second.y),
+    };
+  }
+
+  private onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    // A trackpad pinch arrives as a wheel event with Ctrl. The limit keeps Ctrl with a real wheel usable.
+    if (event.ctrlKey) {
+      this.zoomAt(event.clientX, event.clientY, Math.exp(-THREE.MathUtils.clamp(event.deltaY, -30, 30) * 0.01));
+      return;
+    }
+    // One gesture keeps its device: only its first event is told apart, the rest may look like either.
+    if (event.timeStamp - this.lastWheel > WHEEL_GESTURE_GAP_MS) {
+      this.wheelIsMouse = isMouseWheel(event, /Mac/.test(navigator.platform));
+    }
+    this.lastWheel = event.timeStamp;
+    if (this.scrollMode === "zoom" || this.scrollMode === "auto" && this.wheelIsMouse) {
+      const pixels = event.deltaMode === PIXEL_MODE ? event.deltaY : event.deltaY * 33;
+      this.zoomAt(event.clientX, event.clientY, Math.exp(-pixels * 0.0012));
+    } else {
+      this.dragBy(-event.deltaX, -event.deltaY);
+    }
+  };
+
+  private bindSafariPinch() {
+    let scale = 1;
+    // Also stops iPadOS from zooming the page, which ignores the viewport meta tag.
+    document.addEventListener("gesturestart", (event) => {
+      event.preventDefault();
+      scale = 1;
+    });
+    document.addEventListener("gesturechange", (event) => {
+      event.preventDefault();
+      const pinch = event as SafariGestureEvent;
+      // Fingers on a touch screen already zoom through their pointer events.
+      if (event.target === this.canvas && this.pointers.size === 0) {
+        this.zoomAt(pinch.clientX, pinch.clientY, pinch.scale / scale);
+      }
+      scale = pinch.scale;
+    });
+  }
+
+  /** Moves the ground with a drag of this many CSS pixels, so it stays under the pointer. */
+  private dragBy(x: number, y: number) {
+    const metres = this.metresPerPixel();
+    this.pan(-x * metres, y * metres / this.foreshortening);
+  }
+
+  /** Zooms and keeps the ground at this viewport point where it is. */
+  private zoomAt(clientX: number, clientY: number, factor: number) {
+    const x = clientX - window.innerWidth / 2;
+    const y = clientY - window.innerHeight / 2;
+    const before = this.metresPerPixel();
+    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    this.camera.updateProjectionMatrix();
+    const metres = before - this.metresPerPixel();
+    this.pan(x * metres, -y * metres / this.foreshortening);
+  }
+
+  private metresPerPixel() {
+    return VIEW_HEIGHT / this.camera.zoom / window.innerHeight;
   }
 
   private clampTarget() {
