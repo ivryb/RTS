@@ -424,10 +424,10 @@ export class SkirmishAi {
     for (const [targetId, unitIds] of targets) view.order({ type: "attack", unitIds, targetId });
   }
 
-  /** Shells a target unless the blast would catch its own side; then it holds its fire. */
+  /** Shells a target unless the blast would catch a friendly unit (buildings stay unchecked). */
   private bombard(view: SkirmishView, known: Survey, unit: Unit, target: Unit | Building) {
     const blast = (unit.attackGroundRadius ?? 0) + metres(1);
-    if (known.army.some((friend) => distance(friend.position, target.position) <= blast)) {
+    if ([...known.army, ...known.scouts].some((friend) => distance(friend.position, target.position) <= blast)) {
       if (unit.order === "attack-ground") view.order({ type: "stop", unitIds: [unit.id] });
       return;
     }
