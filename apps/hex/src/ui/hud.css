@@ -28,7 +28,7 @@ html, body {
 
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 button:disabled { cursor: default; }
 h1, h2, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
@@ -90,6 +90,21 @@ kbd {
   border-bottom: 1px solid var(--edge);
   backdrop-filter: blur(10px);
   user-select: none;
+}
+.all-games {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* As tall as the bar, to be easy to hit. */
+  align-self: stretch;
+  margin-left: -8px;
+  padding: 0 8px 0 4px;
+  color: var(--dust);
+  text-decoration: none;
+  transition: color 120ms ease-out;
+}
+@media (hover: hover) {
+  .all-games:hover { color: var(--bone); }
 }
 .wordmark { font-size: 18px; letter-spacing: .15em; }
 .wordmark span { color: var(--dust); font-weight: 400; }
@@ -517,7 +532,7 @@ dialog [role="alert"] { color: #ff9c78; }
 }
 
 @media (max-width: 1080px) {
-  .wordmark, .resource > span:not(.cells) { display: none; }
+  .wordmark, .all-games span, .resource > span:not(.cells) { display: none; }
   .turn { min-width: 0; }
 }
 
@@ -527,7 +542,8 @@ dialog [role="alert"] { color: #ff9c78; }
 
 @media (max-width: 760px) {
   .top-bar { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
-  .status { flex: 1 0 100%; gap: 14px; }
+  .all-games { width: 44px; height: 44px; margin: -8px 0 -6px -12px; padding: 0; justify-content: center; }
+  .status { flex: 1 0 calc(100% - 44px); gap: 14px; }
   .inspector:not(.is-combat) { display: none; }
   .resources { gap: 16px; margin: 0 0 0 auto; }
   .match-controls { width: 100%; }

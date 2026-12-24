@@ -6,9 +6,9 @@ The game is still early. Combat, the Titanium economy and the opponent work, and
 
 The main game uses the approved New terrain: oxide mountains, sheltered groves and walkable grass. The [terrain hub](prototypes/terrain-playground/README.md) retains Old/New comparisons using the same production generation and rendering.
 
-Play the latest build at https://rts.ivryb.com. Every push to `main` deploys there through GitHub Actions within about a minute. The old address, https://dune77.ivrybn.workers.dev, serves the same build.
+Play at https://games.ivryb.com, whose front page lists our games: Dune77 at [`/rts/`](https://games.ivryb.com/rts/), and the turn-based [Dune77 Hex](apps/hex/README.md) at [`/hex/`](https://games.ivryb.com/hex/). Every push to `main` deploys there through GitHub Actions within about a minute. The old address, https://dune77.ivrybn.workers.dev, serves the same build.
 
-The internal tools deploy with the game, at the same paths as on the dev server: the [terrain hub](https://rts.ivryb.com/prototypes/terrain-playground/), the [building showcase](https://rts.ivryb.com/prototypes/procedural-buildings/), the [preview scenes](https://rts.ivryb.com/tools/preview/) and the [UI review workbench](https://rts.ivryb.com/tools/ui-review/). A new tool page needs an entry in `vite.config.ts` to deploy.
+The internal tools deploy with the games, at the same paths as on the dev server: the [terrain hub](https://games.ivryb.com/prototypes/terrain-playground/), the [building showcase](https://games.ivryb.com/prototypes/procedural-buildings/), the [preview scenes](https://games.ivryb.com/tools/preview/) and the [UI review workbench](https://games.ivryb.com/tools/ui-review/). A new tool page needs an entry in `vite.config.ts` to deploy.
 
 ## Run it locally
 
@@ -22,9 +22,9 @@ bun install
 bun run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. It shows the games catalog; the RTS is at `/rts/`.
 
-No environment variables are required to run the game. Add `?dev=1` to the URL for the terrain texture controls in Settings.
+No environment variables are required to run the games. Add `?dev=1` to the RTS's URL for the terrain texture controls in Settings.
 
 ## Controls
 
@@ -73,7 +73,11 @@ For interactive material and shape reviews, open the [procedural building showca
 ## Repository map
 
 ```text
-src/          Production browser and deterministic simulation code
+index.html    The games catalog at `/`; `rts/` and `hex/` hold the pages of the games
+src/          The RTS: production browser and deterministic simulation code
+apps/         The games catalog and Dune77 Hex
+packages/     The multiplayer engine
+server/       The Cloudflare Worker with the multiplayer rooms
 tests/        Simulation and presentation tests
 assets/       Runtime assets and their current editable sources
 art/          Current 2D concepts used as visual references

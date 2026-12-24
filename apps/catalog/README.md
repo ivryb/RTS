@@ -1,6 +1,6 @@
 # Games catalog
 
-The landing page that lists our games. It lives at `/apps/catalog/` until the integration change serves it at `/`.
+The landing page that lists our games, served at `/` by the root `index.html`.
 
 To add a game, add an entry to `src/games.ts` and its images to `art/`.
 

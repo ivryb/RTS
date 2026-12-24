@@ -36,7 +36,7 @@ try {
   const capture = (name) => page.screenshot({
     path: `${outputDirectory}/${label}-${name}.png`, timeout: 120_000, animations: "allow",
   });
-  await page.goto(`${baseURL}/?seed=77&verify=1&ai=off`, { waitUntil: "commit" });
+  await page.goto(`${baseURL}/rts/?seed=77&verify=1&ai=off`, { waitUntil: "commit" });
   const stageCaptures = (async () => {
     for (const stage of ["terrain", "assets", "navigation", "shaders"]) {
       const reached = await page.waitForFunction(

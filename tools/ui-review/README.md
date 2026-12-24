@@ -2,7 +2,7 @@
 
 Open `/tools/ui-review/` on the existing Vite dev server. Select a state in the sidebar; choose a viewport size to check compact layouts. URLs preserve the selected state so reviews can link directly to it. Only one fixture runs at a time. No game simulation, WebGL renderer, or 3D asset download is required.
 
-The page loads the **production** `index.html`, `src/style.css`, `UnitInput`, `UnitSystem`, catalogs, and tactical map. Fixture frames are frozen and commands do not alter simulation state; targeting/build menu buttons still change the HUD normally. It is a visual review utility, not an interaction/gameplay test. Outcomes currently use fixture text inside the production overlay. The developer terrain controls stay hidden, as for players; verify actual settings behavior in the game.
+The page loads the **production** `rts/index.html`, `src/style.css`, `UnitInput`, `UnitSystem`, catalogs, and tactical map. Fixture frames are frozen and commands do not alter simulation state; targeting/build menu buttons still change the HUD normally. It is a visual review utility, not an interaction/gameplay test. Outcomes currently use fixture text inside the production overlay. The developer terrain controls stay hidden, as for players; verify actual settings behavior in the game.
 
 ## Capture
 

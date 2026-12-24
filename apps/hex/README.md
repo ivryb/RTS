@@ -1,6 +1,6 @@
 # Dune77 Hex
 
-An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's world. It runs beside the RTS at `/apps/hex/` and shares its models, textures and portraits.
+An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's world. `hex/index.html` serves it at `/hex/`, beside the RTS, and it shares its models, textures and portraits.
 
 `?seed=77&mode=ai` picks the map and the opponent (`ai` or `hotseat`); `?room=CODE` joins a match [online](#online). Click to select, move, attack and mine; drag, WASD or the arrow keys pan; the wheel zooms, all the way out to the whole board. `Tab` goes to the next ready unit, `1` to `5` press the card's buttons, `Space` or `Enter` ends the turn or skips the opponent's playback, `Esc` steps back.
 

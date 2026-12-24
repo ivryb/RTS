@@ -5,7 +5,7 @@ import { snapshot, waitForSnapshot } from "../helpers";
 const evidenceDir = "art/workbench/verify/first-load";
 
 test("the match clock waits for loading, and a restart loads again from 00:00", async ({ page }) => {
-  await page.goto("./?seed=77&verify=1&render=light", { waitUntil: "commit" });
+  await page.goto("./rts/?seed=77&verify=1&render=light", { waitUntil: "commit" });
   const loading = page.locator("#loading");
   await expect(loading).toHaveAttribute("data-stage", "terrain");
   await page.waitForFunction(() => Boolean(window.__dune77));
@@ -33,7 +33,7 @@ test("the match clock waits for loading, and a restart loads again from 00:00", 
 test("a match that cannot load says so and offers another try", async ({ page }) => {
   mkdirSync(evidenceDir, { recursive: true });
   await page.route(/titanium-deposit.*\.glb/, (route) => route.abort());
-  await page.goto("./?seed=77&verify=1&render=light");
+  await page.goto("./rts/?seed=77&verify=1&render=light");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("status").first()).toContainText("could not load");
@@ -45,7 +45,7 @@ test("a match that cannot load says so and offers another try", async ({ page })
 
 test("an async match-worker failure surfaces the retry screen instead of hanging", async ({ context, page }) => {
   await context.route(/wasm-compat/, (route) => route.abort());
-  await page.goto("./?seed=77&verify=1&render=light");
+  await page.goto("./rts/?seed=77&verify=1&render=light");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("status").first()).toContainText("could not load");
   await context.unroute(/wasm-compat/);

@@ -2,7 +2,9 @@
 
 ## Runtime flow
 
-`index.html` paints the loading screen and loads `src/main.ts`, which owns the renderer, input and the loading of a match.
+The root `index.html` is the [games catalog](../apps/catalog/README.md) at `/`. The RTS is served at `/rts/` and [Dune77 Hex](../apps/hex/README.md) at `/hex/`, each from the page in the folder of that name; the build has one entry per page in `vite.config.ts`. The rest of this document is about the RTS.
+
+`rts/index.html` paints the loading screen and loads `src/main.ts`, which owns the renderer, input and the loading of a match.
 
 A match loads in the stages the screen names, each finished before the next is shown:
 

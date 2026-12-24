@@ -1,5 +1,5 @@
-// One Worker serves the website and the multiplayer rooms at https://rts.ivryb.com (custom domain) and
-// the old dune77.ivrybn.workers.dev address. The game and its internal tool pages are one static Vite
+// One Worker serves the website and the multiplayer rooms at https://games.ivryb.com (custom domain) and
+// the old dune77.ivrybn.workers.dev address. The catalog, the games and the internal tool pages are one static Vite
 // build in dist/; only /api/ runs server/worker.ts, with one Durable Object per room.
 // GitHub Actions deploys every push to main (.github/workflows/deploy.yml), which interrupts the
 // real-time matches being played. Turn-based ones resume where they were.
@@ -10,7 +10,7 @@
   "compatibility_date": "2026-08-11",
   "main": "server/worker.ts",
   "workers_dev": true,
-  "routes": [{ "pattern": "rts.ivryb.com", "custom_domain": true }],
+  "routes": [{ "pattern": "games.ivryb.com", "custom_domain": true }],
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "durable_objects": {
     "bindings": [

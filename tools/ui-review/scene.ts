@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import template from "../../index.html?raw";
+import template from "../../rts/index.html?raw";
 import "../../src/style.css";
 import { UnitInput } from "../../src/unitInput";
 import { UnitSystem } from "../../src/unitSystem";

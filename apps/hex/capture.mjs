@@ -30,7 +30,7 @@ const openMatch = async (browser, { seed = 77, mode = "ai", viewport = { width: 
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(`${message.type()}: ${message.text()}`);
   });
-  await page.goto(`${baseURL}/apps/hex/?seed=${seed}&mode=${mode}&verify`);
+  await page.goto(`${baseURL}/hex/?seed=${seed}&mode=${mode}&verify`);
   await page.waitForFunction(() => window.__hex && document.querySelector("#loading").hidden, undefined, { timeout: 60_000 });
 
   const setSpeed = (speed) => page.evaluate((value) => { window.__hex.match.view.timeline.speed = value; }, speed);
