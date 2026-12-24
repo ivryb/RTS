@@ -199,6 +199,7 @@ export class TacticalCamera {
       this.clampGoal();
     }, { signal, passive: false });
     window.addEventListener("keydown", (event) => {
+      if (event.target instanceof HTMLInputElement) return;
       if (event.code in PAN_KEYS && !event.metaKey && !event.ctrlKey && !event.altKey) this.keys.add(event.code);
     }, { signal });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code), { signal });

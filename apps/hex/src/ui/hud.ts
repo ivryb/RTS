@@ -7,7 +7,9 @@ import { terrainRules } from "../dune77/terrain";
 import { icon, type IconName } from "./icons";
 import { PORTRAITS } from "./portraits";
 
-export type MatchMode = "ai" | "hotseat";
+/** Matches this browser runs itself. */
+export type LocalMode = "ai" | "hotseat";
+export type MatchMode = LocalMode | "online";
 
 /** A button on the selected piece's card. */
 export interface CardAction {
@@ -35,6 +37,9 @@ export interface HudModel {
   /** Whether someone here plays the active side, rather than the AI or a remote player. */
   readonly isOurTurn: boolean;
   readonly readyCount: number;
+  readonly isConnected: boolean;
+  /** Whether there are opponent's moves to skip. Online they mostly arrive one at a time. */
+  readonly hasPlayback: boolean;
   readonly selected?: Piece;
   readonly actions: readonly CardAction[];
   /** What a click on the board does right now, when that needs saying. */
@@ -46,7 +51,8 @@ export interface HudHandlers {
   /** Ends the turn, or skips the opponent's moves. */
   readonly advance: () => void;
   readonly nextReady: () => void;
-  readonly setMode: (mode: MatchMode) => void;
+  readonly setMode: (mode: LocalMode) => void;
+  readonly playOnline: () => void;
   readonly newMap: () => void;
   readonly restart: () => void;
 }
@@ -178,9 +184,10 @@ const MAX_CELLS = 16;
 
 const renderTopBar = ({ state, viewer, mode, isOurTurn }: HudModel) => {
   const { used, supply } = energyOf(state, viewer);
-  const turnText = mode === "hotseat" ? `Player ${state.active + 1}’s turn` : state.active === viewer ? "Your turn" : "Enemy’s turn";
+  const turnText = mode === "hotseat" ? `Player ${state.active + 1}’s turn`
+    : state.active === viewer ? "Your turn" : mode === "online" ? "Opponent’s turn" : "Enemy’s turn";
   return `
-    <div class="turn" data-owner="${state.active}" aria-live="polite"><i></i><b>${turnText}</b><span>Turn ${state.turn}</span></div>
+    <div class="turn${isOurTurn ? "" : " is-waiting"}" data-owner="${state.active}" aria-live="polite"><i></i><b>${turnText}</b><span>Turn ${state.turn}</span></div>
     <div class="resources${isOurTurn ? "" : " is-waiting"}">
       <div class="resource titanium" title="Titanium pays for units and buildings">
         ${icon("titanium")}<b>${state.titanium[viewer]}</b><span>+${incomeOf(state, viewer)} per turn</span></div>
@@ -190,7 +197,7 @@ const renderTopBar = ({ state, viewer, mode, isOurTurn }: HudModel) => {
     </div>`;
 };
 
-const requireElement = <T extends HTMLElement>(selector: string) => {
+export const requireElement = <T extends HTMLElement>(selector: string) => {
   const element = document.querySelector<T>(selector);
   if (!element) throw new Error(`Missing ${selector}`);
   return element;
@@ -211,7 +218,8 @@ export class Hud {
   constructor(handlers: HudHandlers) {
     this.endTurn.addEventListener("click", handlers.advance);
     this.nextReady.addEventListener("click", handlers.nextReady);
-    for (const button of this.modeButtons) button.addEventListener("click", () => handlers.setMode(button.dataset.mode as MatchMode));
+    for (const button of this.modeButtons) button.addEventListener("click", () => handlers.setMode(button.dataset.mode as LocalMode));
+    requireElement("#play-online").addEventListener("click", handlers.playOnline);
     requireElement("#new-map").addEventListener("click", handlers.newMap);
     requireElement("#restart").addEventListener("click", handlers.restart);
     requireElement("#play-again").addEventListener("click", handlers.restart);
@@ -236,10 +244,14 @@ export class Hud {
     this.replace(this.inspector, model.inspection ? renderInspection(model.inspection, model) : "");
     this.inspector.classList.toggle("is-combat", model.inspection?.type === "combat");
     for (const button of this.modeButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === model.mode));
-    this.endTurn.disabled = model.state.winner !== undefined;
+    const isOnline = model.mode === "online";
+    document.body.dataset.match = isOnline ? "online" : "local";
+    document.body.dataset.viewer = String(isOnline ? model.viewer : 0);
+    this.endTurn.disabled = model.state.winner !== undefined || (model.isOurTurn ? !model.isConnected : !model.hasPlayback);
     this.endTurn.classList.toggle("is-due", model.isOurTurn && model.readyCount === 0);
     const [action, detail] = model.state.winner !== undefined ? ["Match over", ""]
-      : !model.isOurTurn ? ["Skip", "playback"]
+      : !model.isConnected ? ["Offline", "reconnecting"]
+      : !model.isOurTurn ? (model.hasPlayback ? ["Skip", "playback"] : ["Waiting", "for opponent"])
       : ["End turn", model.readyCount > 0 ? `${model.readyCount} ready` : "All done"];
     this.replace(this.endTurn, `<b>${action}</b><span>${detail}</span>`);
     this.nextReady.disabled = !model.isOurTurn || model.readyCount === 0;
@@ -252,7 +264,9 @@ export class Hud {
     const won = mode === "hotseat" || state.winner === viewer;
     this.outcome.dataset.owner = String(state.winner);
     this.outcome.querySelector("h1")!.textContent = mode === "hotseat" ? `Player ${state.winner + 1} wins` : won ? "Victory" : "Defeat";
-    this.outcome.querySelector("p")!.textContent = `${won ? "The enemy" : "Your"} Command Center fell on turn ${state.turn}.`;
+    const isForfeit = state.pieces.some(({ kind, owner }) => kind === "command-center" && owner !== state.winner);
+    this.outcome.querySelector("p")!.textContent = !isForfeit ? `${won ? "The enemy" : "Your"} Command Center fell on turn ${state.turn}.`
+      : won ? "Your opponent forfeited the match." : "You were away for too long, so your opponent won.";
   }
 
   /** Skips unchanged regions, so hovering does not restart transitions or drop a press. */
