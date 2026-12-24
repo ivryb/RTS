@@ -42,7 +42,7 @@ export async function openGame(
   if (titanium !== undefined) query.set("titanium", String(titanium));
   if (stockpile !== undefined) query.set("stockpile", String(stockpile));
   if (!ai) query.set("ai", "off");
-  await page.goto(`./?${query}`);
+  await page.goto(`./rts/?${query}`);
   await page.waitForFunction(() => Boolean(window.__dune77));
   await page.evaluate(() => window.__dune77!.ready());
 }

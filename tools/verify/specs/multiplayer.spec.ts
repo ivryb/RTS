@@ -15,7 +15,7 @@ const shoot = (page: Page, name: string) =>
 const enter = async (browser: Browser, query: string, viewport = { width: 1280, height: 720 }) => {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
-  await page.goto(`./?verify=1&render=light&${query}`);
+  await page.goto(`./rts/?verify=1&render=light&${query}`);
   return page;
 };
 
@@ -81,7 +81,7 @@ test("two players meet through an invite link, fight, drop out, return, and play
   await expect(ana.locator("#match-notice")).toBeVisible({ timeout: 30_000 });
   await expect(ana.locator("#match-notice-countdown")).toHaveText(/0[01]:\d\d/);
   await shoot(ana, "opponent-away");
-  await bo.goto(`./?verify=1&render=light&room=${code}`);
+  await bo.goto(`./rts/?verify=1&render=light&room=${code}`);
   await inMatch(bo);
   await expect(ana.locator("#match-notice")).toBeHidden();
 
@@ -101,7 +101,7 @@ test("two players meet through an invite link, fight, drop out, return, and play
 
   await ana.click("#rematch");
   await expect(ana.locator("#seats .is-you b")).toHaveText("Ready");
-  await bo.goto(`./?verify=1&render=light&room=${code}`);
+  await bo.goto(`./rts/?verify=1&render=light&room=${code}`);
   await bo.click("#toggle-ready");
   await expect(ana.locator("#match-outcome")).toBeHidden({ timeout: LOAD_MS });
   await Promise.all([inMatch(ana), inMatch(bo)]);

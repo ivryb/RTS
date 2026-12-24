@@ -43,7 +43,7 @@ const enter = async (browser: Browser, query: string, viewport: typeof DESKTOP, 
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
   });
-  await page.goto(`./apps/hex/?verify&${query}`);
+  await page.goto(`./hex/?verify&${query}`);
   return page;
 };
 
@@ -210,7 +210,7 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await expect(ana.locator("#notice-title")).toHaveText("Bo disconnected");
   await expect(ana.locator("#notice-countdown")).toHaveText(/^(10|9):\d\d$/);
   await shoot(ana, "opponent-away-desktop");
-  await bo.goto(`./apps/hex/?verify&room=${code}`);
+  await bo.goto(`./hex/?verify&room=${code}`);
   await inMatch(bo);
   await expect(ana.locator("#notice")).toBeHidden();
   expect(await snapshot(bo)).toEqual({ version, state });
@@ -225,7 +225,7 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await shoot(ana, "outcome-desktop");
   await shoot(bo, "outcome-phone");
   // Ana's page forgets what it asked for, and the match still finds it.
-  await ana.goto(`./apps/hex/?verify&room=${code}`);
+  await ana.goto(`./hex/?verify&room=${code}`);
   await inMatch(ana);
   await expect(ana.locator("#outcome h1")).toBeVisible();
   if (await ana.locator("#rematch").isEnabled()) await ana.click("#rematch");
@@ -275,7 +275,7 @@ test("a wrong code says so, and a lost connection comes back by itself", async (
     route.connectToServer();
   });
   const di = await context.newPage();
-  await di.goto(`./apps/hex/?verify&room=${code}`);
+  await di.goto(`./hex/?verify&room=${code}`);
   await inMatch(di, "local");
   await di.fill("#player-name", "Di");
   await di.click("#join-match");

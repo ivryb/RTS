@@ -38,7 +38,7 @@ The Scout Drone, Ghostrunner, Hornet, and Behemoth predate the generators: they 
 
 ## Loading screen pictures
 
-`assets/ui/loading-wide.webp` and `loading-tall.webp` are renders of the game's own units, terrain and rock textures from `tools/loading-art/`, whose `capture.mjs` has the command. After a unit's look changes, render them again, copy both files over, and update two things in `index.html`: the inlined 32-pixel copies (`*-blur.webp` in the same output folder), and the unit positions the script prints, which place the brackets around each unit.
+`assets/ui/loading-wide.webp` and `loading-tall.webp` are renders of the game's own units, terrain and rock textures from `tools/loading-art/`, whose `capture.mjs` has the command. After a unit's look changes, render them again, copy both files over, and update two things in `rts/index.html`: the inlined 32-pixel copies (`*-blur.webp` in the same output folder), and the unit positions the script prints, which place the brackets around each unit.
 
 ## Procedural building materials
 

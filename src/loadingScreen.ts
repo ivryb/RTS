@@ -10,7 +10,7 @@ const STAGES = [
 
 type LoadingStage = typeof STAGES[number][0];
 
-/** Each is about a unit in the picture, which `index.html` pins by the same id. It shows the first. */
+/** Each is about a unit in the picture, which `rts/index.html` pins by the same id. It shows the first. */
 const FIELD_NOTES: readonly { unit: UnitKind; text: string }[] = [
   { unit: "behemoth", text: "Its rockets cannot reach anything right beside it, and they do not spare your own units." },
   { unit: "ghostrunner", text: "For the same Titanium, Ghostrunners beat Hornets. Get them in close." },
@@ -27,7 +27,7 @@ export const nextPaint = () => new Promise<void>((resolve) => {
   else requestAnimationFrame(() => setTimeout(resolve));
 });
 
-/** Drives the loading screen that `index.html` paints before any script has run. */
+/** Drives the loading screen that `rts/index.html` paints before any script has run. */
 export const createLoadingScreen = (root: HTMLElement) => {
   const label = root.querySelector<HTMLElement>("[data-label]")!;
   const count = root.querySelector<HTMLElement>("[data-count]")!;

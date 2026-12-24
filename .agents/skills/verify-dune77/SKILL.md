@@ -10,7 +10,7 @@ description: >
 # Verifying Dune77
 
 Dune77 is a browser RTS. The user-facing surface is the live game at the vite
-dev server root (`/`): a full-screen WebGL canvas driven by mouse, trackpad,
+dev server's `/rts/` page: a full-screen WebGL canvas driven by mouse, trackpad,
 keyboard or touch, plus a DOM HUD (unit panel, minimap, menus, match outcome). Two other surfaces
 already have their own harnesses — see "Other surfaces" below. This skill covers
 the live game.
@@ -30,7 +30,7 @@ box pull art/workbench/verify/<feature>/
 ```
 
 No env vars, auth, or seed data are required. Match setup is deterministic per
-seed via the URL: `/?seed=77`. Seed 77 is the reference seed used by the unit
+seed via the URL: `/rts/?seed=77`. Seed 77 is the reference seed used by the unit
 tests and feature proofs.
 
 Multiplayer (`specs/multiplayer.spec.ts`, and `specs/hex-multiplayer.spec.ts` for the hex game) also needs the Worker, whose website folder must exist:
@@ -46,7 +46,7 @@ box 'bun run build && (bunx wrangler dev >/tmp/worker.log 2>&1 & bun run dev >/t
 The launch command runs it before driving — it answers "is this instance worth
 driving?" without changing anything.
 
-It loads `/?seed=77&verify=1&ai=off` in headless Chromium, waits for the match to load,
+It loads `/rts/?seed=77&verify=1&ai=off` in headless Chromium, waits for the match to load,
 and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":8,"buildings":2,"clock":"00:00","tick":0}`.
 The match clock starts only when loading is done, so `clock` reads `00:00`.
 Non-zero exit or `"ok":false` means: wrong server, stale build, or a runtime
@@ -62,7 +62,7 @@ Write one-off feature drives as a new spec file there (they double as
 regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
-- `openGame(page, seed?, { render?, titanium?, stockpile?, ai? })` — opens `/?seed=N&verify=1`,
+- `openGame(page, seed?, { render?, titanium?, stockpile?, ai? })` — opens `/rts/?seed=N&verify=1`,
   waits until the match has loaded and its clock runs. Before that, raycast
   picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
@@ -99,7 +99,7 @@ broke the first time — use them instead of raw Playwright calls:
   `page.mouse`; never recompute the mapping yourself.
 
 HUD interaction uses plain `page.click` with the stable handles from
-`index.html`: buttons `[data-action="move|stop|attack|attack-ground|build"]`,
+`rts/index.html`: buttons `[data-action="move|stop|attack|attack-ground|build"]`,
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),

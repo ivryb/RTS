@@ -3,7 +3,7 @@
 //   box 'bun run dev >/tmp/vite.log 2>&1 & until curl -sf -o /dev/null http://localhost:5173; do sleep 1; done;
 //        node tools/loading-art/capture.mjs'
 //   box pull art/workbench/loading-art/
-// Prints where each unit stands in the picture; index.html pins its field notes to those places.
+// Prints where each unit stands in the picture; rts/index.html pins its field notes to those places.
 // QUERY="heading=90&sunHeight=8" tries another setup, and SHAPES=wide renders one picture.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";

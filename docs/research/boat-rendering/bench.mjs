@@ -76,7 +76,7 @@ try {
   }, { tweaks });
 
   const started = Date.now();
-  await page.goto(`${process.env.VERIFY_BASE_URL ?? "http://localhost:5173"}/?${process.env.QUERY ?? "seed=77&verify=1"}`);
+  await page.goto(`${process.env.VERIFY_BASE_URL ?? "http://localhost:5173"}/rts/?${process.env.QUERY ?? "seed=77&verify=1"}`);
   await page.waitForLoadState("networkidle");
   const networkIdleMs = Date.now() - started;
   await page.waitForFunction(() => window.__dune77?.inspect()?.tick > 5, undefined, { timeout: 240_000 });
