@@ -132,6 +132,11 @@ export class MapCamera {
     return this.target;
   }
 
+  /** How many metres the view spans from top to bottom. */
+  get viewHeight() {
+    return VIEW_HEIGHT / this.camera.zoom;
+  }
+
   /** Two or more fingers are down, so none of them is a tap or a selection. */
   get multiTouch() {
     return this.pointers.size > 1;

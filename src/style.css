@@ -44,7 +44,7 @@ button {
   display: none !important;
 }
 
-button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-visible {
+button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-visible, input[type=range]:focus-visible {
   outline: 2px solid white;
   outline-offset: 3px;
 }
@@ -240,6 +240,39 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   gap: 10px;
   margin-bottom: 16px;
 }
+
+.sound-setting #mute-sound {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  border: 1px solid #555;
+  color: #ddd;
+}
+
+.sound-setting #mute-sound[aria-pressed=true] { color: var(--attack-color); }
+.sound-setting svg { width: 20px; height: 20px; }
+.sound-setting output { width: 5ch; color: #b5b5b5; font-variant-numeric: tabular-nums; text-align: right; }
+.sound-setting:has([aria-pressed=true]) #sound-volume { opacity: .45; }
+
+/* The track is drawn 4 px tall in the middle of a control tall enough to grab. */
+#sound-volume {
+  appearance: none;
+  flex: 0 1 118px;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  background: linear-gradient(90deg, #e3e3df var(--level), #4a4a4a var(--level)) center / 100% 4px no-repeat;
+  cursor: pointer;
+  /* A drag along the slider must not scroll the panel. */
+  touch-action: none;
+}
+
+#sound-volume::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
+#sound-volume::-moz-range-thumb { width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
 
 .settings-actions {
   display: grid;
@@ -835,6 +868,8 @@ kbd {
   .settings button, .settings select, .match-outcome button {
     min-height: 44px;
   }
+  .sound-setting #mute-sound { width: 44px; height: 44px; }
+  #sound-volume { height: 44px; }
 }
 
 @media (pointer: coarse) {

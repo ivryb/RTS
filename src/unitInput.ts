@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sound } from "./audio";
 import { BUILDING_CATALOG } from "./buildingCatalog";
 import type { MapCamera } from "./camera";
 import { healthMeter, hudIcon } from "./hudIcons";
@@ -641,8 +642,7 @@ export class UnitInput {
   private boxSelect(event: PointerEvent) {
     const system = this.unitSystem();
     if (!system) return;
-    system.select(this.unitsInBox(system, this.dragBox(event)), event.shiftKey ? "add" : "replace");
-    this.update();
+    this.select(this.unitsInBox(system, this.dragBox(event)), event.shiftKey ? "add" : "replace");
   }
 
   private click(event: PointerEvent) {
@@ -660,7 +660,11 @@ export class UnitInput {
       this.update();
       return;
     }
-    system.select(id === undefined ? [] : [id], event.shiftKey ? "toggle" : "replace");
+    this.select(id === undefined ? [] : [id], event.shiftKey ? "toggle" : "replace");
+  }
+
+  private select(ids: readonly string[], mode: "replace" | "add" | "toggle" = "replace") {
+    if (this.unitSystem()?.select(ids, mode)) sound.play("select");
     this.update();
   }
 
@@ -670,8 +674,7 @@ export class UnitInput {
     const { left, right, top, bottom } = this.canvas.getBoundingClientRect();
     const ids = system.unitsLike(id, this.unitsInBox(system, { left, right, top, bottom }));
     if (!ids.length) return false;
-    system.select(ids, add ? "add" : "replace");
-    this.update();
+    this.select(ids, add ? "add" : "replace");
     return true;
   }
 
@@ -736,6 +739,7 @@ export class UnitInput {
 
   private showNotice(text: string) {
     this.notice = { text, until: performance.now() + NOTICE_MS };
+    sound.play("denied");
   }
 
   private showBuildingShortfall(kind: BuildingKind) {
@@ -758,12 +762,11 @@ export class UnitInput {
     // A group whose members all died keeps the current selection.
     const center = system.centerOf(ids);
     if (!center) return;
-    system.select(ids);
+    this.select(ids);
     if (this.lastGroupPress?.group === digit && time - this.lastGroupPress.time < DOUBLE_PRESS_MS) {
       this.view.panTo(center);
     }
     this.lastGroupPress = { group: digit, time };
-    this.update();
   }
 
   private selectedControlGroup() {
@@ -867,10 +870,14 @@ export class UnitInput {
     const submitted = system.buildSelected(kind, point.x, point.z, (accepted) => {
       this.buildPending = false;
       if (accepted) this.cancelBuild();
+      sound.play(accepted ? "place" : "denied");
       this.renderedHudState = "";
       this.update();
     });
-    if (!submitted) this.buildPending = false;
+    if (!submitted) {
+      this.buildPending = false;
+      sound.play("denied");
+    }
     this.renderedHudState = "";
     this.update();
   }

@@ -1,4 +1,5 @@
 import type { LoadingManager } from "three";
+import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
 const STAGES = [
   ["terrain", "Generating terrain"],
@@ -8,6 +9,16 @@ const STAGES = [
 ] as const;
 
 type LoadingStage = typeof STAGES[number][0];
+
+/** Each is about a unit in the picture, which `index.html` pins by the same id. It shows the first. */
+const FIELD_NOTES: readonly { unit: UnitKind; text: string }[] = [
+  { unit: "behemoth", text: "Its rockets cannot reach anything right beside it, and they do not spare your own units." },
+  { unit: "ghostrunner", text: "For the same Titanium, Ghostrunners beat Hornets. Get them in close." },
+  { unit: "hornet", text: "It shoots from well back. Keep your Ghostrunners in front of it." },
+  { unit: "scout-drone", text: "You can have three. Keep them on Titanium until something needs building." },
+  { unit: "behemoth", text: "It outranges Turrets. Let it break them before the rest of the army goes in." },
+];
+const NOTE_SECONDS = 7;
 
 /** Hands the main thread back until the browser has painted, so the screen keeps moving. */
 export const nextPaint = () => new Promise<void>((resolve) => {
@@ -20,9 +31,30 @@ export const nextPaint = () => new Promise<void>((resolve) => {
 export const createLoadingScreen = (root: HTMLElement) => {
   const label = root.querySelector<HTMLElement>("[data-label]")!;
   const count = root.querySelector<HTMLElement>("[data-count]")!;
-  const segments = [...root.querySelectorAll<HTMLElement>("[data-segment]")];
+  const plates = [...root.querySelectorAll<HTMLElement>(".track i")];
+  const pin = root.querySelector<HTMLElement>(".pin")!;
+  const note = root.querySelector<HTMLElement>(".note")!;
   const retry = root.querySelector<HTMLButtonElement>("button")!;
+  let noteIndex = 0;
+  let noteTimer: ReturnType<typeof setInterval> | undefined;
   retry.addEventListener("click", () => location.reload());
+
+  const turnNote = () => {
+    noteIndex = (noteIndex + 1) % FIELD_NOTES.length;
+    const { unit, text } = FIELD_NOTES[noteIndex]!;
+    pin.dataset.unit = unit;
+    note.querySelector("strong")!.textContent = UNIT_CATALOG[unit].name;
+    note.querySelector("p")!.textContent = text;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const options = { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" };
+    note.animate({ opacity: [0, 1] }, options);
+    // The brackets close in on the unit, as a sight does.
+    pin.animate({ opacity: [0, 1], transform: [still ? "none" : "scale(1.25)", "none"] }, options);
+  };
+  const stopNotes = () => {
+    clearInterval(noteTimer);
+    noteTimer = undefined;
+  };
 
   /** `complete` is how much of the stage is done, from 0 to 1. */
   const show = (stage: LoadingStage, complete = 0, detail = "") => {
@@ -31,16 +63,18 @@ export const createLoadingScreen = (root: HTMLElement) => {
     root.dataset.stage = stage;
     label.textContent = STAGES[current]![1];
     count.textContent = detail;
-    root.style.setProperty("--progress", String((current + complete) / STAGES.length));
-    for (const [index, segment] of segments.entries()) {
-      segment.style.setProperty("--complete", String(index < current ? 1 : index === current ? complete : 0));
-      segment.classList.toggle("is-current", index === current);
+    const seated = Math.floor((current + complete) / STAGES.length * plates.length);
+    for (const [index, plate] of plates.entries()) {
+      plate.classList.toggle("is-seated", index < seated);
+      plate.classList.toggle("is-next", index === seated);
     }
+    noteTimer ??= setInterval(turnNote, NOTE_SECONDS * 1000);
   };
 
   /** Fades out to the match behind it. */
   const finish = async () => {
     show("shaders", 1);
+    stopNotes();
     label.textContent = "Ready";
     root.dataset.stage = "ready";
     await Promise.allSettled(root.getAnimations().map((animation) => animation.finished));
@@ -48,6 +82,7 @@ export const createLoadingScreen = (root: HTMLElement) => {
   };
 
   const fail = () => {
+    stopNotes();
     root.dataset.stage = "failed";
     label.textContent = "The battlefield could not load. Check your connection, then try again.";
     count.textContent = "";

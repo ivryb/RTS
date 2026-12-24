@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sound } from "./audio";
 import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
 import { hudIcon } from "./hudIcons";
@@ -42,6 +43,9 @@ const restartConfirm = document.querySelector<HTMLDialogElement>("#restart-confi
 const menus = [...document.querySelectorAll<HTMLDetailsElement>(".match-bar details")];
 const helpMenu = document.querySelector<HTMLDetailsElement>(".help")!;
 const scrollMode = document.querySelector<HTMLSelectElement>("#scroll-mode")!;
+const muteButton = document.querySelector<HTMLButtonElement>("#mute-sound")!;
+const soundVolume = document.querySelector<HTMLInputElement>("#sound-volume")!;
+const soundLevel = document.querySelector<HTMLOutputElement>("#sound-level")!;
 const groundTexture =
   document.querySelector<HTMLSelectElement>("#ground-texture")!;
 const groundSecondaryTexture = document.querySelector<HTMLSelectElement>(
@@ -289,6 +293,7 @@ const updateMatchOutcome = () => {
   visibleOutcome = outcome;
   pauseButton.disabled = true;
   showMatchOutcome(matchOutcome, outcome, summary);
+  sound.play(outcome === "victory" ? "victory" : "defeat");
   restartMatchButton.focus();
 };
 
@@ -307,6 +312,32 @@ scrollMode.addEventListener("change", () => {
   setScrollMode(scrollMode.value);
   try { localStorage.setItem(SCROLL_MODE_KEY, scrollMode.value); } catch { /* See above. */ }
 });
+
+// A finger only counts as a gesture once it lifts, a mouse as soon as it presses.
+for (const gesture of ["pointerdown", "pointerup", "keydown"] as const) {
+  window.addEventListener(gesture, sound.unlock, { capture: true, passive: true });
+}
+const showSound = () => {
+  const percent = Math.round(sound.volume * 100);
+  soundVolume.value = String(percent);
+  soundVolume.style.setProperty("--level", `${percent}%`);
+  soundLevel.value = sound.muted ? "Muted" : `${percent}%`;
+  muteButton.replaceChildren(hudIcon(sound.muted ? "sound-off" : "sound-on"));
+  muteButton.setAttribute("aria-pressed", String(sound.muted));
+};
+const toggleMute = () => {
+  sound.muted = !sound.muted;
+  showSound();
+  sound.play("select");
+};
+muteButton.addEventListener("click", toggleMute);
+soundVolume.addEventListener("input", () => {
+  sound.volume = soundVolume.valueAsNumber / 100;
+  sound.muted = false;
+  showSound();
+  sound.play("select");
+});
+showSound();
 
 newMapButton.addEventListener("click", () => {
   closeMenus();
@@ -330,6 +361,7 @@ window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea")) return;
   if (event.key === "?") helpMenu.open = !helpMenu.open;
   if (event.code === "KeyP") togglePause();
+  if (event.code === "KeyN") toggleMute();
   if (event.code === "KeyR" && !pauseMenu.open) requestRestart();
   // The browser closes the open dialog itself.
   if (event.code === "Escape" && !restartConfirm.open && !pauseMenu.open && !closeMenus()) unitInput.deselect();
@@ -367,6 +399,7 @@ if (verifyEnabled) {
 const drawFrame = (time: number, delta: number) => {
   mapCamera.update(delta);
   updateSunFocus();
+  sound.listenAt(mapCamera.focusPoint, mapCamera.viewHeight);
   if (world) {
     updateWorld(world, delta);
     unitInput.update();

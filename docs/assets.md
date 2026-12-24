@@ -36,6 +36,10 @@ The grass and trees come from `tools/assets/build_desert_vegetation.py`. The oth
 
 The Scout Drone, Ghostrunner, Hornet, and Behemoth predate the generators: they were made in Meshy, and `assets/models/meshy-manifest.json` records their source exports under `assets/source/meshy/`. A replacement follows the model workflow above. HUD portraits are generated images; `assets/source/ui/portraits/generation.json` records each prompt and reference.
 
+## Loading screen pictures
+
+`assets/ui/loading-wide.webp` and `loading-tall.webp` are renders of the game's own units, terrain and rock textures from `tools/loading-art/`, whose `capture.mjs` has the command. After a unit's look changes, render them again, copy both files over, and update two things in `index.html`: the inlined 32-pixel copies (`*-blur.webp` in the same output folder), and the unit positions the script prints, which place the brackets around each unit.
+
 ## Procedural building materials
 
 [`tools/assets/building_materials/`](../tools/assets/building_materials/README.md) owns the shared **Aged desert** palette and repeatable Blender material generation. It provides aged sand-ivory armor, weathered roof paint, neutral graphite machinery, ochre bronze, joint rubber, smoked glass, and cyan indicators. New procedural buildings should reuse this palette instead of copying material definitions from another model.
