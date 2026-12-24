@@ -85,26 +85,25 @@ test("two players play a match in workerd, through a dropped connection, to a su
   await connected(bo);
   ana.setReady(true);
   bo.setReady(true);
-  const [{ view }] = await Promise.all([ana, bo].map((client) => until(client, ({ view }) => view !== undefined)));
+  const [{ view }, { view: theirs }] = await Promise.all([ana, bo].map((client) => until(client, ({ view }) => view !== undefined)));
 
   // The seed is all a client needs to draw the ground that the server's units walk on.
   const map = generateMap(view!.seed, DUNE77_MAP_PLAYERS);
-  expect(Object.values(view!.buildings).map(({ position }) => position))
+  expect([view!, theirs!].flatMap(({ buildings }) => Object.values(buildings)).map(({ position }) => position))
     .toEqual(map.startingLocations.map(({ x, z }) => toSimPoint(x, z)));
   expect(Object.keys(view!.titaniumDeposits)).toEqual(map.titaniumDeposits.map(({ id }) => id));
 
   const scout = "player-1-start-1";
   const start = view!.units[scout]!.position;
-  const target = view!.buildings["player-2-command-center"]!.position;
+  const target = theirs!.buildings["player-2-command-center"]!.position;
+  expect(theirs!.units).not.toHaveProperty([scout]);
   expect(await ana.send({ type: "move", unitIds: [scout], target })).toEqual({ ok: true });
   expect(await bo.send({ type: "move", unitIds: [scout], target }))
     .toEqual({ ok: false, reason: "rejected" });
-  for (const client of [ana, bo]) {
-    await until(client, ({ view }) => {
-      const { x, z } = view!.units[scout]!.position;
-      return Math.hypot(x - start.x, z - start.z) > 3_000;
-    });
-  }
+  await until(ana, ({ view }) => {
+    const { x, z } = view!.units[scout]!.position;
+    return Math.hypot(x - start.x, z - start.z) > 3_000;
+  });
 
   cut();
   await until(ana, ({ status }) => status === "reconnecting");
@@ -115,12 +114,24 @@ test("two players play a match in workerd, through a dropped connection, to a su
   await connected(ana);
   await until(bo, ({ room }) => room?.paused === false);
 
-  // Patches carry on from the view that ana was sent on returning, so both now hold the same match.
-  const seen = new Map<number, Dune77View>();
-  bo.subscribe(() => seen.set(bo.state.view!.tick, bo.state.view!));
-  const resumed = await until(ana, ({ view }) => view!.tick >= pausedAt + 5);
-  await until(bo, ({ view }) => view!.tick >= resumed.view!.tick);
-  expect(shared(seen.get(resumed.view!.tick)!)).toEqual(shared(resumed.view!));
+  // Patches carry on from the view that ana was sent on returning. The scout flies on to the enemy's
+  // base, and what both players then see of each other is the same.
+  const seen = [ana, bo].map((client) => {
+    const views = new Map<number, Dune77View>();
+    client.subscribe(() => views.set(client.state.view!.tick, client.state.view!));
+    return views;
+  });
+  const met = () => [...seen[0]!.values()].find(({ tick, units, buildings }) =>
+    units["player-2-start-1"] && buildings["player-2-command-center"] && seen[1]!.get(tick)?.units[scout]);
+  await until(bo, () => met() !== undefined);
+  const { tick } = met()!;
+  expect(tick).toBeGreaterThan(pausedAt);
+  const [mine, bos] = seen.map((views) => shared(views.get(tick)!));
+  const both = <T extends { id: string }>(list: T[], other: T[]) =>
+    list.filter(({ id }) => other.some((item) => item.id === id)).sort((a, b) => a.id < b.id ? -1 : 1);
+  expect(both(mine!.units, bos!.units).length).toBeGreaterThan(1);
+  expect(both(mine!.units, bos!.units)).toEqual(both(bos!.units, mine!.units));
+  expect(both(mine!.buildings, bos!.buildings)).toEqual(both(bos!.buildings, mine!.buildings));
 
   const session = new RemoteMatchSession(bo);
   expect(session.playerId).toBe("player-2");

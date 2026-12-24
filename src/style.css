@@ -647,7 +647,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, canvas:focus-visib
 }
 
 .action-grid .is-unaffordable b, #unit-status.is-notice,
-body:has(#unit-status.is-notice) .titanium-stockpile strong {
+body:has(#unit-status.is-shortfall) .titanium-stockpile strong {
   color: var(--attack-color);
 }
 

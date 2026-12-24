@@ -46,7 +46,7 @@ try {
   });
 
   const startupStarted = performance.now();
-  await page.goto(`${process.env.VERIFY_BASE_URL ?? "http://localhost:5173"}/rts/?seed=77&verify=1&ai=off`);
+  await page.goto(`${process.env.VERIFY_BASE_URL ?? "http://localhost:5173"}/rts/?seed=77&verify=1&ai=off&fog=off`);
   await page.waitForLoadState("networkidle");
   await page.waitForFunction(() => window.__dune77?.inspect()?.tick > 5);
   await page.evaluate(() => window.__dune77.ready());

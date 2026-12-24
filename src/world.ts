@@ -17,13 +17,15 @@ export interface WorldOptions {
   startingTitanium?: number;
   /** Off, the enemy only stands there. */
   ai?: boolean;
+  /** Off, a local match shows the whole map to both sides. */
+  fogOfWar?: boolean;
   /** More Ghostrunners for both sides at the start of a local match. */
   army?: number;
 }
 
 export const createWorld = (
   map: GeneratedMap,
-  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true, army }: WorldOptions = {},
+  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true, fogOfWar = true, army }: WorldOptions = {},
 ) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
@@ -55,6 +57,7 @@ export const createWorld = (
     {
       startingTitanium: { [LOCAL_PLAYER_ID]: startingTitanium, [ENEMY_PLAYER_ID]: STARTING_TITANIUM },
       aiPlayerIds: ai ? [ENEMY_PLAYER_ID] : [],
+      fogOfWar: fogOfWar || session !== undefined,
     },
     localPlayerId,
   );

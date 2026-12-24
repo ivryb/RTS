@@ -2,6 +2,7 @@ import type { Applied, Seat, Setup, TickedGame, TickedMatch } from "@dune77/mult
 import { MAP_SIZE } from "../src/mapConstants";
 import { DUNE77_VERSION, type Dune77Types, type Dune77UnitView, type Dune77View } from "../src/multiplayer/protocol";
 import { BUILDING_DEFINITIONS } from "../src/sim/construction";
+import type { ExploredRows } from "../src/sim/fogOfWar";
 import { STARTING_TITANIUM } from "../src/sim/harvesting";
 import { initializeNavigation, type NavigationModuleFactory } from "../src/sim/navigation";
 import { UNIT_DEFINITIONS, type UnitKind } from "../src/sim/unitDefinitions";
@@ -21,6 +22,7 @@ import { createMatchSetup } from "./matchSetup";
 
 const MAX_COMMANDED_UNITS = 400;
 const MAX_ID_LENGTH = 64;
+const EXPLORED_TICKS = Math.round(1 / SIMULATION_TICK_SECONDS);
 /** Twice as far as any map reaches from its middle, so a click just past the edge still counts. */
 const MAX_COORDINATE = MAP_SIZE * POSITION_SCALE;
 
@@ -135,8 +137,8 @@ const opponentBuilding = ({ rallyPoint: _rallyPoint, productionQueue: _queue, ..
 class Dune77Match implements TickedMatch<Dune77Types> {
   private readonly playerIds: ReadonlyMap<Seat, string>;
   private readonly simulation: GameSimulation;
-  /** Every seat's view is made from this, so each state is read out once. */
-  private currentState?: ReturnType<Dune77Match["readState"]>;
+  /** Read out now and then: only a page that joins again needs it, and it is much to send with every step. */
+  private explored: ReadonlyMap<Seat, ExploredRows> = new Map();
 
   constructor(private readonly setup: Setup<Dune77Types>, private readonly baked: BakedMap) {
     this.playerIds = new Map(setup.seats.map((seat) => [seat, `player-${seat + 1}`]));
@@ -148,12 +150,13 @@ class Dune77Match implements TickedMatch<Dune77Types> {
       titaniumDeposits: map.titaniumDeposits,
       startingTitanium: Object.fromEntries(ids.map((id) => [id, STARTING_TITANIUM])),
       navigationTiles,
+      fogOfWar: true,
     });
+    this.readExplored();
   }
 
   apply(seat: Seat, command: PlayerCommand, id: string): Applied {
     const { accepted } = this.simulation.dispatch(this.playerId(seat), { ...command, commandId: id });
-    this.currentState = undefined;
     return accepted ? { ok: true } : { ok: false, reason: "rejected" };
   }
 
@@ -161,29 +164,37 @@ class Dune77Match implements TickedMatch<Dune77Types> {
     this.simulation.step();
     // Nothing replays a match yet, and undrained commands would pile up for as long as it lasts.
     this.simulation.drainAcceptedCommands();
-    this.currentState = undefined;
+    if (this.simulation.currentTick % EXPLORED_TICKS === 0) this.readExplored();
   }
 
-  /** Every seat sees the whole map. Fog of war would filter here, and `drainEvents` with it. */
+  /** What this seat's player knows. Whatever their fog of war hides never leaves the server. */
   view(seat: Seat): Dune77View {
-    const { units, buildings, ...shared } = this.currentState ??= this.readState();
+    const { simulation, playerIds } = this;
     const viewer = this.playerId(seat);
+    const { units, buildings, titaniumDeposits, playerTitanium } = simulation.viewOf(viewer);
     return {
-      ...shared,
-      units: byId(units.map((unit) => unit.ownerId === viewer ? ownUnit(unit) : opponentUnit(unit))),
+      seed: this.baked.map.seed,
+      tick: simulation.currentTick,
+      seats: Object.fromEntries(playerIds),
+      units: byId(units.filter((unit) => unit.health > 0)
+        .map((unit) => unit.ownerId === viewer ? ownUnit(unit) : opponentUnit(unit))),
       buildings: byId(buildings.map((building) =>
         building.ownerId === viewer ? building : opponentBuilding(building))),
+      titaniumDeposits: byId(titaniumDeposits),
+      playerTitanium,
+      explored: this.explored.get(seat) ?? {},
     };
   }
 
   drainEvents() {
-    const { seats } = this.setup;
-    return this.simulation.drainEvents().map((event) => ({ event, seats }));
+    return this.simulation.drainEvents().map(({ hiddenFrom, ...event }) => ({
+      event,
+      seats: this.setup.seats.filter((seat) => !hiddenFrom?.includes(this.playerId(seat))),
+    }));
   }
 
   forfeit(seat: Seat) {
     this.simulation.surrender(this.playerId(seat));
-    this.currentState = undefined;
   }
 
   result(): Dune77Types["Result"] | undefined {
@@ -208,18 +219,9 @@ class Dune77Match implements TickedMatch<Dune77Types> {
     return playerId;
   }
 
-  private readState() {
-    const { simulation, playerIds } = this;
-    const titanium = simulation.titaniumSnapshot();
-    return {
-      seed: this.baked.map.seed,
-      tick: simulation.currentTick,
-      seats: Object.fromEntries(playerIds),
-      units: simulation.snapshot().filter((unit) => unit.health > 0),
-      buildings: simulation.buildingSnapshot(),
-      titaniumDeposits: byId(simulation.depositSnapshot()),
-      playerTitanium: Object.fromEntries([...playerIds.values()].map((id) => [id, titanium[id] ?? 0])),
-    };
+  private readExplored() {
+    this.explored = new Map(this.setup.seats.map((seat) =>
+      [seat, this.simulation.exploredBy(this.playerId(seat)) ?? {}]));
   }
 }
 

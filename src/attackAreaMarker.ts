@@ -25,7 +25,7 @@ export class AttackAreaMarker extends THREE.Group {
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     this.haze = new THREE.MeshBasicMaterial({
       color: UI_ATTACK_COLOR, vertexColors: true, transparent: true, opacity: .5,
-      depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
     });
     const area = new THREE.Mesh(geometry, this.haze);
     area.name = "Artillery area glow";
@@ -34,7 +34,7 @@ export class AttackAreaMarker extends THREE.Group {
     // A small center mark remains legible without competing with the area edge.
     const centerMaterial = new THREE.MeshBasicMaterial({
       color: UI_ATTACK_COLOR, transparent: true, opacity: .4,
-      depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
     });
     for (const rotation of [0, Math.PI / 2]) {
       const stroke = new THREE.PlaneGeometry(.055, .55);

@@ -14,6 +14,7 @@ import {
   type UnitState,
 } from "./sim/units";
 import type { TitaniumDepositState } from "./sim/harvesting";
+import type { ExploredRows } from "./sim/fogOfWar";
 import type { ConstructionTerrain } from "./sim/construction";
 
 export interface MatchFrame {
@@ -26,6 +27,8 @@ export interface MatchFrame {
   playerTitanium?: Readonly<Record<string, number>>;
   removedUnitIds?: readonly string[];
   removedBuildingIds?: readonly string[];
+  /** What the player had explored, from a server that remembers more than a page just loaded. */
+  explored?: ExploredRows;
   events: readonly SimulationEvent[];
   matchResult?: MatchResult;
 }
@@ -95,11 +98,8 @@ export class LocalMatchSession implements MatchSession {
         version: this.version,
         tick: this.simulation.currentTick,
         full: true,
-        units: this.simulation.snapshot(),
-        buildings: this.simulation.buildingSnapshot(),
-        titaniumDeposits: this.simulation.depositSnapshot(),
-        playerTitanium: this.simulation.titaniumSnapshot(),
-        events: this.simulation.drainEvents(),
+        ...this.simulation.viewOf(this.playerId),
+        events: this.simulation.drainEvents().filter(({ hiddenFrom }) => !hiddenFrom?.includes(this.playerId)),
         matchResult: this.simulation.matchResult,
       };
     }
@@ -232,6 +232,7 @@ const toMatchFrame = ({ version, view, events, result }: RemoteFrame): MatchFram
   buildings: Object.values(view.buildings),
   titaniumDeposits: Object.values(view.titaniumDeposits),
   playerTitanium: view.playerTitanium,
+  explored: view.explored,
   events,
   matchResult: result && {
     winnerId: result.winner === undefined ? undefined : view.seats[result.winner],
@@ -272,8 +273,9 @@ export class WorkerMatchSession implements MatchSession {
     terrain?: ConstructionTerrain,
     options?: SimulationOptions,
   ) {
+    const known = ({ ownerId }: UnitState | BuildingState) => !options?.fogOfWar || ownerId === playerId;
     this.frames = [{
-      version: 1, tick: 0, full: true, units, buildings, events: [],
+      version: 1, tick: 0, full: true, units: units.filter(known), buildings: buildings.filter(known), events: [],
       titaniumDeposits: options?.titaniumDeposits ?? [],
       playerTitanium: options?.startingTitanium ?? {},
     }];

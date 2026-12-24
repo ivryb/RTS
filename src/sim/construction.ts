@@ -11,6 +11,8 @@ export interface BuildingDefinition {
   radius: number;
   attackRadius: number;
   constructionSeconds: number;
+  /** How far it sees through the fog of war once it is finished, in metres. */
+  sightRange: number;
   weapon?: {
     range: number;
     damage: number;
@@ -26,6 +28,7 @@ export const BUILDING_DEFINITIONS: Record<BuildingKind, BuildingDefinition> = {
     radius: 5.58,
     attackRadius: 5,
     constructionSeconds: 60,
+    sightRange: 34,
   },
   turret: {
     titaniumCost: 150,
@@ -33,6 +36,7 @@ export const BUILDING_DEFINITIONS: Record<BuildingKind, BuildingDefinition> = {
     radius: 1.8,
     attackRadius: 1.5,
     constructionSeconds: 10,
+    sightRange: 24,
     weapon: {
       range: 18,
       damage: 25,

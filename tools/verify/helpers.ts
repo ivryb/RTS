@@ -31,12 +31,13 @@ declare global {
  * `titanium` starts every Titanium Deposit at that amount, so a spec can mine one out, and
  * `stockpile` starts the player with that much to spend. `army` gives both sides that many more
  * Ghostrunners at the start. The enemy only stands there unless the
- * spec passes `{ ai: true }`, so a slow spec is not attacked halfway. */
+ * spec passes `{ ai: true }`, so a slow spec is not attacked halfway. The whole map is in view
+ * unless the spec passes `{ fog: true }`, as players have it. */
 export async function openGame(
   page: Page,
   seed = 77,
-  { render = "light", titanium, stockpile, army, ai = false }:
-    { render?: "light" | "full"; titanium?: number; stockpile?: number; army?: number; ai?: boolean } = {},
+  { render = "light", titanium, stockpile, army, ai = false, fog = false }:
+    { render?: "light" | "full"; titanium?: number; stockpile?: number; army?: number; ai?: boolean; fog?: boolean } = {},
 ) {
   const query = new URLSearchParams({ seed: String(seed), verify: "1" });
   if (render === "light") query.set("render", "light");
@@ -44,6 +45,7 @@ export async function openGame(
   if (stockpile !== undefined) query.set("stockpile", String(stockpile));
   if (army !== undefined) query.set("army", String(army));
   if (!ai) query.set("ai", "off");
+  if (!fog) query.set("fog", "off");
   await page.goto(`./rts/?${query}`);
   await page.waitForFunction(() => Boolean(window.__dune77));
   await page.evaluate(() => window.__dune77!.ready());

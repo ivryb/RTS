@@ -141,6 +141,7 @@ const view = (tick: number, change: Partial<Dune77View> = {}): Dune77View => {
     },
     titaniumDeposits: {},
     playerTitanium: { "player-1": 250, "player-2": 250 },
+    explored: {},
     ...change,
   };
 };

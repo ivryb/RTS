@@ -46,7 +46,7 @@ box 'bun run build && (bunx wrangler dev >/tmp/worker.log 2>&1 & bun run dev >/t
 The launch command runs it before driving — it answers "is this instance worth
 driving?" without changing anything.
 
-It loads `/rts/?seed=77&verify=1&ai=off` in headless Chromium, waits for the match to load,
+It loads `/rts/?seed=77&verify=1&ai=off&fog=off` in headless Chromium, waits for the match to load,
 and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":8,"buildings":2,"clock":"00:00","tick":0}`.
 The match clock starts only when loading is done, so `clock` reads `00:00`.
 Non-zero exit or `"ok":false` means: wrong server, stale build, or a runtime
@@ -62,7 +62,7 @@ Write one-off feature drives as a new spec file there (they double as
 regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
-- `openGame(page, seed?, { render?, titanium?, stockpile?, army?, ai? })` — opens `/rts/?seed=N&verify=1`,
+- `openGame(page, seed?, { render?, titanium?, stockpile?, army?, ai?, fog? })` — opens `/rts/?seed=N&verify=1`,
   waits until the match has loaded and its clock runs. Before that, raycast
   picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
@@ -72,13 +72,16 @@ broke the first time — use them instead of raw Playwright calls:
   when a spec trains or builds more than that buys. `army: N` gives both sides
   N more Ghostrunners from the start, for a battle. The enemy only stands there
   unless the spec passes `ai: true`; then its first wave arrives after about
-  four minutes and an idle player loses soon after.
+  four minutes and an idle player loses soon after. The whole map is in view
+  unless the spec passes `fog: true`, which players always have; then the
+  snapshot too holds only what the player knows.
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
   match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
   harvest, miningLaser, buildingWork, attackMoveTarget`),
   `buildings[]` (`id, kind, ownerId, lifecycle, constructionProgress, health,
-  productionQueue, rallyPoint` — with a `depositId` when it is on ore),
+  productionQueue, rallyPoint` — with a `depositId` when it is on ore — and
+  `remembered` for an enemy building out of sight),
   `titaniumDeposits[]` (`id, x, z, radius, amount, shown` — `shown` is the
   model drawn, `"full"` or `"depleted"`),
   `selected.unitIds/buildingIds`. Poll, never sleep.

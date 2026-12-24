@@ -9,7 +9,7 @@ const baseURL = process.argv[2] ?? "http://localhost:5173";
 const browser = await chromium.launch({ args: chromiumArgs });
 try {
   const page = await browser.newPage();
-  await page.goto(`${baseURL}/rts/?seed=77&verify=1&ai=off`, { timeout: 15_000 });
+  await page.goto(`${baseURL}/rts/?seed=77&verify=1&ai=off&fog=off`, { timeout: 15_000 });
   await page.waitForFunction(() => Boolean(window.__dune77), undefined, { timeout: 30_000 });
   const status = await page.evaluate(async () => {
     await window.__dune77.ready();

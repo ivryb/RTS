@@ -134,3 +134,32 @@ Finding the rock face happens once when a drone starts mining, not per frame.
 about 9,100 µs for casting the same 32 rays with `THREE.Raycaster`. The rock is cut by the beam's
 vertical plane once and the rays are then cast against that outline in 2D. A trace that finds only a
 sliver of face tries two more aims, so the worst case is three times that.
+
+## Fog of war
+
+Measured on 2026-12-24 on Boat (Ryzen 7 9700X, 8 vCPU, **no GPU**), against the commit before
+fog of war. The CPU inputs are synthetic: two mixed armies marching on seed 77, and for the page's
+rows an army that crosses cells on every update, which is more than a real match asks.
+
+| CPU work | When it runs | 20 units a side | 60 units a side |
+| --- | --- | ---: | ---: |
+| Whole simulation step without fog, mean | 10 times a second | 0.149 ms | 0.435 ms |
+| Whole simulation step with fog for both players, mean | 10 times a second | 0.161 ms | 0.452 ms |
+| Page: update its own grid, p95 | when a unit enters another 2 m cell | 0.026 ms | 0.029 ms |
+| Page: blur and fade the texture, p95 | on frames while sight changes | 0.43 ms | 0.25 ms |
+| Page: the same once it has settled | every frame | under 0.001 ms | under 0.001 ms |
+
+The page allocates nothing for this per frame, and a changed frame uploads one 192 × 192 texture
+of 36 KB. The blur and fade walk all 36,864 cells whatever the armies, so the difference between
+its two columns is JIT warmup and noise.
+
+| Median frame at 1280 × 720, full quality, llvmpipe, two runs of 30 frames | Before | Fog off | Fog on |
+| --- | ---: | ---: | ---: |
+| Opening view, nearly all in sight | 300, 333 ms | 333, 300 ms | 317, 283 ms |
+| Middle of the map, unexplored | 183, 200 ms | 183, 200 ms | 67, 83 ms |
+
+In the opening view the difference is smaller than the spread between equal runs, so the read of the
+texture costs too little to show there. Unexplored ground is faster because its shader returns before
+it reads the scanned textures and lights. These frames are bound by pixels drawn on the CPU, so they
+say nothing exact about a real GPU, where this has not been measured yet. The number of compiled
+shader programs is 50 in every column, and none compiles when an enemy comes into sight.

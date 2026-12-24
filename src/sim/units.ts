@@ -1,7 +1,9 @@
 import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import { behemothImpactDelayTicks, behemothVolleySeed } from "../behemothAttack";
 import { directProjectileImpactDelayTicks } from "../directProjectile";
+import { MAP_SIZE } from "../mapConstants";
 import { NAVIGATION_OUTLINE_ERROR } from "../navigationConfig";
+import type { ExploredRows } from "./fogOfWar";
 import { MAX_NAVIGATION_OBSTACLES, RecastNavigation, type NavigationTiles } from "./navigation";
 import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import {
@@ -27,6 +29,7 @@ import {
   isWorkingOn,
   type ConstructionTerrain,
 } from "./construction";
+import { PlayerKnowledge } from "./playerKnowledge";
 import { AI_THINK_TICKS, SkirmishAi, type SkirmishView } from "./skirmishAi";
 
 export { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
@@ -228,6 +231,8 @@ export interface SimulationOptions {
   startingTitanium?: Readonly<Record<string, number>>;
   /** Players the simulation commands itself, by the same rules as everyone else. */
   aiPlayerIds?: readonly string[];
+  /** Players see, and give orders by, only what is near their own forces. Without it everyone sees everything. */
+  fogOfWar?: boolean;
   /** Baked from the same terrain, to start without building its navigation. */
   navigationTiles?: NavigationTiles;
 }
@@ -238,7 +243,20 @@ export interface AcceptedCommand {
   command: PlayerCommand;
 }
 
-export type SimulationEvent =
+/** What a player may know of the match right now. */
+export interface PlayerView {
+  units: readonly UnitState[];
+  /** With the enemy's buildings as last seen, also those that have been destroyed since. */
+  buildings: readonly BuildingState[];
+  /** The amounts too are as last seen. */
+  titaniumDeposits: readonly TitaniumDepositState[];
+  playerTitanium: Readonly<Record<string, number>>;
+}
+
+export type SimulationEvent = {
+  /** The players whose fog of war hid it. They must not be told of it. */
+  hiddenFrom?: readonly string[];
+} & (
   | {
     type: "weapon-fired";
     tick: number;
@@ -269,7 +287,7 @@ export type SimulationEvent =
     tick: number;
     id: string;
     attackerId: string;
-  };
+  });
 
 export interface GameSimulation {
   readonly currentTick: number;
@@ -283,6 +301,9 @@ export interface GameSimulation {
   buildingSnapshot(): readonly BuildingState[];
   depositSnapshot(): readonly TitaniumDepositState[];
   titaniumSnapshot(): Readonly<Record<string, number>>;
+  viewOf(playerId: string): PlayerView;
+  /** What this player has explored; undefined in a match without fog of war. */
+  exploredBy(playerId: string): ExploredRows | undefined;
   drainEvents(): readonly SimulationEvent[];
   drainAcceptedCommands(): readonly AcceptedCommand[];
   dispose(): void;
@@ -967,6 +988,8 @@ export class LocalUnitSimulation implements GameSimulation {
   private readonly playerTitanium: Map<string, number>;
   private readonly playerStats = new Map<string, PlayerStats>();
   private readonly ais: readonly SkirmishAi[];
+  /** By player id; empty in a match without fog of war. */
+  private readonly knowledge = new Map<string, PlayerKnowledge>();
   private readonly commands = new Map<string, DispatchResult>();
   private readonly groundNavigation: RecastNavigation;
   private readonly attackStalls = new Map<string, {
@@ -1009,6 +1032,12 @@ export class LocalUnitSimulation implements GameSimulation {
       const authoritative = structuredClone(building);
       this.initializeBuilding(authoritative);
       this.buildings.set(building.id, authoritative);
+    }
+    if (options.fogOfWar) {
+      for (const { ownerId } of [...units, ...buildings]) {
+        if (!this.knowledge.has(ownerId)) this.knowledge.set(ownerId, new PlayerKnowledge(ownerId));
+      }
+      this.updateKnowledge();
     }
     this.setNavigationObstacles(this.pathingBuildings());
     // A size's navigation mesh takes seconds to build on a real map, so the sizes a Command Center
@@ -1089,6 +1118,7 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   private startConstruction(playerId: string, command: BuildCommand) {
+    if (!this.seesSite(playerId, command.kind, command.target)) return false;
     const builders = this.commandedBuilders(playerId, command.unitIds);
     const buildings = this.pathingBuildings();
     const owned = buildings.filter((building) => building.ownerId === playerId);
@@ -1183,7 +1213,7 @@ export class LocalUnitSimulation implements GameSimulation {
       || commandCenter.health <= 0) return false;
     const { target } = command;
     if ("depositId" in target) {
-      const deposit = this.deposits.get(target.depositId);
+      const deposit = this.foundDeposit(playerId, target.depositId);
       if (!deposit) return false;
       commandCenter.rallyPoint = { ...deposit.position, depositId: deposit.id };
       return true;
@@ -1245,7 +1275,7 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   private startGathering(playerId: string, command: GatherCommand) {
-    const deposit = this.deposits.get(command.depositId);
+    const deposit = this.foundDeposit(playerId, command.depositId);
     if (!deposit) return false;
     const scouts = [...new Set(command.unitIds)].flatMap((id) => {
       const unit = this.units.get(id);
@@ -1398,7 +1428,8 @@ export class LocalUnitSimulation implements GameSimulation {
     this.groundNavigation.destroy();
   }
 
-  dispatch(playerId: string, command: PlayerCommand): DispatchResult {
+  dispatch(playerId: string, submitted: PlayerCommand): DispatchResult {
+    const command = this.withoutHindsight(playerId, submitted);
     const key = command.commandId && `${playerId}:${command.commandId}`;
     const previous = key ? this.commands.get(key) : undefined;
     if (previous) return { ...previous, duplicate: true };
@@ -1448,7 +1479,7 @@ export class LocalUnitSimulation implements GameSimulation {
       return finish(this.setRallyPoint(playerId, command));
     }
     if (command.type === "attack" && (!attackTarget || attackTarget.health === 0
-      || attackTarget.ownerId === playerId)) return finish(false);
+      || attackTarget.ownerId === playerId || !this.knows(playerId, attackTarget))) return finish(false);
 
     const ownedUnits = command.unitIds.flatMap((id) => {
       const unit = this.units.get(id);
@@ -1538,7 +1569,7 @@ export class LocalUnitSimulation implements GameSimulation {
         continue;
       }
       this.pendingOrders.delete(unit.id);
-      if (command.type === "attack" && !attackTarget?.health) {
+      if (command.type === "attack" && !(attackTarget?.health && this.knows(unit.ownerId, attackTarget))) {
         this.stop(unit);
         continue;
       }
@@ -1684,7 +1715,7 @@ export class LocalUnitSimulation implements GameSimulation {
           if (unit.order === "attack-move" && !this.engage(unit)) this.stop(unit);
           unit.attacking = unit.order === "attack" || unit.order === "attack-ground";
           const directTarget = unit.attackTargetId && this.directTarget(unit.attackTargetId);
-          if (directTarget) unit.target = { ...directTarget.position };
+          if (directTarget && this.knows(unit.ownerId, directTarget)) unit.target = { ...directTarget.position };
           else if (unit.attackGroundTarget) unit.target = { ...unit.attackGroundTarget };
         }
       }
@@ -1696,19 +1727,71 @@ export class LocalUnitSimulation implements GameSimulation {
     this.stepConstructionSites();
     this.resolveUnitCollisions();
     this.updateAttackStalls();
+    this.updateKnowledge();
     this.resolveCommandCenterElimination();
+  }
+
+  /** The player cannot know that a building they remember is gone, so its attackers go there and find out. */
+  private withoutHindsight(playerId: string, order: PlayerCommand): PlayerCommand {
+    if (order.type !== "attack" || this.directTarget(order.targetId)) return order;
+    const { targetId, ...rest } = order;
+    const memory = this.knowledge.get(playerId)?.memoryOf(targetId);
+    return memory ? { ...rest, type: "attack-move", target: { ...memory.position } } : order;
+  }
+
+  private updateKnowledge() {
+    for (const knowledge of this.knowledge.values()) {
+      knowledge.update(this.tick, this.units, this.buildings, this.deposits);
+    }
+  }
+
+  /** Whether the player has this entity in view. */
+  private sees(playerId: string, entity: DirectAttackTarget) {
+    return this.knowledge.get(playerId)?.sees(entity) ?? true;
+  }
+
+  /** Whether the player can give an order against it: a building they remember will do, a unit must be in view. */
+  private knows(playerId: string, target: DirectAttackTarget) {
+    return this.sees(playerId, target) || Boolean(this.knowledge.get(playerId)?.memoryOf(target.id));
+  }
+
+  private seesSite(playerId: string, kind: BuildingKind, position: SimPoint) {
+    const radius = (BUILDING_DEFINITIONS[kind]?.radius ?? 0) * POSITION_SCALE;
+    return this.knowledge.get(playerId)?.fog.seesAll(position, radius) ?? true;
+  }
+
+  private foundDeposit(playerId: string, depositId: string) {
+    const deposit = this.deposits.get(depositId);
+    return deposit && (this.knowledge.get(playerId)?.hasFound(deposit) ?? true) ? deposit : undefined;
+  }
+
+  /** Records what happened to or by `subject`, and which players' fog hid that. */
+  private report(event: SimulationEvent, subject: DirectAttackTarget) {
+    const hiddenFrom = [...this.knowledge.keys()].filter((playerId) => !this.sees(playerId, subject));
+    this.events.push(hiddenFrom.length ? { ...event, hiddenFrom } : event);
+  }
+
+  private reportShot(event: SimulationEvent, shooter: DirectAttackTarget, target: DirectAttackTarget | SimPoint) {
+    for (const knowledge of this.knowledge.values()) knowledge.noticeShot(shooter.id, target);
+    this.report(event, shooter);
   }
 
   /** What an AI player sees and does; its orders go through `dispatch` like anyone's. */
   private viewFor(playerId: string): SkirmishView {
+    const knowledge = this.knowledge.get(playerId);
+    const deposits = [...this.deposits.values()].sort(compareIds);
     return {
       tick: this.tick,
-      units: [...this.units.values()].sort(compareIds),
-      buildings: [...this.buildings.values()].sort(compareIds),
-      deposits: [...this.deposits.values()].sort(compareIds),
+      mapSize: (this.terrain?.size ?? MAP_SIZE) * POSITION_SCALE,
+      units: [...this.units.values()].filter((unit) => this.sees(playerId, unit)).sort(compareIds),
+      buildings: (knowledge?.knownBuildings(this.buildings) ?? [...this.buildings.values()]).sort(compareIds),
+      deposits: knowledge
+        ? deposits.filter((deposit) => knowledge.hasFound(deposit)).map((deposit) => knowledge.knownDeposit(deposit))
+        : deposits,
+      sees: (position) => knowledge?.fog.sees(position) ?? true,
       titanium: () => this.titaniumOf(playerId),
       order: (command) => this.dispatch(playerId, command).accepted,
-      canBuild: (kind, position) => constructionPlacementIsValid(
+      canBuild: (kind, position) => this.seesSite(playerId, kind, position) && constructionPlacementIsValid(
         this.terrain, kind, position,
         [...this.buildings.values()], [...this.units.values()], [...this.deposits.values()],
       ),
@@ -1740,6 +1823,28 @@ export class LocalUnitSimulation implements GameSimulation {
     return Object.fromEntries([...this.playerTitanium].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   }
 
+  viewOf(playerId: string): PlayerView {
+    const knowledge = this.knowledge.get(playerId);
+    if (!knowledge || this.result) {
+      return {
+        units: this.snapshot(),
+        buildings: this.buildingSnapshot(),
+        titaniumDeposits: this.depositSnapshot(),
+        playerTitanium: this.titaniumSnapshot(),
+      };
+    }
+    return {
+      units: [...this.units.values()].filter((unit) => knowledge.sees(unit)).map((unit) => structuredClone(unit)),
+      buildings: knowledge.knownBuildings(this.buildings).map((building) => structuredClone(building)),
+      titaniumDeposits: this.depositSnapshot().map((deposit) => knowledge.knownDeposit(deposit)),
+      playerTitanium: { [playerId]: this.titaniumOf(playerId) },
+    };
+  }
+
+  exploredBy(playerId: string) {
+    return this.knowledge.get(playerId)?.fog.exploredRows();
+  }
+
   drainEvents() {
     const events = this.events;
     this.events = [];
@@ -1769,6 +1874,7 @@ export class LocalUnitSimulation implements GameSimulation {
       surrenderedPlayerIds: [...this.surrenderedPlayerIds],
       playerStats: [...this.playerStats].sort(([a], [b]) => a < b ? -1 : 1),
       ais: this.ais.map((ai) => ai.state),
+      knowledge: [...this.knowledge.values()].map((knowledge) => knowledge.state),
       matchResult: this.result,
     });
     let hash = 0x811c9dc5;
@@ -1821,6 +1927,8 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     this.pendingDirectImpacts.length = 0;
     this.pendingGroundImpacts.length = 0;
+    // The match is over, so there is nothing left to hide.
+    for (const { fog } of this.knowledge.values()) fog.lift();
   }
 
   private stepBuildingWeapons() {
@@ -1864,7 +1972,7 @@ export class LocalUnitSimulation implements GameSimulation {
         distance(building.position, target.position) / POSITION_SCALE,
         SIMULATION_TICK_SECONDS,
       );
-      this.events.push({
+      this.reportShot({
         type: "weapon-fired",
         tick: this.tick,
         attackerId: building.id,
@@ -1872,7 +1980,7 @@ export class LocalUnitSimulation implements GameSimulation {
         targetId: target.id,
         target: { ...target.position },
         impactTick,
-      });
+      }, building, target);
       this.pendingDirectImpacts.push({
         impactTick,
         attacker: { id: building.id, ownerId: building.ownerId },
@@ -1937,7 +2045,7 @@ export class LocalUnitSimulation implements GameSimulation {
 
   private hostilesNear(unit: UnitState, within: (target: DirectAttackTarget) => boolean) {
     return [...this.units.values(), ...this.buildings.values()].filter((target) =>
-      target.ownerId !== unit.ownerId && target.health > 0 && within(target));
+      target.ownerId !== unit.ownerId && target.health > 0 && within(target) && this.sees(unit.ownerId, target));
   }
 
   private nearbyTarget(unit: UnitState): DirectAttackTarget | undefined {
@@ -2303,6 +2411,10 @@ export class LocalUnitSimulation implements GameSimulation {
   private stepDirectAttack(attacker: UnitState) {
     if (attacker.order !== "attack") return;
     const target = attacker.attackTargetId && this.directTarget(attacker.attackTargetId);
+    if (target && !this.knows(attacker.ownerId, target)) {
+      this.searchAt(attacker, target.position);
+      return;
+    }
     if (!target || target.health === 0 || target.ownerId === attacker.ownerId) {
       if (!attacker.attackMoveTarget) this.stop(attacker);
       else if (this.engage(attacker)) this.stepDirectAttack(attacker);
@@ -2400,7 +2512,7 @@ export class LocalUnitSimulation implements GameSimulation {
           SIMULATION_TICK_SECONDS,
         )
       : this.tick;
-    this.events.push({
+    this.reportShot({
       type: "weapon-fired",
       tick: this.tick,
       attackerId: attacker.id,
@@ -2408,7 +2520,7 @@ export class LocalUnitSimulation implements GameSimulation {
       targetId: target.id,
       target: { ...target.position },
       impactTick,
-    });
+    }, attacker, target);
     if (projectile) {
       this.pendingDirectImpacts.push({
         impactTick,
@@ -2420,6 +2532,22 @@ export class LocalUnitSimulation implements GameSimulation {
     } else if (isUnitTarget(target)) this.damageUnit(attacker, target, attacker.attackDamage);
     else this.damageBuilding(attacker, target, attacker.attackDamage);
     attacker.attackCooldownTicks = attacker.attackIntervalTicks ?? 10;
+  }
+
+  /** Runs to where an enemy has just slipped into the fog. Nobody there means that it got away. */
+  private searchAt(attacker: UnitState, position: SimPoint) {
+    if (attacker.attackMoveTarget) {
+      if (!this.engage(attacker)) this.advance(attacker);
+      return;
+    }
+    if (this.planningBudgetSpent) return;
+    const path = this.createPathPlanner(attacker).plan(attacker.position, position);
+    this.stop(attacker);
+    if (!path?.length) return;
+    attacker.order = "move";
+    attacker.path = path;
+    attacker.moving = true;
+    attacker.target = { ...path[0]! };
   }
 
   private followAttackPath(attacker: UnitState, target: DirectAttackTarget, path: SimPoint[]) {
@@ -2448,7 +2576,7 @@ export class LocalUnitSimulation implements GameSimulation {
    */
   private retaliate(unit: UnitState, attackerId: string) {
     const attacker = this.directTarget(attackerId);
-    if (!attacker || attacker.ownerId === unit.ownerId
+    if (!attacker || attacker.ownerId === unit.ownerId || !this.sees(unit.ownerId, attacker)
       || unit.order !== "idle" && unit.order !== "attack-move" || this.pendingOrders.has(unit.id)
       || unit.guardMode || !unit.attackDamage || unit.attackGroundRadius) return;
     // On attack-move it has seen this one already, and left it if there is no short way to it.
@@ -2505,13 +2633,13 @@ export class LocalUnitSimulation implements GameSimulation {
       attacker.attacking = false;
       return;
     }
-    this.events.push({
+    this.reportShot({
       type: "weapon-fired",
       tick: this.tick,
       attackerId: attacker.id,
       attack: "ground",
       target: { ...target },
-    });
+    }, attacker, target);
     const seed = behemothVolleySeed(attacker.id, this.tick);
     const flightDistance = targetDistance / POSITION_SCALE;
     this.pendingGroundImpacts.push({
@@ -2586,7 +2714,7 @@ export class LocalUnitSimulation implements GameSimulation {
     const health = Math.max(0, target.health - amount);
     const damage = target.health - health;
     target.health = health;
-    this.events.push({
+    this.report({
       type: "damage",
       tick: this.tick,
       attackerId: attacker.id,
@@ -2594,13 +2722,13 @@ export class LocalUnitSimulation implements GameSimulation {
       target: "unit",
       amount: damage,
       health,
-    });
+    }, target);
     if (health > 0) {
       this.retaliate(target, attacker.id);
       return;
     }
     this.stop(target);
-    this.events.push({ type: "unit-died", tick: this.tick, id: target.id, attackerId: attacker.id });
+    this.report({ type: "unit-died", tick: this.tick, id: target.id, attackerId: attacker.id }, target);
     this.statsOf(target.ownerId).unitsLost += 1;
     if (attacker.ownerId !== target.ownerId) this.statsOf(attacker.ownerId).enemyUnitsDestroyed += 1;
     this.units.delete(target.id);
@@ -2610,7 +2738,7 @@ export class LocalUnitSimulation implements GameSimulation {
     const health = Math.max(0, target.health - amount);
     const damage = target.health - health;
     target.health = health;
-    this.events.push({
+    this.report({
       type: "damage",
       tick: this.tick,
       attackerId: attacker.id,
@@ -2618,17 +2746,17 @@ export class LocalUnitSimulation implements GameSimulation {
       target: "building",
       amount: damage,
       health,
-    });
+    }, target);
     if (health > 0) return;
     for (const unit of this.units.values()) {
       if (unit.constructionTargetId === target.id) this.stop(unit);
     }
-    this.events.push({
+    this.report({
       type: "building-died",
       tick: this.tick,
       id: target.id,
       attackerId: attacker.id,
-    });
+    }, target);
     this.buildings.delete(target.id);
     this.setNavigationObstacles(this.pathingBuildings());
   }

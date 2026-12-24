@@ -215,10 +215,12 @@ export class OrePresentation {
     this.update(deposits, NOTHING_SELECTED);
   }
 
-  update(deposits: readonly TitaniumDepositState[], selected: ReadonlySet<string>) {
+  /** `hidden` deposits are not found yet: they are neither drawn nor picked. */
+  update(deposits: readonly TitaniumDepositState[], selected: ReadonlySet<string>, hidden = NOTHING_SELECTED) {
     for (const deposit of deposits) {
       const presentation = this.deposits.get(deposit.id);
       if (!presentation) continue;
+      presentation.root.visible = !hidden.has(deposit.id);
       presentation.ring.visible = selected.has(deposit.id);
       const state = deposit.amount > 0 ? presentation.full : presentation.depleted;
       if (state.parent !== presentation.visual) this.show(presentation, state);

@@ -14,6 +14,7 @@ import {
 } from "./behemothBarrage";
 import { BEHEMOTH_DAMAGE_DELAY_SECONDS, behemothVolleySeed, hashId } from "./behemothAttack";
 import { BUILDING_CATALOG } from "./buildingCatalog";
+import { FogOfWar, type ExploredRows } from "./sim/fogOfWar";
 import { BuilderWork } from "./construction/builderWork";
 import { ScoutArms } from "./construction/scoutArms";
 import { ConstructionSites, type ConstructionSite, type ScaffoldKitLoader } from "./constructionSites";
@@ -300,6 +301,7 @@ interface PendingGroundShot {
 /** A Scout Drone sent this close to an enemy says it has seen one. */
 const ENEMY_NEAR_METRES = 10;
 const RECENT_COMBAT_TICKS = Math.round(3 / SIMULATION_TICK_SECONDS);
+const UNSEEN_MODEL_TICKS = Math.round(10 / SIMULATION_TICK_SECONDS);
 
 const toFrame = (unit: UnitState): UnitFrame => ({
   kind: unit.kind,
@@ -363,6 +365,7 @@ const healthBarMaterial = (color: number) => new THREE.SpriteMaterial({
   color,
   depthTest: false,
   depthWrite: false,
+  fog: false,
   toneMapped: false,
 });
 
@@ -523,6 +526,7 @@ const createGroundDisc = (
   const material = (opacity: number) => new THREE.MeshBasicMaterial({
       color,
       depthWrite: false,
+      fog: false,
       opacity,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -556,7 +560,7 @@ export const createAttackGroundIndicator = () => {
     geometry.rotateX(-Math.PI / 2);
     geometry.rotateY(rotation);
     marker.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-      color: UI_ATTACK_COLOR, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+      color: UI_ATTACK_COLOR, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false,
     })));
   }
   return marker;
@@ -568,6 +572,7 @@ const RANGE_GAP_LENGTH = 1.05;
 const createRangeMaterial = (color = UI_SELECTION_COLOR) => new THREE.MeshBasicMaterial({
   color,
   depthWrite: false,
+  fog: false,
   opacity: 0.4,
   toneMapped: false,
   side: THREE.DoubleSide,
@@ -724,6 +729,13 @@ export class UnitSystem {
   readonly selectables: THREE.Object3D[] = [];
   readonly attackables: THREE.Object3D[] = [];
 
+  /** What the player sees and has seen; undefined in a match without fog of war. */
+  readonly fog?: FogOfWar;
+  private explored?: ExploredRows;
+  /** Deposits the player has not found. */
+  private readonly hiddenDeposits = new Set<string>();
+  /** The tick each enemy unit went out of sight; its model waits a while in case it is back soon. */
+  private readonly outOfSight = new Map<string, number>();
   private readonly session: MatchSession;
   private readonly ore: OrePresentation;
   private readonly oreReady: Promise<void>;
@@ -829,10 +841,11 @@ export class UnitSystem {
     loadOreModels?: OreModelLoader,
     loadScaffoldKit?: ScaffoldKitLoader,
     loadWreckKit?: WreckKitLoader,
-    rules: Pick<SimulationOptions, "startingTitanium" | "aiPlayerIds"> = {},
+    rules: Pick<SimulationOptions, "startingTitanium" | "aiPlayerIds" | "fogOfWar"> = {},
     /** Whose side the player is on. */
     private readonly localPlayerId = LOCAL_PLAYER_ID,
   ) {
+    this.fog = rules.fogOfWar ? new FogOfWar(localPlayerId) : undefined;
     this.behemothBarrage = new BehemothBarrage(world, map);
     this.constructionSites = new ConstructionSites(world, loadScaffoldKit);
     this.deathEffects = createDeathEffects(world, map, (root) => this.releaseCasualty(root), loadWreckKit);
@@ -842,7 +855,10 @@ export class UnitSystem {
       velocityX: 0, velocityZ: 0, centreY: 0, topY: 0, seed: 0,
     };
     this.buildingCasualty = { kind: "turret", root: world, visual: world, height: 0, built: 1, seed: 0 };
-    for (const deposit of map.titaniumDeposits ?? []) this.currentDeposits.set(deposit.id, deposit);
+    for (const deposit of map.titaniumDeposits ?? []) {
+      this.currentDeposits.set(deposit.id, deposit);
+      if (this.fog) this.hiddenDeposits.add(deposit.id);
+    }
     this.ore = new OrePresentation(world, map, [...this.currentDeposits.values()], loadOreModels);
     this.miningLasers = new ScoutLasers(world, miningLook);
     this.scoutArms = new ScoutArms(world);
@@ -1389,9 +1405,13 @@ export class UnitSystem {
 
   /** The deposit at this point, or so close to it that a flag would stick into the rock. */
   depositAt(x: number, z: number) {
-    return [...this.currentDeposits.values()].find(({ position, radius }) =>
+    return this.foundDeposits().find(({ position, radius }) =>
       Math.hypot(position.x / POSITION_SCALE - x, position.z / POSITION_SCALE - z)
         < radius / POSITION_SCALE + FLAG_CLEARANCE);
+  }
+
+  private foundDeposits() {
+    return [...this.currentDeposits.values()].filter(({ id }) => !this.hiddenDeposits.has(id));
   }
 
   /** The middle of a deposit, in world metres. */
@@ -1405,7 +1425,7 @@ export class UnitSystem {
     const rallied = this.selectedCommandCenter()?.rallyPoint?.depositId;
     this.ore.update([...this.currentDeposits.values()], new Set(
       [...this.selectedIds, this.orderedDepositId, rallied].filter((id) => id !== undefined),
-    ));
+    ), this.hiddenDeposits);
   }
 
   gatherSelected(depositId: string) {
@@ -1437,9 +1457,14 @@ export class UnitSystem {
       this.hideConstructionPreview();
       return false;
     }
-    const valid = this.constructionPlacementValid(kind, x, z);
+    const valid = this.seesSite(kind, x, z) && this.constructionPlacementValid(kind, x, z);
     this.placementCursor.show(kind, { x, y: sampleHeight(this.map, x, z), z }, valid);
     return valid;
+  }
+
+  /** Whether the player sees all of the ground this building would stand on. Nothing is built blind. */
+  seesSite(kind: BuildingKind, x: number, z: number) {
+    return this.fog?.seesAll(toSimPoint(x, z), BUILDING_DEFINITIONS[kind].radius * POSITION_SCALE) ?? true;
   }
 
   hideConstructionPreview() {
@@ -1458,7 +1483,7 @@ export class UnitSystem {
       return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
     });
     if (!unitIds.length || this.titanium < BUILDING_DEFINITIONS[kind].titaniumCost
-      || !this.constructionPlacementValid(kind, x, z)) return false;
+      || !this.seesSite(kind, x, z) || !this.constructionPlacementValid(kind, x, z)) return false;
     const submission = this.session.submit({
       type: "build",
       unitIds,
@@ -1714,16 +1739,17 @@ export class UnitSystem {
       seconds: this.frameTick * SIMULATION_TICK_SECONDS,
       entities: [
         ...[...this.current].map(([id, unit]) => ({
-          x: unit.x, z: unit.z, building: false,
+          x: unit.x, z: unit.z, building: false, remembered: false,
           friendly: unit.ownerId === this.localPlayerId, selected: this.selectedIds.has(id),
         })),
         ...[...this.currentBuildings.values()].filter((building) => building.health > 0).map((building) => ({
           x: building.position.x / POSITION_SCALE, z: building.position.z / POSITION_SCALE,
           building: true, friendly: building.ownerId === this.localPlayerId,
+          remembered: this.isRemembered(building),
           selected: this.selectedIds.has(building.id),
         })),
       ],
-      deposits: [...this.currentDeposits.values()].map((deposit) => ({
+      deposits: this.foundDeposits().map((deposit) => ({
         x: deposit.position.x / POSITION_SCALE, z: deposit.position.z / POSITION_SCALE,
         exhausted: deposit.amount <= 0,
       })),
@@ -1763,6 +1789,7 @@ export class UnitSystem {
         z: building.position.z / POSITION_SCALE,
         health: building.health,
         maxHealth: building.maxHealth,
+        remembered: this.isRemembered(building),
         productionQueue: building.productionQueue
           ? [...building.productionQueue]
           : undefined,
@@ -1777,6 +1804,11 @@ export class UnitSystem {
         depositIds: this.selectedDeposits().map(deposit => deposit.id),
       },
     };
+  }
+
+  /** Whether this is the enemy's building as last seen, out of sight now. */
+  private isRemembered({ ownerId, position, radius }: BuildingState) {
+    return ownerId !== this.localPlayerId && !(this.fog?.sees(position, radius) ?? true);
   }
 
   private buildSelectedGroups() {
@@ -2140,7 +2172,9 @@ export class UnitSystem {
         if (presentation.rangeIndicator) presentation.rangeIndicator.visible = false;
       }
       if (unit && attackerId !== undefined) casualties.push({ id, unit, attackerId });
+      else if (presentation) this.outOfSight.set(id, frame.tick);
     }
+    this.releaseUnseen(frame.tick);
     for (const unit of frame.units) {
       const next = toFrame(unit);
       const current = this.current.get(unit.id);
@@ -2163,6 +2197,7 @@ export class UnitSystem {
         this.pendingGroundShots.delete(unit.id);
       }
       this.setUnitVisible(unit.id, true);
+      this.outOfSight.delete(unit.id);
     }
     for (const { id, unit, attackerId } of casualties) {
       if (this.pendingGroundShots.has(attackerId) || this.groundShotsInFlight.has(attackerId)) {
@@ -2200,6 +2235,7 @@ export class UnitSystem {
       if (presentation) this.renderBuilding(presentation.root, building);
       else this.ensureBuildingPresentation(building);
     }
+    this.updateFog(frame);
     if (selectionChanged) this.refreshSelectionCache();
     this.updateOre();
     if (rangeChanged) this.refreshRangeSelection();
@@ -2210,6 +2246,31 @@ export class UnitSystem {
       this.hideConstructionPreview();
       for (const resolve of this.pendingCommandResults.values()) resolve(false);
       this.pendingCommandResults.clear();
+    }
+  }
+
+  private updateFog({ units, buildings, explored, matchResult }: MatchFrame) {
+    const { fog } = this;
+    if (!fog) return;
+    if (matchResult) fog.lift();
+    if (explored && explored !== this.explored) fog.recall(explored);
+    this.explored = explored;
+    fog.update(units, buildings);
+    for (const id of this.hiddenDeposits) {
+      const { position, radius } = this.currentDeposits.get(id)!;
+      if (fog.hasExplored(position, radius)) this.hiddenDeposits.delete(id);
+    }
+  }
+
+  /** Nobody reports the death of an enemy out of sight, so its model cannot wait forever. */
+  private releaseUnseen(tick: number) {
+    for (const [id, since] of this.outOfSight) {
+      if (tick - since < UNSEEN_MODEL_TICKS) continue;
+      this.outOfSight.delete(id);
+      const root = this.presentations.get(id)?.root;
+      const selectableIndex = root ? this.selectables.indexOf(root) : -1;
+      if (selectableIndex >= 0) this.selectables.splice(selectableIndex, 1);
+      this.releaseUnit(id);
     }
   }
 
