@@ -6,7 +6,7 @@ import * as THREE from "three";
  * by a deck (`deck.ts`); a thin part the deck leaves alone, such as a mast, is capped here.
  * It expects the baked atlas of `tools/assets/building_bake.py` (contact shading in the red
  * channel of the roughness map) and falls back to the plain band without it.
- * One shader program serves every site; each site owns only its uniforms.
+ * One shader program serves every site of a kind; each site owns only its uniforms.
  */
 export interface Reveal {
   /**
@@ -152,7 +152,9 @@ export const createReveal = (root: THREE.Object3D, visual: THREE.Object3D): Reve
     material.name = "Construction cut";
     material.side = THREE.DoubleSide;
     material.shadowSide = source.shadowSide ?? THREE.BackSide;
-    material.onBeforeCompile = (shader) => {
+    material.onBeforeCompile = (shader, renderer) => {
+      // The building's own paint first: this replaces it on the clone.
+      source.onBeforeCompile(shader, renderer);
       Object.assign(shader.uniforms, uniforms);
       trackPosition(shader);
       shader.fragmentShader = shader.fragmentShader
@@ -165,7 +167,7 @@ export const createReveal = (root: THREE.Object3D, visual: THREE.Object3D): Reve
         .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${hotSeam}`)
         .replace("#include <opaque_fragment>", `#include <opaque_fragment>\n${cap}`);
     };
-    material.customProgramCacheKey = () => PROGRAM_KEY;
+    material.customProgramCacheKey = () => `${PROGRAM_KEY} ${source.customProgramCacheKey()}`;
     cutMaterials.set(source, material);
     return material;
   };

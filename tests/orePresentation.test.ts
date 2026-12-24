@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { sampleHeight } from "../src/map";
-import { OrePresentation, Workface, type OreModelLoader } from "../src/orePresentation";
+import { OrePresentation, SEATING, Workface, type OreModelLoader } from "../src/orePresentation";
 import { pickSurface, selectableEntityId } from "../src/unitInput";
 
 const map = { size: 100, segments: 1, heights: new Float32Array(4) };
@@ -98,7 +98,7 @@ test("a drone standing well above a low rock still reaches it", async () => {
   // From 3.2 m up, the 1.65 m rock lies steeply below the nose: its side face or its top will do.
   expect(ore.traceWorkface(deposit.id, new THREE.Vector3(4, 3.2, 0), face)).toBe(true);
   expect(face.count).toBeGreaterThan(8);
-  const top = 4 * 3 / (5 * Math.SQRT2) - 0.05;
+  const top = 4 * 3 / (5 * Math.SQRT2) - SEATING;
   for (let index = 0; index < face.count; index += 1) {
     const [x, y] = face.points.subarray(index * 3, index * 3 + 2);
     const onSide = Math.abs(x! - 3 / Math.SQRT2) < 1e-4 && y! < top + 1e-4;

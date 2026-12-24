@@ -3,10 +3,13 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
 import type { BuildingKind } from "./sim/units";
 import type { UnitKind } from "./sim/unitDefinitions";
-import type {
-  LoadedUnitPresentation,
-  UnitPresentationFactory,
-  UnitPresentationOptions,
+import { paintForTeam, type Team } from "./teamPaint";
+import {
+  LOCAL_PLAYER_ID,
+  type BuildingPresentationFactory,
+  type LoadedUnitPresentation,
+  type UnitPresentationFactory,
+  type UnitPresentationOptions,
 } from "./unitSystem";
 
 export interface DemoAsset {
@@ -19,6 +22,8 @@ export interface DemoAsset {
     ownerId: string;
   };
   height: number;
+  /** The armor panels that carry the team's color, as `paintForTeam` takes them. */
+  teamPanels: string;
   elevation?: number;
   facingOffset?: number;
   originOffset?: { x: number; z: number };
@@ -38,6 +43,8 @@ export const demoAssets: DemoAsset[] = [
     },
     url: new URL("../assets/models/command-center.glb", import.meta.url),
     height: 6.51,
+    // A stripe down each corner of the hull, and the cab's roof.
+    teamPanels: "abs(abs(p.x) - abs(p.z)) < 0.8 && p.y > 0.5 && p.y < 2.3 || p.y > 3.0 && p.y < 3.6",
     radius: 10.695,
     offset: { x: -17, z: 3 },
     rotation: Math.PI / 4,
@@ -48,6 +55,8 @@ export const demoAssets: DemoAsset[] = [
     unitKind: "ghostrunner",
     originOffset: { x: 0, z: 0.102 },
     height: 2.35,
+    // Hood and shoulders, in its bind pose.
+    teamPanels: "p.y > 1.34 || p.y > 1.04 && abs(p.x) > 0.15",
     radius: 8,
     offset: { x: 2.2, z: 6.7 },
     rotation: Math.PI / 4,
@@ -69,6 +78,8 @@ export const demoAssets: DemoAsset[] = [
     url: new URL("../assets/models/scout-drone.glb", import.meta.url),
     unitKind: "scout-drone",
     height: 0.6615,
+    // The outer ring of the shell, the side pods and the nose.
+    teamPanels: "length(p.xz - vec2(-0.1, 0.0)) > 0.245",
     elevation: 0.75,
     facingOffset: Math.PI / 2,
     radius: 0.504,
@@ -90,6 +101,8 @@ export const demoAssets: DemoAsset[] = [
     url: new URL("../assets/models/behemoth.glb", import.meta.url),
     unitKind: "behemoth",
     height: 2.375568,
+    // The outer columns of the launcher, and the front of the hull.
+    teamPanels: "p.y > 0.0 ? abs(p.x) > 0.14 : p.z > 0.2",
     radius: 1.583712,
     offset: { x: -5.5, z: 10.5 },
     rotation: -Math.PI / 4,
@@ -110,6 +123,8 @@ export const demoAssets: DemoAsset[] = [
     url: new URL("../assets/models/hornet.glb", import.meta.url),
     unitKind: "hornet",
     height: 1.1088,
+    // The engine cowls and the tips of the tail.
+    teamPanels: "abs(p.z) > 0.145 || p.x < -0.3",
     elevation: 1.375,
     facingOffset: Math.PI / 2,
     radius: 1.848,
@@ -137,6 +152,8 @@ export const demoAssets: DemoAsset[] = [
     },
     url: new URL("../assets/models/turret.glb", import.meta.url),
     height: 1.8,
+    // The head's cheeks, and the four feet of the base.
+    teamPanels: "p.y > 1.02 ? abs(p.z) > 0.4 : max(abs(p.x), abs(p.z)) > 1.08",
     radius: 3.4,
     offset: { x: -10, z: -13 },
     rotation: 0,
@@ -207,7 +224,7 @@ export const disposeModel = (root: THREE.Object3D) => {
 
 /**
  * One match's models. Each file is fetched and parsed once, and every building or unit gets a
- * clone that shares its geometry, materials and textures, so they exist once on the GPU however
+ * clone that shares its geometry, textures and its team's materials, so they exist once on the GPU however
  * many use them. The library owns those resources: a presentation never disposes them, and one
  * that needs a different material clones it first. `dispose` frees them when the match ends.
  */
@@ -222,19 +239,33 @@ export const createModelLibrary = () => {
     return source;
   };
 
-  const building = async (kind: BuildingKind) => {
+  const painted: Record<Team, Map<THREE.Material, THREE.Material>> = { friendly: new Map(), hostile: new Map() };
+  const paint = (mesh: THREE.Mesh, asset: DemoAsset, ownerId: string) => {
+    const source = mesh.material;
+    if (Array.isArray(source)) return;
+    const team = ownerId === LOCAL_PLAYER_ID ? "friendly" : "hostile";
+    let material = painted[team].get(source);
+    if (!material) {
+      material = paintForTeam(source, asset.teamPanels, team);
+      painted[team].set(source, material);
+    }
+    mesh.material = material;
+  };
+
+  const building: BuildingPresentationFactory = async ({ kind, ownerId }) => {
     const asset = buildingAssets[kind];
     const root = (await load(asset)).instance.clone(true);
     root.name = asset.name;
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      paint(object, asset, ownerId);
       object.castShadow = true;
       object.receiveShadow = true;
     });
     return root;
   };
 
-  const unit: UnitPresentationFactory = async ({ kind }): Promise<LoadedUnitPresentation> => {
+  const unit: UnitPresentationFactory = async ({ kind, ownerId }): Promise<LoadedUnitPresentation> => {
     const asset = unitAssets[kind];
     if (!asset.presentation) throw new Error(`Missing unit presentation for ${kind}`);
     const loaded = await load(asset);
@@ -246,6 +277,7 @@ export const createModelLibrary = () => {
     if (!visual) throw new Error(`Missing visual root for ${kind}`);
     visual.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      paint(object, asset, ownerId);
       object.castShadow = true;
       object.receiveShadow = loaded.animations.length === 0;
     });
@@ -262,6 +294,10 @@ export const createModelLibrary = () => {
       void source.then(({ instance }) => disposeModel(instance), () => {});
     }
     sources.clear();
+    for (const materials of Object.values(painted)) {
+      for (const material of materials.values()) material.dispose();
+      materials.clear();
+    }
   };
 
   return { building, unit, dispose };

@@ -113,7 +113,7 @@ export const createScriptedMatch = (
     [],
     [],
     session,
-    ({ kind }) => models.building(kind),
+    models.building,
     models.unit,
   );
   return {

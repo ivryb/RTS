@@ -39,7 +39,7 @@ export const createWorld = (
     encounter.units,
     encounter.buildings,
     undefined,
-    ({ kind }) => models.building(kind),
+    models.building,
     models.unit,
     undefined,
     undefined,

@@ -21,7 +21,7 @@ export async function checkTurretBehavior() {
   const results = [];
   const models = createModelLibrary();
   for (const rotation of [0, Math.PI / 4, Math.PI]) {
-    const root = await models.building("turret");
+    const root = await models.building({ kind: "turret", ownerId: "local-player" });
     const head = named(root, "TurretHead");
     const base = named(root, "TurretBase");
     const muzzle = named(head, "TurretMuzzle");

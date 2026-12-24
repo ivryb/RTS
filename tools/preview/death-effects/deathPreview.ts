@@ -4,6 +4,7 @@ import { canPlaceAt, generateMap, sampleHeight, type GeneratedMap } from "../../
 import { createTerrain } from "../../../src/terrain";
 import { SCENARIOS, type CastBuilding, type CastUnit, type ScenarioName } from "./scenarios";
 import { createScriptedMatch } from "./scriptedMatch";
+import { addSkyLight } from "../../../src/skyLight";
 
 /**
  * Plays a scenario of units dying and buildings being destroyed through the game's own
@@ -123,7 +124,7 @@ scene.background = new THREE.Color(0x000000);
 scene.add(createTerrain(map));
 const environment = createEnvironmentProps(map.environment);
 scene.add(environment.group);
-scene.add(new THREE.HemisphereLight(0xfff4e4, 0x8b765d, 1.25));
+addSkyLight(scene, renderer);
 const sun = new THREE.DirectionalLight(0xffedda, 2.65);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);

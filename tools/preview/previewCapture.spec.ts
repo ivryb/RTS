@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { test } from "@playwright/test";
 
 const outputDirectory = "art/workbench/renders/previews";
-const scenes = ["buildings", "units"] as const;
+const scenes = ["buildings", "units", "teams"] as const;
 const terrainSeeds = [77, 1234, 2026] as const;
 
 mkdirSync(outputDirectory, { recursive: true });
@@ -55,6 +55,13 @@ test("capture units Behemoth barrage", async ({ page }) => {
   console.log(`Behemoth barrage: ${Date.now() - started}ms`);
 });
 
+
+test("capture units sustained Behemoth barrage", async ({ page }) => {
+  await page.goto("/tools/preview/?scene=units&seed=77&effect=behemoth-barrage&volleys=15");
+  await page.waitForFunction(() => window.__previewReady === true);
+  await page.evaluate(() => window.__previewStepEffect?.(6));
+  await page.screenshot({ path: `${outputDirectory}/behemoth-barrage-sustained.jpg`, type: "jpeg", quality: 92 });
+});
 
 test("capture unit order feedback", async ({ page }) => {
   await page.goto('/tools/preview/?scene=units&seed=77&effect=orders');

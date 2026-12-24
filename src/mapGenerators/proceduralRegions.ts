@@ -299,7 +299,8 @@ function generateRegions(seed: number, playerCount: number, mountainProfile: 're
 // Reject a candidate if its rendered entrances fail the same clearance test used by the demo.
 export function createProceduralRegions(seed: number, playerCount = 2, mountainProfile: 'reference' | 'ridges' = playerCount===2?'reference':'ridges') {
   if(![2,4,6].includes(playerCount))throw new RangeError("Shifting Frontiers supports 2, 4 or 6 players");
-  for(let attempt=0;attempt<24;attempt++) {
+  // Three candidates in four fail, so one seed in a hundred needs more than 24 of them.
+  for(let attempt=0;attempt<100;attempt++) {
     const candidate=generateRegions(seed+attempt*104729,playerCount,mountainProfile);
     if(candidate.starts.some(base=>{
       const samples=[-7,0,7].flatMap(dx=>[-7,0,7].map(dz=>candidate.sample(base.x+dx,base.z+dz)));

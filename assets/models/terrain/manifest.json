@@ -200,6 +200,66 @@
         }
       ],
       "treatment": "UV seam vertices rejoined before quadric surface collapse to 10%; material UV loops retained"
+    },
+    {
+      "path": "assets/models/terrain/desert-grass.glb",
+      "sha256": "dc63f79384726c1f0e9105daa4cbc50046f0e59053cd822a201e0181d2637d0b",
+      "bytes": 52392,
+      "license": "CC-BY-SA-4.0",
+      "source": "authored geometry and painted atlas; no scan data",
+      "recipes": [
+        {
+          "path": "tools/assets/build_desert_vegetation.py",
+          "sha256": "2fb75c7558f74c932aa92c44a8e0d238be66618dca19f2981cd5d4b10f85b1db"
+        }
+      ],
+      "meshes": {
+        "straw-bed-1": {
+          "triangles": 216,
+          "height": 0.492,
+          "reach": 1.499
+        },
+        "straw-bed-2": {
+          "triangles": 228,
+          "height": 0.525,
+          "reach": 1.498
+        },
+        "straw-bed-3": {
+          "triangles": 231,
+          "height": 0.533,
+          "reach": 1.561
+        }
+      }
+    },
+    {
+      "path": "assets/models/terrain/desert-trees.glb",
+      "sha256": "b16c4e71a57083082def7a2f66725646d03fdc33cb79815f482ffc2500b3844c",
+      "bytes": 234716,
+      "license": "CC-BY-SA-4.0",
+      "source": "authored geometry and painted atlas; no scan data",
+      "recipes": [
+        {
+          "path": "tools/assets/build_desert_vegetation.py",
+          "sha256": "2fb75c7558f74c932aa92c44a8e0d238be66618dca19f2981cd5d4b10f85b1db"
+        }
+      ],
+      "meshes": {
+        "umbrella": {
+          "triangles": 1180,
+          "height": 0.86,
+          "reach": 0.761
+        },
+        "forked": {
+          "triangles": 1402,
+          "height": 0.871,
+          "reach": 1.13
+        },
+        "weathered": {
+          "triangles": 824,
+          "height": 0.964,
+          "reach": 0.861
+        }
+      }
     }
   ],
   "textures": [

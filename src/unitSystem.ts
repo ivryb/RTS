@@ -113,7 +113,7 @@ export interface WorldBuilding {
  * buildings of its kind, so UnitSystem never edits or disposes them.
  */
 export type BuildingPresentationFactory = (
-  building: Pick<BuildingState, "kind">,
+  building: Pick<BuildingState, "kind" | "ownerId">,
 ) => THREE.Group | Promise<THREE.Group>;
 
 export type MatchOutcome = "victory" | "defeat" | "draw";
@@ -864,7 +864,7 @@ export class UnitSystem {
         ...(commandCenterPlayers.length > 1 ? { commandCenterElimination: commandCenterPlayers } : {}),
       },
     );
-    this.placementCursor = new PlacementCursor(createBuildingPresentation);
+    this.placementCursor = new PlacementCursor((kind) => createBuildingPresentation?.({ kind, ownerId: LOCAL_PLAYER_ID }));
     this.combinedRangeIndicator.name = "Combined attack range";
     this.combinedRangeIndicator.visible = false;
     this.attackGroundPreview.name = "Ground attack preview";
@@ -923,7 +923,7 @@ export class UnitSystem {
           id: kind, kind, ownerId: LOCAL_PLAYER_ID, position: { x: 0, z: 0 }, facing: 0,
         })))?.root)),
       ...(Object.keys(BUILDING_CATALOG) as BuildingKind[]).map((kind) => load(this.buildingsToCome, kind, async () =>
-        this.createBuildingPresentation?.({ kind }))),
+        this.createBuildingPresentation?.({ kind, ownerId: LOCAL_PLAYER_ID }))),
     ]);
   }
 
