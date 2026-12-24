@@ -318,8 +318,10 @@ const MAX_ENGAGE_ROUTE = 2 * ENGAGE_RANGE;
 const CROWDED_TARGET_COST = 1.5 * POSITION_SCALE;
 /** How many enemies a unit looks for a way to before it walks on. */
 const MAX_ENGAGE_CANDIDATES = 3;
-/** From when a Behemoth on attack-move picks its aim until its rockets land there, at the most. */
-const SHELLING_SECONDS = 1.5;
+/** From when a Behemoth on attack-move last checks its aim until its rockets land there, at the most. */
+const SHELLING_SECONDS = 1.9;
+/** How long a unit on attack-move waits for a way on when others, such as its own Behemoths, fill a pass. */
+const BLOCKED_WAIT_TICKS = 100;
 /** Between the edge of a rallied deposit and the units that do not mine it, so that Scouts keep their way in and out. */
 const RALLY_CLEARANCE = 5 * POSITION_SCALE;
 /** A spot beside the deposit that is a longer walk than this from its front is behind a mountain. */
@@ -973,6 +975,8 @@ export class LocalUnitSimulation implements GameSimulation {
     stagnantTicks: number;
   }>();
   private readonly attackWaitingUntil = new Map<string, number>();
+  /** When units on attack-move that find no way on give up. */
+  private readonly blockedUntil = new Map<string, number>();
   /** The order each unit still needs a route for, oldest first. Until then it keeps walking its old route. */
   private readonly pendingOrders = new Map<string, UnitOrderPlan>();
   private readonly surrenderedPlayerIds = new Set<string>();
@@ -1483,6 +1487,7 @@ export class LocalUnitSimulation implements GameSimulation {
       this.pendingOrders.set(unit.id, order);
       this.attackStalls.delete(unit.id);
       this.attackWaitingUntil.delete(unit.id);
+      this.blockedUntil.delete(unit.id);
       unit.order = "idle";
       unit.attackTargetId = undefined;
       unit.attackGroundTarget = undefined;
@@ -1883,7 +1888,10 @@ export class LocalUnitSimulation implements GameSimulation {
   private stepAttackMove(unit: UnitState) {
     if (!unit.attackMoveTarget || this.tick % ATTACK_RETRY_TICKS !== retrySlot(unit.id)
       || this.planningBudgetSpent) return;
-    if (this.engage(unit)) return;
+    if (this.engage(unit)) {
+      this.blockedUntil.delete(unit.id);
+      return;
+    }
     if (unit.order !== "attack-move" || !unit.moving) this.advance(unit);
   }
 
@@ -1895,14 +1903,17 @@ export class LocalUnitSimulation implements GameSimulation {
     // It stands for a moment, and `stepAttackMove` sends it off.
     if (this.planningBudgetSpent) return;
     const path = this.createPathPlanner(unit).plan(unit.position, destination);
-    // Behemoths on their way may fill a pass for now, and `stepAttackMove` tries again. Ones that are
-    // there to stay will not clear it, and trying forever would use up the player's planning.
-    if (!path && [...this.units.values()].some((other) =>
-      other.id !== unit.id && !other.pushable && (other.moving || other.order !== "idle"))) return;
+    if (!path) {
+      // `stepAttackMove` tries again, but not for good: that would use up the player's planning.
+      const giveUp = this.blockedUntil.get(unit.id) ?? this.tick + BLOCKED_WAIT_TICKS;
+      this.blockedUntil.set(unit.id, giveUp);
+      if (this.tick < giveUp) return;
+    }
     if (!path?.length) {
       this.stop(unit);
       return;
     }
+    this.blockedUntil.delete(unit.id);
     unit.path = path;
     unit.moving = true;
     unit.target = { ...path[0]! };
@@ -2624,6 +2635,7 @@ export class LocalUnitSimulation implements GameSimulation {
   private stop(unit: UnitState) {
     unit.harvest = undefined;
     this.pendingOrders.delete(unit.id);
+    this.blockedUntil.delete(unit.id);
     unit.attackMoveTarget = undefined;
     this.halt(unit);
   }

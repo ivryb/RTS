@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { initializeNavigation } from "../src/sim/navigation";
+import { initializeNavigation, RecastNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
-import type { UnitKind } from "../src/sim/unitDefinitions";
-import { LocalUnitSimulation, toSimPoint, type BuildingState, type UnitState } from "../src/sim/units";
+import { UNIT_DEFINITIONS, type UnitKind } from "../src/sim/unitDefinitions";
+import { LocalUnitSimulation, POSITION_SCALE, toSimPoint, type BuildingState, type UnitState } from "../src/sim/units";
 import { sharedMap } from "./generatedMaps";
 
 beforeAll(() => initializeNavigation());
@@ -206,6 +206,20 @@ describe("attack-move", () => {
     for (const { position } of owned(simulation, "player")) expect(metresFrom({ position }, 60)).toBeLessThan(6);
   });
 
+  test("a way that stays shut ends the march, for a squad with Behemoths too", () => {
+    const segments = 110;
+    const row = segments + 1;
+    const mountainMask = Float32Array.from({ length: row ** 2 }, (_, index) =>
+      Math.abs(index % row * 2 - 110) <= 8 && Math.abs(Math.floor(index / row) * 2 - 110) > 4 ? 1 : 0);
+    const simulation = new LocalUnitSimulation([
+      ...crowd("player", "ghostrunner", 6, -30), ...crowd("player", "behemoth", 2, -38, 4),
+      ...[-3, 0, 3].map((z, index) => unit(`plug-${index}`, "behemoth", "friend", 0, z)),
+      unit("raider", "scout-drone", "enemy", -20, 0, { health: 300, maxHealth: 300 }),
+    ], [], { size: 220, segments, heights: new Float32Array(row ** 2), mountainMask });
+    advance(simulation, "player", 60);
+    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"));
+  });
+
   test("marches past a shooter it cannot get at as fast as on a plain move", () => {
     const arrival = (type: "move" | "attack-move") => {
       // The Turret stands on a hill: every way up is longer than the runner goes for a fight.
@@ -259,6 +273,7 @@ describe("attack-move", () => {
   test("everyone sent at a Command Center strikes it, on an attack-move and on an attack", () => {
     // On real ground, where a route may end a few millimetres from the spot it was asked for.
     const map = sharedMap(77, 6);
+    const navigationTiles = new RecastNavigation(map).bake([UNIT_DEFINITIONS.ghostrunner.radius * POSITION_SCALE]);
     for (const type of ["attack-move", "attack"] as const) {
       for (const [index, { x, z }] of map.startingLocations.entries()) {
         const base: BuildingState = {
@@ -271,7 +286,9 @@ describe("attack-move", () => {
           const side = (order % 4 - 1.5) * 1.4 * inward;
           return unit(`${index}-${order}`, "ghostrunner", "player", x + x * out - z * side, z + z * out + x * side);
         });
-        const simulation = new LocalUnitSimulation(units, [base], map, { titaniumDeposits: map.titaniumDeposits });
+        const simulation = new LocalUnitSimulation(units, [base], map, {
+          titaniumDeposits: map.titaniumDeposits, navigationTiles,
+        });
         const unitIds = units.map(({ id }) => id);
         simulation.dispatch("player", type === "attack"
           ? { type, unitIds, targetId: base.id } : { type, unitIds, target: toSimPoint(x, z) });
