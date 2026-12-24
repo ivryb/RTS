@@ -271,6 +271,13 @@ describe("Scout titanium harvesting", () => {
       expect(sim.buildingSnapshot()[0]!.rallyPoint).toMatchObject({ depositId: "ore" });
     });
 
+    test("is where a new Command Center rallies by itself when ore is in front of it", () => {
+      const beside = center();
+      // Its units would gather on the side that faces the middle of the map.
+      const sim = simulation([], [beside], ore(100, beside.position.x / 1_000 - 9, 0));
+      expect(sim.buildingSnapshot()[0]!.rallyPoint).toMatchObject({ depositId: "ore" });
+    });
+
     test("needs a deposit that exists, and a point replaces it", () => {
       const sim = rallied(20, []);
       const rally = (target: SetRallyPointCommand["target"]) =>

@@ -743,6 +743,7 @@ export class UnitSystem {
   private readonly destinationFlag = new DestinationFlag();
   /** The deposit units were sent to. Its own brackets mark it, with no flag in the rock. */
   private orderedDepositId?: string;
+  private destinationUnitIds: readonly string[] = [];
   private destinationAge = 0;
   private readonly attackFeedback = new AttackTargetMarker();
   private feedbackTargetId?: string;
@@ -1335,7 +1336,7 @@ export class UnitSystem {
   moveSelected(x: number, z: number) {
     const unitIds = this.selectedCommandableUnits().map((unit) => unit.id);
     if (!unitIds.length || !this.submit({ type: "move", unitIds, target: toSimPoint(x, z) })) return false;
-    this.showDestination(x, z);
+    this.showDestination(unitIds, x, z);
     sound.play("order");
     return true;
   }
@@ -1346,13 +1347,14 @@ export class UnitSystem {
       .filter((unit) => UNIT_CATALOG[unit.kind].attack !== "none")
       .map((unit) => unit.id);
     if (!unitIds.length || !this.submit({ type: "attack-move", unitIds, target: toSimPoint(x, z) })) return false;
-    this.showDestination(x, z, UI_ATTACK_COLOR);
+    this.showDestination(unitIds, x, z, UI_ATTACK_COLOR);
     sound.play("attack-order");
     return true;
   }
 
-  private showDestination(x: number, z: number, color = UI_SELECTION_COLOR) {
+  private showDestination(unitIds: readonly string[], x: number, z: number, color = UI_SELECTION_COLOR) {
     this.clearOrderFeedback();
+    this.destinationUnitIds = unitIds;
     this.destinationAge = 0;
     this.orderedDepositId = this.depositAt(x, z)?.id;
     if (!this.orderedDepositId) this.destinationFlag.show(x, sampleHeight(this.map, x, z), z, color);
@@ -1402,7 +1404,7 @@ export class UnitSystem {
     if (deposit.amount <= 0 && !scouts.some(unit => unit.cargoTitanium > 0)) return false;
     const unitIds = scouts.map(unit => unit.id);
     if (!unitIds.length || !this.submit({ type: "gather", unitIds, depositId })) return false;
-    this.showDestination(deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
+    this.showDestination(unitIds, deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
     sound.play("order");
     return true;
   }
@@ -1825,8 +1827,10 @@ export class UnitSystem {
     if (this.destinationFlag.visible || this.orderedDepositId) {
       this.destinationAge += deltaSeconds;
       // Worker acknowledgement can arrive after the first rendered frame.
-      if (this.destinationAge > .7 && !this.selectedUnits().some((unit) =>
-        unit.moving || unit.attackMoveTarget || unit.harvest?.phase === "extracting")) this.clearDestination();
+      if (this.destinationAge > .7 && !this.destinationUnitIds.some((id) => {
+        const unit = this.selectedIds.has(id) && this.current.get(id);
+        return unit && (unit.moving || unit.attackMoveTarget || unit.harvest?.phase === "extracting");
+      })) this.clearDestination();
     }
     this.feedbackAge += deltaSeconds;
     if (this.feedbackTargetId) {

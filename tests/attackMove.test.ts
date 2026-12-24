@@ -167,6 +167,65 @@ describe("attack-move", () => {
     }
   });
 
+  test("small groups that meet at any distance are never caught by their own Behemoth, however often the order comes", () => {
+    for (const gap of [6, 10, 16, 22]) {
+      for (const behind of [3, 9]) {
+        for (const repeat of [0, 10]) {
+          const simulation = new LocalUnitSimulation([
+            ...crowd("player", "ghostrunner", 3, -gap / 2), unit("player-behemoth", "behemoth", "player", -gap / 2 - behind),
+            ...crowd("enemy", "ghostrunner", 3, gap / 2),
+          ]);
+          advance(simulation, "player", 40);
+          for (let tick = 1; tick <= 150; tick += 1) {
+            simulation.step();
+            for (const event of simulation.drainEvents()) {
+              if (event.type === "damage" && event.attackerId === "player-behemoth") {
+                expect(event.targetId.startsWith("enemy")).toBe(true);
+              }
+            }
+            if (repeat && tick % repeat === 0) advance(simulation, "player", 40);
+          }
+        }
+      }
+    }
+  });
+
+  test("a fight on the way through a gap that Behemoths fill does not end the march", () => {
+    const wall = (id: string, z: number): BuildingState => ({
+      ...turret(20, z), id, kind: "command-center", ownerId: "player", radius: 10_000, attackRadius: 10_000,
+    });
+    const simulation = new LocalUnitSimulation([
+      ...[0, 5, 10].map((back, index) => unit(`behemoth-${index}`, "behemoth", "player", 5 - back)),
+      unit("enemy", "scout-drone", "enemy", 38),
+    ], [wall("north", -14), wall("south", 14)]);
+    advance(simulation, "player", 60);
+    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"), 90);
+    for (const { position } of owned(simulation, "player")) expect(metresFrom({ position }, 60)).toBeLessThan(6);
+  });
+
+  test("marches past a shooter it cannot get at as fast as on a plain move", () => {
+    const arrival = (type: "move" | "attack-move") => {
+      // The Turret stands on a hill: every way up is longer than the runner goes for a fight.
+      const segments = 60;
+      const heights = new Float32Array((segments + 1) ** 2);
+      for (let row = 0; row <= segments; row += 1) {
+        for (let column = 0; column <= segments; column += 1) {
+          if (Math.hypot(column * 2 - 60, row * 2 - 60 - 12) < 6) heights[row * (segments + 1) + column] = 14;
+        }
+      }
+      const simulation = new LocalUnitSimulation(
+        [unit("runner", "ghostrunner", "player", -30, -2, { health: 5_000, maxHealth: 5_000 })],
+        [turret(0, 12)], { size: 120, segments, heights },
+      );
+      simulation.dispatch("player", { type, unitIds: ["runner"], target: toSimPoint(30, -2) });
+      let ticks = 0;
+      while (find(simulation, "runner")!.order !== "idle" && ticks < 600) { simulation.step(); ticks += 1; }
+      expect(find(simulation, "runner")!.health).toBeLessThan(5_000);
+      return ticks;
+    };
+    expect(arrival("attack-move")).toBeLessThanOrEqual(arrival("move") + 5);
+  });
+
   test("turns on an enemy that shells it from out of its sight", () => {
     const simulation = new LocalUnitSimulation([
       unit("runner", "ghostrunner", "player", 0, 0, { health: 900, maxHealth: 900, speed: 1_000 }),

@@ -86,8 +86,9 @@ test("two players meet through an invite link, fight, drop out, return, and play
   const soldier = opening.units.find(({ ownerId, kind }) => ownerId === "player-1" && kind === "ghostrunner")!.id;
   await clickEntity(ana, soldier);
   await ana.keyboard.press("a");
-  const middle = await minimapPoint(ana, 0, 0);
-  await ana.mouse.click(middle.x, middle.y);
+  // Where seat 2's drone set out from: on any map a place that can be reached.
+  const door = await minimapPoint(ana, before.x, before.z);
+  await ana.mouse.click(door.x, door.y);
   await waitForSnapshot(ana, ({ units }) => Boolean(units.find(({ id }) => id === soldier)?.attackMoveTarget));
   await clickEntity(ana, base.id);
   const triangle = await minimapPoint(ana, ore.x, ore.z);
