@@ -61,7 +61,7 @@ test("the player sees and builds only near their own forces, scouts the enemy's 
   const dark = along(48);
   await look(page, dark.x, dark.z);
   await clickWorld(page, dark.x, dark.z, { y: 0 });
-  await expect(page.locator("#unit-status")).toContainText("Fog of war");
+  await expect(page.locator("#unit-status")).toContainText("Out of sight");
   await shoot(page, "build-refused");
   expect((await snapshot(page)).buildings).toHaveLength(1);
   await page.keyboard.press("Escape");

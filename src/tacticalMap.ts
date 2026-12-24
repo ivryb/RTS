@@ -121,6 +121,8 @@ export class TacticalMap {
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.clip();
+    // Under the ore, whose triangle would be cut where the fog begins.
+    if (system.fog) this.drawFog(system.fog, map.size, inset, extent);
     // Under the units: a quiet ore-coloured triangle, hollow once the deposit is mined out.
     for (const deposit of state.deposits) {
       const p = project(deposit.x, deposit.z);
@@ -137,7 +139,6 @@ export class TacticalMap {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    if (system.fog) this.drawFog(system.fog, map.size, inset, extent);
     for (const entity of state.entities) {
       const p = project(entity.x, entity.z);
       const radius = entity.building ? 5 : 3;
@@ -182,7 +183,7 @@ export class TacticalMap {
     ctx.restore();
   }
 
-  /** Lays the fog over the ground and the ore, turned from the world's axes to the map's. */
+  /** Lays the fog over the ground, turned from the world's axes to the map's. */
   private drawFog(fog: FogOfWar, mapSize: number, inset: number, extent: number) {
     if (fog.revision !== this.fogRevision) {
       this.fogRevision = fog.revision;

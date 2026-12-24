@@ -143,14 +143,14 @@ rows an army that crosses cells on every update, which is more than a real match
 
 | CPU work | When it runs | 20 units a side | 60 units a side |
 | --- | --- | ---: | ---: |
-| Whole simulation step without fog, mean | 10 times a second | 0.149 ms | 0.435 ms |
-| Whole simulation step with fog for both players, mean | 10 times a second | 0.161 ms | 0.452 ms |
-| Page: update its own grid, p95 | when a unit enters another 2 m cell | 0.026 ms | 0.029 ms |
-| Page: blur and fade the texture, p95 | on frames while sight changes | 0.43 ms | 0.25 ms |
+| Whole simulation step without fog, mean | 10 times a second | 0.183 ms | 0.474 ms |
+| Whole simulation step with fog for both players, mean | 10 times a second | 0.196 ms | 0.505 ms |
+| Page: update its own grid, p95 | when a unit enters another 2 m cell | 0.026 ms | 0.030 ms |
+| Page: blur and fade the texture, p95 | on frames while sight changes | 0.82 ms | 0.53 ms |
 | Page: the same once it has settled | every frame | under 0.001 ms | under 0.001 ms |
 
 The page allocates nothing for this per frame, and a changed frame uploads one 192 × 192 texture
-of 36 KB. The blur and fade walk all 36,864 cells whatever the armies, so the difference between
+of 72 KB. The blur and fade walk all 36,864 cells whatever the armies, so the difference between
 its two columns is JIT warmup and noise.
 
 | Median frame at 1280 × 720, full quality, llvmpipe, two runs of 30 frames | Before | Fog off | Fog on |

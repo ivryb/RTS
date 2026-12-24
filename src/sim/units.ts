@@ -1756,6 +1756,11 @@ export class LocalUnitSimulation implements GameSimulation {
     for (const [index, member] of group.entries()) {
       member.attackMoveTarget = spots[index]!;
       this.advance(member);
+      if (member.attackMoveTarget && !member.moving && !this.planningBudgetSpent) {
+        // Its own spot lies in rock.
+        member.attackMoveTarget = { ...position };
+        this.advance(member);
+      }
     }
   }
 
