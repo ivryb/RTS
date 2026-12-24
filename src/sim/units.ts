@@ -1886,8 +1886,9 @@ export class LocalUnitSimulation implements GameSimulation {
 
   /** Now and then a unit on attack-move looks for a fight, or for a better one, and walks on when there is none. */
   private stepAttackMove(unit: UnitState) {
+    // Artillery plans nothing to check its aim, and must not shell on while a friend runs into it.
     if (!unit.attackMoveTarget || this.tick % ATTACK_RETRY_TICKS !== retrySlot(unit.id)
-      || this.planningBudgetSpent) return;
+      || this.planningBudgetSpent && !unit.attackGroundRadius) return;
     if (this.engage(unit)) {
       this.blockedUntil.delete(unit.id);
       return;
