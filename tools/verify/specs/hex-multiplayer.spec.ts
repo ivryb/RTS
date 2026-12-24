@@ -94,9 +94,9 @@ const playTurn = async (page: Page, state: GameState, choose: (state: GameState)
   }
   await page.evaluate(async (actions) => {
     const { session } = window.__hex!.match;
-    for (const [index, action] of actions.entries()) {
-      // The room allows 20 messages a second.
-      if (index >= 15) await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const action of actions) {
+      // The room allows 20 messages a second, and short turns follow each other without a pause.
+      await new Promise((resolve) => setTimeout(resolve, 60));
       void session.dispatch(action).then((result) => { if (!result.ok) console.error(`Refused ${action.type}: ${result.reason}`); });
     }
   }, orders);
