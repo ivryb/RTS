@@ -62,16 +62,6 @@ export class TacticalMap {
     canvas.addEventListener("pointerup", (event) => {
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     });
-    canvas.addEventListener("keydown", (event) => {
-      const steps: Record<string, [number, number]> = {
-        ArrowUp: [0, 7], ArrowDown: [0, -7], ArrowLeft: [-7, 0], ArrowRight: [7, 0],
-      };
-      const step = steps[event.key];
-      if (!step) return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.camera.pan(...step);
-    });
   }
 
   setWorld(map: GeneratedMap, system: UnitSystem) {

@@ -46,6 +46,16 @@ export const bindFullscreen = () => {
     button.addEventListener("click", toggle);
   }
   document.addEventListener("fullscreenchange", show);
+  // Safari grants the wish only for a press whose default is prevented, and that default is what closes a dialog.
+  window.addEventListener("keydown", (event) => {
+    if (event.code !== "Escape" || !document.fullscreenElement) return;
+    event.preventDefault();
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (!dialog) return;
+    // Otherwise the page, finding no dialog open any more, would take the same press for a deselect.
+    event.stopImmediatePropagation();
+    if (!event.repeat) dialog.requestClose();
+  }, true);
   show();
   return toggle;
 };
