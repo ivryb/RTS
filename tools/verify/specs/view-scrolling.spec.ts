@@ -207,6 +207,7 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
   await openGame(page);
   const button = barButton(page);
   await expect(button).toHaveAttribute("aria-label", "Full screen");
+  await expect(page.locator("#loading")).toBeHidden();
   await shoot(page, "desktop-window");
   await button.click();
   await expect(button).toHaveAttribute("aria-label", "Leave full screen");
@@ -258,6 +259,7 @@ test("full screen is offered before a match, and stays on through loading", asyn
   await shoot(page, "desktop-lobby");
   await lobby.click();
   await expect(lobby).toHaveAttribute("aria-label", "Leave full screen");
+  await shoot(page, "desktop-lobby-fullscreen");
   await page.click("#close-multiplayer");
   const loading = page.locator("#loading [data-fullscreen]");
   await expect(loading).toHaveText("Leave full screen");
@@ -267,10 +269,10 @@ test("full screen is offered before a match, and stays on through loading", asyn
   expect(await inFullscreen(page)).toBe(true);
 });
 
-const PICTURED = [390, 768, 844, 1280];
+const PICTURED = [390, 768, 844, 1100, 1280];
 const SCREENS = {
   touch: [[390, 844], [844, 390], [360, 740], [430, 900], [431, 900], [520, 900], [521, 900], [700, 900], [768, 1024], [820, 1180], [821, 1180]],
-  mouse: [[1001, 768], [1280, 800], [1440, 900]],
+  mouse: [[390, 844], [1001, 768], [1100, 800], [1280, 800], [1440, 900]],
 } as const;
 
 for (const supported of [true, false]) for (const [pointer, sizes] of Object.entries(SCREENS)) {
@@ -281,9 +283,11 @@ for (const supported of [true, false]) for (const [pointer, sizes] of Object.ent
     // An iPhone, whose Safari has no full screen for web pages.
     if (!supported) await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
     await openGame(page, 77, { stockpile: 12_345 });
+    await expect(page.locator("#loading")).toBeHidden();
+    if (!supported) await expect(page.locator(":is([data-fullscreen], [data-fullscreen-hint]):not([hidden])")).toHaveCount(0);
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
-      const name = `${supported ? "bar" : "unsupported"}-${width}x${height}`;
+      const name = `${supported ? "bar" : "unsupported"}-${pointer}-${width}x${height}`;
       await expect(barButton(page)).toBeVisible({ visible: supported && width > 430 });
       const boxes = await page.locator(".match-bar :is(.wordmark, #open-multiplayer, #match-clock, .titanium-stockpile, .force-count, #pause-match, summary, .bar-button[data-fullscreen]):visible")
         .evaluateAll((elements) => elements.map((element) => {
@@ -297,6 +301,7 @@ for (const supported of [true, false]) for (const [pointer, sizes] of Object.ent
       const picture = PICTURED.includes(width) ? shoot : async () => {};
       await picture(page, name);
       await page.click(".settings summary");
+      await expect(page.locator("#scroll-speed")).toBeVisible({ visible: !touch });
       await expect(page.locator(".narrow-fullscreen")).toBeVisible({ visible: supported && width <= 430 });
       await picture(page, `${name}-settings`);
       await page.click(".help summary");
@@ -308,7 +313,7 @@ for (const supported of [true, false]) for (const [pointer, sizes] of Object.ent
       await page.click(".settings summary");
       await page.click(".narrow-fullscreen");
       await expect(page.locator(".narrow-fullscreen")).toHaveText("Leave full screen");
-      await shoot(page, "bar-390x844-settings-fullscreen");
+      await shoot(page, "bar-touch-390x844-settings-fullscreen");
     }
     await context.close();
   });

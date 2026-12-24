@@ -920,7 +920,7 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
 
 .multiplayer .corner-fullscreen {
   position: absolute;
-  top: 12px;
+  top: 17px;
   right: 12px;
   display: grid;
   place-items: center;
@@ -1065,13 +1065,18 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
   .action-grid kbd, .match-outcome kbd, .restart-confirm kbd, .pause-menu kbd { display: none; }
 }
 
+/* They change nothing for fingers. */
+@media not (any-pointer: fine) {
+  .mouse-setting { display: none; }
+}
+
 @media (pointer: fine) {
   .action-grid [data-deselect] { display: none; }
 }
 
 /* Too narrow for a word beside every icon in the bar. */
 @media (max-width: 820px) {
-  .match-bar summary span, .bar-button span, .titanium-label, .force-count {
+  .match-bar summary span, .bar-button span, .titanium-label {
     display: none;
   }
   .match-status { gap: 6px; }
@@ -1086,6 +1091,7 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
     letter-spacing: .08em;
   }
   .match-bar details { position: static; }
+  .force-count { display: none; }
   .settings-panel, .help-panel {
     top: 54px;
     right: 8px;

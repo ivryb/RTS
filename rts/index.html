@@ -323,7 +323,7 @@
               <dt>Wheel</dt><dd>Zoom</dd>
               <dt>Trackpad</dt><dd>Two fingers move the view, pinch zooms</dd>
               <dt>P · Esc · R · N</dt><dd>Pause · Cancel or deselect · Restart · Mute</dd>
-              <dt>F</dt><dd>Full screen on or off</dd>
+              <dt data-fullscreen-hint hidden>F</dt><dd data-fullscreen-hint hidden>Full screen</dd>
             </dl>
             <dl class="for-touch">
               <dt>Tap</dt><dd>Select a unit or building</dd>
@@ -340,12 +340,12 @@
         <details class="settings" name="match-menu">
           <summary aria-label="Settings"><span>Settings</span></summary>
           <div class="settings-panel">
-            <div class="setting">
+            <div class="setting mouse-setting">
               <label for="scroll-speed">Scroll speed</label>
               <input id="scroll-speed" type="range" min="40" max="200" step="10" value="100" />
               <output id="scroll-speed-level" for="scroll-speed">100%</output>
             </div>
-            <label class="setting">Wheel and trackpad
+            <label class="setting mouse-setting">Wheel and trackpad
               <select id="scroll-mode">
                 <option value="auto">Automatic</option>
                 <option value="zoom">Always zoom</option>

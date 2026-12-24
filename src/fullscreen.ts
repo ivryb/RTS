@@ -21,7 +21,7 @@ const enter = async () => {
   await (navigator as LockableNavigator).keyboard?.lock?.(["Escape"]);
 };
 
-/** Shows every full-screen button where the browser can do it, which an iPhone cannot. Returns the toggle. */
+/** Shows the full-screen buttons and the key where the browser can do it, which an iPhone cannot. Returns the toggle. */
 export const bindFullscreen = () => {
   if (!document.fullscreenEnabled) return () => {};
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-fullscreen]")];
@@ -41,10 +41,8 @@ export const bindFullscreen = () => {
       if (text) text.textContent = label;
     }
   };
-  for (const button of buttons) {
-    button.hidden = false;
-    button.addEventListener("click", toggle);
-  }
+  for (const button of buttons) button.addEventListener("click", toggle);
+  for (const element of document.querySelectorAll<HTMLElement>("[data-fullscreen], [data-fullscreen-hint]")) element.hidden = false;
   document.addEventListener("fullscreenchange", show);
   // Safari grants the wish only for a press whose default is prevented, and that default is what closes a dialog.
   window.addEventListener("keydown", (event) => {
