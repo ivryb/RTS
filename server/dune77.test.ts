@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { flush, TestRoomHost } from "@dune77/multiplayer/testing";
 import { generateMap } from "../src/map";
+import type { Dune77Types } from "../src/multiplayer/protocol";
 import { STARTING_TITANIUM } from "../src/sim/harvesting";
 import { initializeNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
@@ -8,7 +9,7 @@ import { UNIT_DEFINITIONS } from "../src/sim/unitDefinitions";
 import { LocalUnitSimulation, type BuildingState, type PlayerCommand, type SimPoint } from "../src/sim/units";
 import { usedNavigationBytes } from "../tests/navigationMemory";
 import { bakeMap } from "./bakeMaps";
-import { createDune77Game, type Dune77Types } from "./dune77";
+import { createDune77Game } from "./dune77";
 import { decodeMapPool } from "./mapPool";
 import { createMatchSetup } from "./matchSetup";
 import { mapPool, shared } from "./testing";
@@ -83,7 +84,15 @@ describe("a match in a room", () => {
     expect(ana.received("view")).toHaveLength(1);
 
     await ana.send({ t: "leave" });
-    expect(bo.room?.outcome).toEqual({ type: "completed", result: { winner: 1, defeated: [0] } });
+    expect(bo.room?.outcome).toEqual({
+      type: "completed",
+      result: {
+        winner: 1,
+        defeated: [0],
+        resolvedTick: expect.any(Number),
+        stats: { "player-1": expect.objectContaining({ unitsLost: 0 }), "player-2": expect.any(Object) },
+      },
+    });
   }, 30_000);
 
   test("malformed commands are refused and leave the match as it was", async () => {

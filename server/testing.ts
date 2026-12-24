@@ -1,4 +1,4 @@
-import type { Dune77View } from "./dune77";
+import type { Dune77View } from "../src/multiplayer/protocol";
 
 export const mapPool = await Bun.file(`${import.meta.dir}/maps.bin`).arrayBuffer();
 

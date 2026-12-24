@@ -232,9 +232,7 @@ Periodic upgrade choices are another possible source of match variety. Each offe
 
 ### Multiplayer direction
 
-Cloudflare Workers with PartyServer is the current candidate. One Durable Object would own one match and host the existing deterministic simulation. The server adapter should remain thin and keep Cloudflare code out of `src/sim/`.
-
-Before adoption, the prototype under `prototypes/cloudflare-worker/` must validate simulation cost, Recast WASM startup, reconnect behavior, persistence, and per-player fog-filtered updates. SpacetimeDB remains a fallback, not a parallel implementation.
+Two players meet in a room on Cloudflare Workers, where one Durable Object owns the match and runs the same deterministic simulation as the skirmish. [Architecture](docs/architecture.md) describes how. Fog of war is not filtered yet, so both players see the whole map. More than two players, matchmaking and accounts remain open.
 
 ## Art direction
 

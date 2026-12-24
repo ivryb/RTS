@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCombatProofEncounter, ENEMY_PLAYER_ID } from "./combatProofEncounter";
 import type { GeneratedMap } from "./map";
+import type { RemoteMatchSession } from "./matchSession";
 import { STARTING_TITANIUM } from "./sim/harvesting";
 import { createTerrain } from "./terrain";
 import { createModelLibrary } from "./modelAssets";
@@ -10,6 +11,8 @@ import { createEnvironmentProps } from "./environmentProps";
 export interface WorldOptions {
   /** The rocks and vegetation, whose meshes the simulation and input never read. */
   scenery?: boolean;
+  /** A multiplayer match on this map. Without one, the player gets a local match against the AI. */
+  session?: RemoteMatchSession;
   /** Overrides what the player starts with. */
   startingTitanium?: number;
   /** Off, the enemy only stands there. */
@@ -18,7 +21,7 @@ export interface WorldOptions {
 
 export const createWorld = (
   map: GeneratedMap,
-  { scenery = true, startingTitanium = STARTING_TITANIUM, ai = true }: WorldOptions = {},
+  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true }: WorldOptions = {},
 ) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
@@ -30,15 +33,18 @@ export const createWorld = (
     world.userData.environment = environment;
   }
 
-  const encounter = createCombatProofEncounter(map);
-  const models = createModelLibrary();
+  const { units, buildings, localPlayerId } = session
+    // The server set this match up, and its first frame holds everything in it.
+    ? { units: [], buildings: [], localPlayerId: session.playerId }
+    : { ...createCombatProofEncounter(map), localPlayerId: LOCAL_PLAYER_ID };
+  const models = createModelLibrary(localPlayerId);
   world.userData.models = models;
   const unitSystem = new UnitSystem(
     world,
     map,
-    encounter.units,
-    encounter.buildings,
-    undefined,
+    units,
+    buildings,
+    session,
     models.building,
     models.unit,
     undefined,
@@ -48,8 +54,9 @@ export const createWorld = (
       startingTitanium: { [LOCAL_PLAYER_ID]: startingTitanium, [ENEMY_PLAYER_ID]: STARTING_TITANIUM },
       aiPlayerIds: ai ? [ENEMY_PLAYER_ID] : [],
     },
+    localPlayerId,
   );
-  world.userData.focus = encounter.focus;
+  world.userData.focus = unitSystem.homeBase() ?? map.startingLocations[0];
   world.userData.unitSystem = unitSystem;
   return world;
 };

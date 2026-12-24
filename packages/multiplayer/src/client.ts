@@ -3,6 +3,7 @@ import { apply } from "./patch";
 import {
   CloseCode,
   KEEPALIVE,
+  ROOMS_PATH,
   parseRoomCode,
   type ClientMessage,
   type ErrorCode,
@@ -66,6 +67,8 @@ export interface JoinOptions {
   version: number;
   /** The server's origin. Defaults to the page's. */
   url?: string | URL;
+  /** Where that server mounts this game's rooms, as given to `routeRooms`. */
+  prefix?: string;
   /** For servers with their own `identify`. Defaults to a guest token kept in `storage`. */
   token?: string;
   /** Defaults to `localStorage`, or memory where that is unavailable. */
@@ -113,8 +116,8 @@ const guestToken = (storage?: TokenStorage) => {
   }
 };
 
-const socketUrl = (code: string, origin: string | URL | undefined) => {
-  const url = new URL(`/api/rooms/${code}/ws`, origin ?? (globalThis as Page).location?.origin);
+const socketUrl = (code: string, { url: origin, prefix = ROOMS_PATH }: JoinOptions) => {
+  const url = new URL(`${prefix}/${code}/ws`, origin ?? (globalThis as Page).location?.origin);
   url.protocol = url.protocol.replace("http", "ws");
   return url.href;
 };
@@ -124,7 +127,7 @@ export const joinRoom = <T extends GameTypes>(options: JoinOptions): RoomClient<
   const page = globalThis as Page;
   const SocketClass: NonNullable<JoinOptions["WebSocket"]> = options.WebSocket ?? WebSocket;
   const code = parseRoomCode(options.code);
-  const url = code === undefined ? "" : socketUrl(code, options.url);
+  const url = code === undefined ? "" : socketUrl(code, options);
   const token = options.token ?? guestToken(options.storage);
   /** Keeps command ids from repeating those of a page that has just been reloaded. */
   const session = randomId();

@@ -6,6 +6,8 @@
   --panel: rgb(14 14 14 / 95%);
   --line: #474747;
   --muted: #aaa;
+  /* The cyan of the player's own armor and of the loading screen. */
+  --ally-color: #4fb3bf;
   --map-size: clamp(210px, 22vw, 310px);
 }
 
@@ -89,6 +91,12 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   background: linear-gradient(#111, rgb(14 14 14 / 92%));
   border-bottom: 1px solid #505050;
   box-shadow: 0 2px 12px #0005;
+}
+
+.match-home {
+  display: flex;
+  align-items: center;
+  gap: 22px;
 }
 
 .match-status {
@@ -176,7 +184,7 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   color: #ddd;
 }
 
-.match-bar summary, .pause-match {
+.match-bar summary, .bar-button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -186,25 +194,25 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   border-left: 1px solid #444;
 }
 
-.pause-match {
+.bar-button {
   background: none;
   color: #ddd;
   font-size: 12px;
 }
 
-.pause-match:disabled { opacity: .4; }
+.bar-button:disabled { opacity: .4; }
 
 .match-bar summary::-webkit-details-marker {
   display: none;
 }
 
-.match-bar summary svg, .pause-match svg {
+.match-bar summary svg, .bar-button svg {
   width: 18px;
   height: 18px;
 }
 
 /* The key hint is already a question mark; the icon takes over where the hint is dropped. */
-.help summary svg, .pause-match svg {
+.help summary svg, .bar-button svg {
   display: none;
 }
 
@@ -323,7 +331,7 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible, select:focus-
   margin-bottom: 14px;
 }
 
-.settings button, .match-outcome button, #confirm-restart, #resume-match {
+.settings button, .match-outcome button, #confirm-restart, #confirm-surrender, #resume-match, .multiplayer .primary {
   background: #e3e3df;
   color: #101010;
   border: 1px solid white;
@@ -738,7 +746,7 @@ kbd {
   font-family: inherit;
 }
 
-.help kbd, .pause-match kbd {
+.help kbd, .bar-button kbd {
   padding: 0 4px;
   border: 1px solid #777;
 }
@@ -770,7 +778,7 @@ kbd {
   font-size: 13px;
 }
 
-#keep-playing {
+#keep-playing, #keep-fighting {
   background: #2b2b2b;
   border: 1px solid #666;
 }
@@ -799,6 +807,9 @@ kbd {
   font-size: 12px;
   color: #aaa;
 }
+
+/* What belongs to only one kind of match. */
+body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) .multiplayer-only { display: none !important; }
 
 .match-outcome h1 {
   font-size: 40px;
@@ -833,6 +844,136 @@ kbd {
   opacity: .6;
 }
 
+/* A second choice beside the panel's own button. */
+.match-outcome .quiet, .multiplayer .quiet {
+  background: #2b2b2b;
+  border: 1px solid #666;
+  color: #eee;
+}
+
+.match-outcome-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.match-outcome-actions button { padding-inline: 8px; font-size: 13px; }
+.match-outcome-actions:has([hidden]) { grid-template-columns: 1fr; }
+.match-outcome #rematch-status { margin: 0 0 14px; color: #bbb; }
+.match-outcome #rematch-status.is-invite { color: var(--ally-color); }
+#confirm-surrender { background: var(--attack-color); border-color: var(--attack-color); color: #101010; }
+.restart-confirm p { text-wrap: balance; }
+
+/* The match stands still behind it, but the view can move, so it leaves the middle free. */
+.match-notice {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 12px 18px;
+  background: #161616;
+  border: 1px solid #888;
+  border-left: 3px solid var(--attack-color);
+  box-shadow: 0 8px 30px #0007;
+  font-size: 13px;
+  line-height: 1.4;
+  transform: translateX(-50%);
+}
+
+.match-notice strong { display: block; font-weight: 600; }
+.match-notice output { font-size: 22px; font-variant-numeric: tabular-nums; }
+@media (max-width: 1220px) { .match-notice { top: 132px; } }
+
+.multiplayer {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 26px;
+  background: #161616;
+  border: 1px solid #888;
+  color: #eee;
+  box-shadow: 0 20px 70px #0009;
+  font-size: 13px;
+}
+
+.multiplayer::backdrop { background: #0008; }
+.multiplayer h2 { margin: 0; font-size: 24px; font-weight: 500; }
+.multiplayer h2 + p { margin: 6px 0 0; color: #bbb; line-height: 1.5; }
+.multiplayer form { display: grid; gap: 18px; }
+.multiplayer label { display: grid; gap: 7px; color: #bbb; }
+.multiplayer button { min-height: 44px; padding: 0 16px; }
+.multiplayer button:disabled { opacity: .5; cursor: default; }
+
+.multiplayer input {
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  background: #0c0c0c;
+  border: 1px solid #555;
+  border-radius: 0;
+  color: #f1f1ef;
+  /* Any smaller and an iPhone zooms the page in on the field. */
+  font-size: 16px;
+}
+
+.multiplayer input:focus-visible { outline: 2px solid var(--ally-color); outline-offset: -1px; }
+.multiplayer input::placeholder { color: #777; }
+.multiplayer #room-code-input { text-transform: uppercase; letter-spacing: .18em; }
+.multiplayer #room-code-input::placeholder { letter-spacing: 0; text-transform: none; }
+
+/* A field, and the button that acts on it. */
+.multiplayer .field-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.multiplayer .field-row button { min-width: 104px; }
+.multiplayer .divider { display: flex; align-items: center; gap: 12px; color: #999; }
+.multiplayer .divider::before, .multiplayer .divider::after { content: ""; flex: 1; height: 1px; background: #3a3a3a; }
+.multiplayer [role=alert] { margin: 0; color: var(--attack-color); line-height: 1.45; }
+.multiplayer .text-button { justify-self: start; padding: 0; background: none; border: 0; color: #bbb; text-decoration: underline; text-underline-offset: 3px; }
+
+.multiplayer #room-code {
+  margin: 4px 0 18px;
+  color: #fff;
+  font-size: clamp(34px, 11vw, 46px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .16em;
+  line-height: 1.15;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.multiplayer #room-caption { margin: 0; color: #bbb; }
+.multiplayer #invite-link { color: #bbb; font-size: 13px; text-overflow: ellipsis; }
+
+.multiplayer #seats { display: grid; gap: 6px; margin: 22px 0 14px; padding: 0; list-style: none; }
+
+.multiplayer #seats li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  background: #202020;
+  border-left: 3px solid var(--attack-color);
+}
+
+.multiplayer #seats .is-you { border-left-color: var(--ally-color); }
+.multiplayer #seats .is-empty { background: none; border: 1px dashed #4a4a4a; color: #999; }
+.multiplayer #seats strong { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.multiplayer #seats small { grid-row: 2; color: #aaa; font-size: 12px; }
+
+.multiplayer #seats b {
+  grid-area: 1 / 2 / 3 / 3;
+  padding: 4px 9px;
+  border: 1px solid #555;
+  color: #aaa;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.multiplayer #seats b:not(.is-ready) { border-color: transparent; padding-inline: 0; }
+.multiplayer #seats b.is-ready { background: var(--ally-color); border-color: var(--ally-color); color: #101010; font-weight: 600; }
+.multiplayer #room-status { min-height: 2.9em; margin: 0 0 16px; color: #bbb; line-height: 1.45; }
+.multiplayer .room-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+
 @media (max-width: 1000px) {
   .unit-portrait, .building-emblem {
     width: 64px;
@@ -853,16 +994,16 @@ kbd {
 
 /* A finger needs 44 px. Compact windows get the same sizes, since most of them are touch screens. */
 @media (pointer: coarse), (max-width: 1000px) {
-  .match-bar summary, .pause-match {
+  .match-bar summary, .bar-button {
     min-width: 44px;
     min-height: 44px;
     justify-content: center;
     padding: 0 8px;
   }
-  .match-bar summary kbd, .pause-match kbd {
+  .match-bar summary kbd, .bar-button kbd {
     display: none;
   }
-  .help summary svg, .pause-match svg {
+  .help summary svg, .bar-button svg {
     display: block;
   }
   .settings button, .settings select, .match-outcome button {
@@ -899,7 +1040,7 @@ kbd {
     font-size: 14px;
     letter-spacing: .08em;
   }
-  .match-bar summary span, .pause-match span, .titanium-label, .force-count {
+  .match-bar summary span, .bar-button span, .titanium-label, .force-count {
     display: none;
   }
   .match-status { gap: 6px; }
@@ -929,6 +1070,8 @@ kbd {
   .minimap-heading {
     display: none;
   }
+  /* Below the minimap. */
+  .match-notice { top: 252px; }
   .minimap-legend {
     flex-wrap: wrap;
     justify-content: flex-start;
@@ -971,6 +1114,12 @@ kbd {
   }
 }
 
+/* Too narrow for the name beside every button of a skirmish. */
+@media (max-width: 430px) {
+  body:not([data-match=multiplayer]) .wordmark { display: none; }
+  body:not([data-match=multiplayer]) #open-multiplayer { border-left: 0; margin-left: -8px; }
+}
+
 /* A phone on its side: the bar and the panels are all the height there is. */
 @media (max-height: 480px) {
   :root { --map-size: 190px; }
@@ -978,6 +1127,7 @@ kbd {
   .minimap-panel, .command-dock { bottom: 8px; }
   .minimap-legend { padding: 5px 8px; }
   .objective { top: 50px; padding-block: 6px; }
+  .match-notice { top: 88px; }
   .action-grid { grid-template-rows: repeat(3, 46px); }
   .empty-selection { height: auto; padding: 12px 16px; }
 }

@@ -30,7 +30,7 @@ WorkerMatchSession ---> matchWorker ---> LocalUnitSimulation
    UnitSystem and Three.js
 ```
 
-`src/sim/` owns commands, movement, harvesting, cargo, Titanium stockpiles, construction, production, combat, and victory. It runs on fixed ticks and does not depend on Three.js or browser input. `src/matchSession.ts` is the boundary between the renderer and either a local worker or a future remote match server.
+`src/sim/` owns commands, movement, harvesting, cargo, Titanium stockpiles, construction, production, combat, and victory. It runs on fixed ticks and does not depend on Three.js or browser input. `src/matchSession.ts` is the boundary between the renderer and either a local worker or a multiplayer room.
 
 `src/sim/skirmishAi.ts` is the computer opponent. The simulation lets it think once a second with a `SkirmishView`: the live state to read, and an `order` function that goes through the same `dispatch` as a player's command, so it cannot do or afford more than a player. `SimulationOptions.aiPlayerIds` names the players it controls; a simulation without any has no opponent, which is what most tests want. Its decisions and memory are part of `stateHash`.
 
@@ -56,12 +56,29 @@ The final heightfield and obstacle mask feed rendering, Recast and construction 
 
 `src/combatProofEncounter.ts` lays out the opening: two equal sides on six-player terrain, the enemy on the player start nearest to the player's. For terrain experiments, shared changes and validation, read [terrain generation](terrain_generation.md).
 
-## Multiplayer direction
+## Multiplayer
 
-The website still runs authority in a Web Worker, and `RemoteMatchSession` defines the client-side boundary for a server. The server exists but is not deployed or connected to the website yet:
+One Worker serves the website and the multiplayer rooms. `wrangler.jsonc` sends `/api/` to `server/worker.ts` and everything else to the static build.
 
-- `packages/multiplayer/` is the game-independent engine: rooms with codes, seats, reconnection, and view patches, with one Cloudflare Durable Object per room.
+```text
+multiplayer/lobby.ts ---> joinRoom <--- WebSocket ---> Dune77Room, one Durable Object per room
+        |                     |                                  |
+        v                     v                                  v
+    main.ts           RemoteMatchSession                LocalUnitSimulation
+        |                     |
+        +----> UnitSystem <---+
+```
+
+- `packages/multiplayer/` is the game-independent engine: rooms with codes, seats, reconnection, and view patches, and the browser's `joinRoom`.
 - `server/` runs `LocalUnitSimulation` in such a room. `server/dune77.ts` checks commands from the network and decides what each player sees, `server/matchSetup.ts` places the starting forces, and `server/worker.ts` is the Worker entry point.
+- `src/multiplayer/protocol.ts` is what both sides share: the view, the result, the version and the path of the rooms.
+- `src/multiplayer/lobby.ts` owns the lobby and what the HUD shows of the room. It hands `main.ts` a `RemoteMatchSession` for each match; the room outlasts them, for rematches.
+
+Each game's rooms have a path of their own, `/api/mp/rts/rooms` here, which `routeRooms` and `joinRoom` take as `prefix`. Another game adds its room class, binding, migration and one `routeRooms` line; the comment in `server/worker.ts` shows where. Clients call these paths from the root, so they work wherever the page is served.
+
+The skirmish against the AI stays the default and never contacts the server. `?room=CODE` opens that room instead, also after a reload in the middle of a match. The match starts as soon as both players are ready, so each loads the map while it is running, and the presentation then skips to the present.
+
+To play locally, run `bun run build` once, then `bunx wrangler dev` beside `bun run dev`, which passes `/api` on to port 8787 or to `MP_WORKER_URL`. A deploy restarts the rooms: players keep their seats, but a match being played is interrupted.
 
 The server never generates a map: that blocks a Worker, and every other room it hosts, for seconds. Matches are played on the 16 maps in `server/maps.bin`, each with its terrain, Titanium Deposits and ready-made navigation tiles, which is bundled with the Worker. A room's seed only picks one of them. After any change to map generation, `src/sim/navigation.ts` or unit radii, run `bun run bake:maps` on Boat, pull `server/maps.bin` back and commit it; a test in `server/` fails until then.
 
@@ -69,15 +86,12 @@ A client generates the terrain itself from the seed in its view, which is the se
 
 A tick has to finish within 100 ms, so `src/sim/units.ts` gives each player a fixed route-planning budget per tick. Units in a large attack order that do not fit wait a few ticks for their route, without holding up the other player's. Navigation also has room for a limited number of obstacles, so each player can own at most `MAX_BUILDINGS_PER_PLAYER` buildings.
 
-The isolated [`prototypes/cloudflare-worker/`](../prototypes/cloudflare-worker/) experiment measured Worker compatibility, navigation startup, simulation cost, and state replication. It is not part of the runtime.
-
 ## Tools and prototypes
 
 - `tools/preview/` renders production terrain, buildings, units, and effects for visual checks; `tools/preview/construction/` does the same for buildings under construction, and `tools/preview/death-effects/` for units dying and buildings being destroyed.
 - `tools/assets/` prepares and inspects source assets used by the game.
 - `prototypes/terrain-playground/` is the terrain experiment hub, using `src/mapGenerators/` and `src/terrainRendering/`.
 - `prototypes/procedural-buildings/` showcases production buildings with their shared materials and archived references, using the production model loader.
-- `prototypes/cloudflare-worker/` measured the multiplayer environment before `server/` existed.
 - `prototypes/robot-dog-rigging/` explores a reusable mechanical-quadruped rigging process.
 
 Production code must not import from `prototypes/`. Prototype code may import production modules to test a proposed integration.

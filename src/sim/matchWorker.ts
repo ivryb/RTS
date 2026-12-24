@@ -1,14 +1,14 @@
 import type {
   LocalWorkerMessage,
+  LocalWorkerReply,
   MatchFrame,
-  ServerMatchMessage,
 } from "../matchSession";
 import { LocalUnitSimulation, SIMULATION_TICK_SECONDS } from "./units";
 import { initializeNavigation } from "./navigation";
 
 type WorkerScope = {
   onmessage: ((event: MessageEvent<LocalWorkerMessage>) => void) | null;
-  postMessage(message: ServerMatchMessage): void;
+  postMessage(message: LocalWorkerReply): void;
 };
 
 const scope = globalThis as unknown as WorkerScope;

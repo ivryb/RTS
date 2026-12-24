@@ -1,3 +1,6 @@
+import type { Outcome } from "@dune77/multiplayer";
+import type { RoomClient } from "@dune77/multiplayer/client";
+import type { Dune77Types, Dune77View } from "./multiplayer/protocol";
 import {
   LocalUnitSimulation,
   SIMULATION_TICK_SECONDS,
@@ -34,6 +37,8 @@ export interface CommandSubmission {
   duplicate?: boolean;
 }
 
+type CommandResult = Pick<DispatchResult, "accepted">;
+
 export interface MatchSession {
   /** Settles once the match can start. A session without it can start at once. */
   readonly ready?: Promise<void>;
@@ -44,7 +49,7 @@ export interface MatchSession {
   submit(command: PlayerCommand): CommandSubmission;
   advance(deltaSeconds: number): void;
   readFrame(afterVersion: number): MatchFrame | undefined;
-  commandResult?(commandId: string): DispatchResult | undefined;
+  commandResult?(commandId: string): CommandResult | undefined;
   dispose?(): void;
 }
 
@@ -111,23 +116,73 @@ export class LocalMatchSession implements MatchSession {
   }
 }
 
-export type ClientMatchMessage = { type: "command"; command: PlayerCommand };
-export type ServerMatchMessage =
+export type LocalWorkerReply =
   | { type: "frame"; frame: MatchFrame }
   | { type: "command-result"; result: DispatchResult };
 
-/** Transport-neutral client session; PartySocket only needs to send and feed these messages. */
-export class RemoteMatchSession implements MatchSession {
-  private sequence = 0;
-  private readonly frames: MatchFrame[] = [];
-  private latestVersion = 0;
-  private readonly results = new Map<string, DispatchResult>();
+/** This many frames waiting is a second's worth: nothing draws the match, as in a hidden tab or while it loads. */
+const MAX_WAITING_FRAMES = 10;
 
-  constructor(private readonly send: (message: ClientMatchMessage) => void) {}
+interface RemoteFrame {
+  version: number;
+  view: Dune77View;
+  events: SimulationEvent[];
+  result?: Dune77Types["Result"];
+}
+
+/**
+ * One match played in a multiplayer room, by the player this client is. The room outlasts the match,
+ * so disposing of this does not leave the room, and a rematch gets a session of its own.
+ */
+export class RemoteMatchSession implements MatchSession {
+  /** Owns this player's units and buildings. */
+  readonly playerId: string;
+  readonly seed: number;
+  /** How the match ended. A room that is gone for good interrupts it too. */
+  outcome?: Outcome<Dune77Types>;
+  private view: Dune77View;
+  private sequence = 0;
+  private version = 0;
+  private readonly frames: RemoteFrame[] = [];
+  private readonly results = new Map<string, CommandResult>();
+  private readonly unsubscribe: (() => void)[];
+
+  /** The client must be in a running match. */
+  constructor(private readonly client: RoomClient<Dune77Types>) {
+    const { seat, view } = client.state;
+    if (seat === undefined || !view) throw new Error("The room has no match to play");
+    this.view = view;
+    this.playerId = view.seats[seat]!;
+    this.seed = view.seed;
+    this.push(view);
+    this.unsubscribe = [
+      client.subscribe(() => this.follow()),
+      // These belong to the view that has just arrived.
+      client.onEvents((events) => this.frames.at(-1)?.events.push(...events)),
+    ];
+  }
+
+  get status() {
+    return this.client.state.status;
+  }
+
+  /** The match stands still until a player is back, this one or the opponent. */
+  get waiting() {
+    return !this.outcome && (this.status !== "connected" || Boolean(this.client.state.room?.paused));
+  }
+
+  /** Someone lost with a Command Center still standing: they left, or were away for too long. */
+  get forfeited() {
+    if (this.outcome?.type !== "completed") return false;
+    const losers = this.outcome.result.defeated.map((seat) => this.view.seats[seat]);
+    return Object.values(this.view.buildings).some(({ kind, ownerId, health }) =>
+      kind === "command-center" && health > 0 && losers.includes(ownerId));
+  }
 
   submit(command: PlayerCommand): CommandSubmission {
-    const commandId = command.commandId ?? `command:${++this.sequence}`;
-    this.send({ type: "command", command: { ...command, commandId } });
+    const commandId = command.commandId ?? `remote:${++this.sequence}`;
+    if (this.waiting) return { commandId, status: "rejected" };
+    void this.client.send(command).then(({ ok }) => this.results.set(commandId, { accepted: ok }));
     return { commandId, status: "queued" };
   }
 
@@ -135,23 +190,56 @@ export class RemoteMatchSession implements MatchSession {
 
   readFrame(afterVersion: number) {
     while (this.frames[0] && this.frames[0].version <= afterVersion) this.frames.shift();
-    return this.frames.shift();
-  }
-
-  receive(message: ServerMatchMessage) {
-    if (message.type === "frame" && message.frame.version > this.latestVersion) {
-      this.latestVersion = message.frame.version;
-      this.frames.push(message.frame);
-    }
-    if (message.type === "command-result" && message.result.commandId) {
-      this.results.set(message.result.commandId, message.result);
-    }
+    const frame = this.frames.shift();
+    return frame && toMatchFrame(frame);
   }
 
   commandResult(commandId: string) {
     return this.results.get(commandId);
   }
+
+  dispose() {
+    for (const stop of this.unsubscribe) stop();
+  }
+
+  private follow() {
+    const { status, room, view } = this.client.state;
+    if (view && view !== this.view) this.push(view);
+    // The last view arrives before the room says that the match is over.
+    if (status === "closed") this.finish({ type: "interrupted" });
+    else if (room && room.phase !== "playing") this.finish(room.outcome ?? { type: "interrupted" });
+  }
+
+  private push(view: Dune77View, result?: Dune77Types["Result"]) {
+    // Playing back all that was missed would freeze the page. Only the wrecks of what died are lost.
+    if (this.frames.length >= MAX_WAITING_FRAMES) this.frames.length = 0;
+    this.view = view;
+    this.frames.push({ version: ++this.version, view, events: [], result });
+  }
+
+  private finish(outcome: Outcome<Dune77Types>) {
+    this.outcome = outcome;
+    this.dispose();
+    if (outcome.type === "completed") this.push(this.view, outcome.result);
+  }
 }
+
+const toMatchFrame = ({ version, view, events, result }: RemoteFrame): MatchFrame => ({
+  version,
+  tick: view.tick,
+  full: true,
+  units: Object.values(view.units).map((unit) => ({ ...unit, path: [], target: unit.target ?? unit.position })),
+  buildings: Object.values(view.buildings),
+  titaniumDeposits: Object.values(view.titaniumDeposits),
+  playerTitanium: view.playerTitanium,
+  events,
+  matchResult: result && {
+    winnerId: result.winner === undefined ? undefined : view.seats[result.winner],
+    defeatedPlayerIds: result.defeated.map((seat) => view.seats[seat]!),
+    resolvedTick: result.resolvedTick,
+    stats: result.stats,
+  },
+});
 
 export type LocalWorkerMessage =
   | {
@@ -164,7 +252,7 @@ export type LocalWorkerMessage =
   }
   | { type: "start" }
   | { type: "pause" }
-  | ClientMatchMessage;
+  | { type: "command"; command: PlayerCommand };
 
 /** Runs the match in a Worker. Its clock stands still until `start`, so loading costs no match time. */
 export class WorkerMatchSession implements MatchSession {
@@ -194,7 +282,7 @@ export class WorkerMatchSession implements MatchSession {
       settleReady = resolve;
       this.worker.onerror = (event) => reject(new Error(`The match failed to start: ${event.message}`));
     });
-    this.worker.onmessage = ({ data }: MessageEvent<ServerMatchMessage>) => {
+    this.worker.onmessage = ({ data }: MessageEvent<LocalWorkerReply>) => {
       // The Worker reports its first frame once it has built the navigation mesh.
       settleReady();
       if (data.type === "frame" && data.frame.version > this.latestVersion) {
@@ -254,7 +342,7 @@ export const createLocalMatchSession = (
   buildings: readonly BuildingState[],
   terrain?: ConstructionTerrain,
   options?: SimulationOptions,
-): MatchSession => typeof window === "undefined"
+): MatchSession => !("window" in globalThis)
   ? new LocalMatchSession(playerId, new LocalUnitSimulation(units, buildings, terrain, options))
   : new WorkerMatchSession(playerId, units, buildings, terrain, options);
 

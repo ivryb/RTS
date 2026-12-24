@@ -135,6 +135,8 @@
       }
       #loading button:active { transform: scale(.97); }
       #loading button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+      /* Behind the multiplayer lobby, before there is anything to load. */
+      #loading[data-stage="lobby"] :is(.console, .pin) { display: none; }
       #loading[data-stage="failed"] :is(.note, .pin, .track) { display: none; }
       #loading[data-stage="failed"] .scene { animation-play-state: paused; }
       #loading[data-stage="failed"] .status { grid-column: 1; max-width: 34ch; font-size: 20px; text-align: left; text-wrap: balance; }
@@ -209,8 +211,56 @@
       <h1 id="match-outcome-title"></h1>
       <p id="match-outcome-detail"></p>
       <dl id="match-stats"></dl>
-      <button id="restart-match" type="button">Play again <kbd>R</kbd></button>
+      <button id="restart-match" class="skirmish-only" type="button">Play again <kbd>R</kbd></button>
+      <p id="rematch-status" class="multiplayer-only" role="status" hidden></p>
+      <div class="match-outcome-actions multiplayer-only">
+        <button id="leave-room" class="quiet" type="button">Back to skirmish</button>
+        <button id="rematch" type="button">Rematch</button>
+      </div>
     </section>
+    <div id="match-notice" class="match-notice" role="status" hidden>
+      <div><strong id="match-notice-title"></strong><span id="match-notice-detail"></span></div>
+      <output id="match-notice-countdown"></output>
+    </div>
+    <dialog id="multiplayer" class="multiplayer" aria-labelledby="multiplayer-title">
+      <form id="join-room">
+        <div>
+          <h2 id="multiplayer-title">Multiplayer</h2>
+          <p>One against one. Open a room and send your opponent the link, or join theirs.</p>
+        </div>
+        <label>Your name <input id="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" /></label>
+        <button id="create-room" class="primary" type="button">Create room</button>
+        <span id="join-divider" class="divider">or join one</span>
+        <div class="field-row">
+          <label>Room code <input id="room-code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" /></label>
+          <button id="join-button" class="quiet" type="submit">Join</button>
+        </div>
+        <p id="multiplayer-error" role="alert" hidden></p>
+        <button id="close-multiplayer" class="text-button" type="button">Back to skirmish</button>
+      </form>
+      <section id="room" aria-label="Room" hidden>
+        <p id="room-caption">Room code</p>
+        <div id="room-code"></div>
+        <div class="field-row">
+          <label>Invite link <input id="invite-link" type="text" readonly /></label>
+          <button id="copy-invite" class="quiet" type="button">Copy link</button>
+        </div>
+        <ul id="seats"></ul>
+        <p id="room-status" role="status"></p>
+        <div class="room-actions">
+          <button id="leave-lobby" class="quiet" type="button">Leave</button>
+          <button id="toggle-ready" class="primary" type="button">Ready</button>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="surrender-confirm" class="restart-confirm" aria-labelledby="surrender-confirm-title">
+      <strong id="surrender-confirm-title">Surrender this match?</strong>
+      <p>Your opponent wins, and you go back to the skirmish.</p>
+      <div>
+        <button id="keep-fighting" type="button">Keep playing <kbd>Esc</kbd></button>
+        <button id="confirm-surrender" type="button">Surrender</button>
+      </div>
+    </dialog>
     <dialog id="pause-menu" class="pause-menu" aria-labelledby="pause-title">
       <strong id="pause-title">Paused</strong>
       <button id="resume-match" type="button">Resume <kbd>P</kbd></button>
@@ -224,12 +274,16 @@
       </div>
     </dialog>
     <header class="match-bar">
-      <strong class="wordmark">DUNE<span>77</span></strong>
+      <div class="match-home">
+        <strong class="wordmark">DUNE<span>77</span></strong>
+        <button id="open-multiplayer" class="bar-button skirmish-only" type="button" aria-label="Multiplayer"><span>Multiplayer</span></button>
+      </div>
       <time id="match-clock">00:00</time>
       <div class="match-status">
         <span class="titanium-stockpile" title="Titanium to spend"><span aria-hidden="true">Ti</span><strong id="titanium-count">0</strong><span class="titanium-label">Titanium</span></span>
         <span class="force-count"><strong id="force-count">0</strong> units</span>
-        <button id="pause-match" class="pause-match" type="button" aria-label="Pause"><span>Pause</span><kbd>P</kbd></button>
+        <button id="surrender-match" class="bar-button multiplayer-only" type="button" aria-label="Surrender"><span>Surrender</span></button>
+        <button id="pause-match" class="bar-button skirmish-only" type="button" aria-label="Pause"><span>Pause</span><kbd>P</kbd></button>
         <details class="help" name="match-menu">
           <summary aria-label="Controls"><span>Controls</span><kbd>?</kbd></summary>
           <div class="help-panel">
@@ -282,7 +336,7 @@
               </div>
             </div>
             <small id="seed"></small>
-            <div class="settings-actions">
+            <div class="settings-actions skirmish-only">
               <button id="request-restart" type="button">Restart match</button>
               <button id="new-map" type="button">New map</button>
             </div>

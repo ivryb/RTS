@@ -19,8 +19,6 @@
     "test:unit": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts",
     "test:hex": "bun test apps/hex/tests/",
     "bake:maps": "bun server/bakeMaps.ts",
-    "benchmark:worker-stack": "bun prototypes/cloudflare-worker/benchmark.ts",
-    "probe:cloudflare": "bun prototypes/cloudflare-worker/run.ts",
     "ui:review:capture": "playwright test --config tools/ui-review/playwright.config.ts --reporter=line",
     "preview:capture": "playwright test --config tools/preview/playwright.config.ts --reporter=line",
     "preview:capture:terrain": "bun run preview:capture --grep terrain",
@@ -34,7 +32,6 @@
     "preview:capture:mountains": "bun prototypes/terrain-playground/capture-multiplayer.mjs --mountains"
   },
   "dependencies": {
-    "@colyseus/schema": "^4.0.30",
     "@dune77/multiplayer": "workspace:*",
     "@recast-navigation/wasm": "^0.43.1",
     "recast-navigation": "^0.43.1",

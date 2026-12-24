@@ -33,6 +33,14 @@ No env vars, auth, or seed data are required. Match setup is deterministic per
 seed via the URL: `/?seed=77`. Seed 77 is the reference seed used by the unit
 tests and feature proofs.
 
+Multiplayer (`specs/multiplayer.spec.ts`) also needs the Worker, whose website folder must exist:
+
+```sh
+box 'bun run build && (bunx wrangler dev >/tmp/worker.log 2>&1 & bun run dev >/tmp/vite.log 2>&1 &
+  until curl -sf -o /dev/null http://localhost:5173 && curl -sf -o /dev/null http://localhost:8787; do sleep 1; done
+  bunx playwright test --config tools/verify/playwright.config.ts --reporter=line multiplayer)'
+```
+
 ## Doctor
 
 The launch command runs it before driving — it answers "is this instance worth
@@ -95,7 +103,7 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
-`[data-deselect]` and `#box-select` (touch only), `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`; readouts `#unit-roster`, `#unit-status`,
+`[data-deselect]` and `#box-select` (touch only), `#open-multiplayer`, `#surrender-match`, `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`; readouts `#unit-roster`, `#unit-status`,
 `#production-queue`, `#titanium-count`, `#match-outcome-title`, `#match-stats`, `#seed`, `#zoom-level`.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is
@@ -199,5 +207,5 @@ never delete it during teardown). Standards:
   bar: `page.mouse.move(300, 23)`.
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
-- `loadMatch` rewrites the URL to `?seed=N`, dropping every other param but `dev` — anything
+- `loadMatch` rewrites the URL to `?seed=N`, or `?room=CODE` in a multiplayer match, dropping every other param but `dev` — anything
   reading `location.search` at init must run before it (the verify hook does).

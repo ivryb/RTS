@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Applied, Game, GameTypes, RoomConfig } from "./game";
-import { KEEPALIVE, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, parseRoomCode } from "./protocol";
+import { KEEPALIVE, ROOMS_PATH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, parseRoomCode } from "./protocol";
 import { RoomCore, type Identity, type RoomHost, type RoomRecord } from "./room";
 
 export type { Identity };
@@ -196,15 +196,22 @@ const openRoom = async (request: Request, rooms: Rooms) => {
 };
 
 /**
- * Answers the room API, and returns undefined for any other path so the Worker can serve it.
+ * Answers the room API, and returns undefined for any other path so the Worker can serve it. A Worker
+ * with several games gives each its own `prefix`, which its clients pass to `joinRoom` too.
  * - `POST /api/rooms` opens a room. The body holds the game's options as JSON; without one the game
  *   gets undefined to parse. Answers `{ code }`.
  * - `GET /api/rooms/:code/ws` connects a player's WebSocket.
  */
-export const routeRooms = async (request: Request, rooms: Rooms): Promise<Response | undefined> => {
+export const routeRooms = async (
+  request: Request,
+  rooms: Rooms,
+  prefix = ROOMS_PATH,
+): Promise<Response | undefined> => {
   const { pathname } = new URL(request.url);
-  if (pathname === "/api/rooms") return openRoom(request, rooms);
-  const input = pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/)?.[1];
+  if (!pathname.startsWith(prefix)) return undefined;
+  const path = pathname.slice(prefix.length);
+  if (path === "") return openRoom(request, rooms);
+  const input = path.match(/^\/([^/]+)\/ws$/)?.[1];
   if (input === undefined) return undefined;
 
   const code = parseRoomCode(input);

@@ -16,5 +16,10 @@ export default defineConfig({
   worker: { format: "es" },
   build: { rolldownOptions: { input: pages } },
   // Boat's preview links (`box url 5173`) reach the dev server from *.on.boat.dev.
-  server: { host: true, allowedHosts: [".on.boat.dev"] },
+  server: {
+    host: true,
+    allowedHosts: [".on.boat.dev"],
+    // Multiplayer needs the Worker beside the dev server: `bunx wrangler dev`.
+    proxy: { "/api": { target: process.env.MP_WORKER_URL ?? "http://127.0.0.1:8787", ws: true } },
+  },
 });

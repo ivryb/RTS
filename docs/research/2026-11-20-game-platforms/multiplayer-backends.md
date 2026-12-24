@@ -2,6 +2,8 @@
 
 Researched on 2026-11-20 for a team hook arena game (Pudge Wars style, about 10 players, skillshots) and a possible open engine and game platform on Cloudflare Durable Objects. Every source below was read on 2026-11-20 unless a different date is given. Statements marked "inference" or "my judgment" are mine and are not taken from a source.
 
+**Update, 2026-12-24.** Dune77's multiplayer is built on Durable Objects directly, in `packages/multiplayer/`, without PartyServer. That package holds the rooms, seats, reconnection and hibernation, and sends JSON patches rather than `@colyseus/schema`. The Worker prototype mentioned below is gone. [Architecture](../../architecture.md) describes what replaced it.
+
 ## Conclusion
 
 No one ships an open, hackable multiplayer game engine on Durable Objects today. The pieces exist, but they sit at two levels that nobody has joined.
@@ -30,7 +32,7 @@ Durable Objects are cheap for this load. A 15-minute, 10-player match with 25 in
 
 - When an object gets no events for a short while, it is evicted from memory, but its WebSocket clients stay connected, and the constructor runs again on the next event. [WebSocket best practices](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
 - Duration charges stop during hibernation. [WebSocket best practices](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
-- `setTimeout`, `setInterval` and alarms prevent hibernation. [WebSocket best practices](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) A match with a fixed server tick is therefore awake for its whole length, and hibernation only helps lobbies and idle rooms (inference).
+- A pending `setTimeout` or `setInterval` prevents hibernation. An alarm that is only scheduled does not: it wakes the object when it is due, and the object is awake while the handler runs. [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) (corrected 2026-12-24) A match with a fixed server tick is therefore awake for its whole length, and hibernation only helps lobbies and idle rooms (inference).
 - Per-connection data that must survive hibernation goes in an attachment of at most 16,384 bytes. [WebSocket best practices](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
 
 ### Pricing, and the cost of one match
@@ -219,9 +221,9 @@ Round-trip times between cities, from WonderNetwork's averages. [WonderNetwork N
 
 What already exists and need not be built:
 
-- Rooms, sockets, hibernation, storage and global placement come from Durable Objects and PartyServer.
+- Sockets, hibernation, storage and global placement come from Durable Objects.
 - Sandboxed hosting of strangers' server code with its own storage comes from Dynamic Workers and Facets.
-- Binary state replication comes from `@colyseus/schema`, which Dune77 already uses.
+- Binary state replication comes from `@colyseus/schema`.
 - Live-ops features (accounts, leaderboards, matchmaking) come from Nakama, if they are ever needed.
 
 What nobody offers on Durable Objects:
