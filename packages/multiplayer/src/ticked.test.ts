@@ -429,9 +429,73 @@ test("a room is still deleted when a restart drops players who never come back",
 test("a stall slows the match down instead of rushing it afterwards", async () => {
   const { host, ana } = await playing();
   await host.advance(TICK);
-  host.skip(TICK * 20);
+  host.skip(2_000);
+  await host.advance(0);
+  expect(ana.view?.tick).toBe(2);
+  await host.advance(TICK - 1);
+  expect(ana.view?.tick).toBe(2);
+  await host.advance(1);
+  expect(ana.view?.tick).toBe(3);
+});
+
+test("a tick that is only a little late does not slow the match down", async () => {
+  const { host, ana } = await playing();
+  host.skip(TICK * 1.5);
+  await host.advance(TICK / 2);
+  expect(ana.view?.tick).toBe(2);
+});
+
+// Workers stop the clock during CPU work, so there the time only passes once the start is over.
+test.each(["while the match loads", "right after it has loaded"])("20 s that pass %s drop nobody and rush nothing", async (when) => {
+  let finishLoading = () => {};
+  const beforeStart = () => new Promise<void>((resolve) => { finishLoading = resolve; });
+  const { host, ana, bo } = await playing({ silentDropMs: 15_000 }, { beforeStart });
+  if (when === "while the match loads") await host.advance(20_000);
+  expect(ana.room?.phase).toBe("starting");
+  finishLoading();
+  await flush();
+  expect(ana.view?.tick).toBe(0);
+  if (when === "right after it has loaded") {
+    host.skip(20_000);
+    await host.advance(0);
+  } else await host.advance(TICK);
+  expect(ana.view?.tick).toBe(1);
+  await host.advance(TICK - 1);
+  expect(ana.view?.tick).toBe(1);
+  expect([ana.closed, bo.closed]).toEqual([undefined, undefined]);
+  expect(ana.room).toMatchObject({ phase: "playing", paused: false });
+});
+
+test("a stall does not count as silence, but real silence around it does", async () => {
+  const { host, ana, bo } = await playing({ silentDropMs: 15_000 });
+  await host.advance(10_000);
+  await ana.send({ t: "ping", at: 1 });
+  host.skip(20_000);
+  await host.advance(4_800);
+  expect([ana.closed, bo.closed]).toEqual([undefined, undefined]);
   await host.advance(TICK * 2);
-  expect(ana.view?.tick).toBeLessThanOrEqual(5);
+  expect(bo.closed).toEqual({ code: RETRY_CLOSE, reason: "silent" });
+  expect(ana.closed).toBeUndefined();
+});
+
+test("a server stall does not cancel rate-limit refills or let a silent player evade disconnect", async () => {
+  const { host, ana, bo } = await playing({ maxCommandsPerSecond: 20, silentDropMs: 15_000 });
+  const command = { type: "speed", speed: 1 };
+  for (let index = 0; index < 18; index += 1) await ana.send({ t: "command", id: `pre-${index}`, command });
+  host.skip(2_000);
+  await host.advance(TICK);
+  for (let index = 0; index < 16; index += 1) await ana.send({ t: "command", id: `post-${index}`, command });
+  expect(ana.received("reply").every(({ result }) => result.ok)).toBe(true);
+
+  // One slightly late tick followed by steady ticks must not credit the same lateness repeatedly.
+  host.skip(TICK - 1);
+  await host.advance(1);
+  for (let step = 0; step < 160 && !bo.closed; step += 1) {
+    await host.advance(TICK);
+    if (step % 50 === 0) await ana.send({ t: "ping", at: step });
+  }
+  expect(bo.closed).toEqual({ code: RETRY_CLOSE, reason: "silent" });
+  expect(ana.closed).toBeUndefined();
 });
 
 test("a flood of commands is refused until the budget refills", async () => {

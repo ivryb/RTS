@@ -161,11 +161,12 @@ export class RoomCore<T extends GameTypes> {
   private starting?: Setup<T>;
   private cancelTick?: () => void;
   private nextTickAt = 0;
+  private lastTickAt = 0;
   /** What each seat's client currently holds; the next patch is computed against it. */
   private readonly sentViews = new Map<Seat, T["View"]>();
   private readonly joining = new Set<string>();
-  /** The remaining message budget of each connection, and when it last sent anything. */
-  private readonly traffic = new Map<string, { tokens: number; at: number }>();
+  /** The remaining message budget of each connection, and when it was last heard from. */
+  private readonly traffic = new Map<string, { tokens: number; at: number; heardAt: number }>();
 
   constructor(
     private readonly game: Game<T>,
@@ -433,7 +434,8 @@ export class RoomCore<T extends GameTypes> {
       this.commit();
     });
     if (this.playing && this.game.mode === "ticked") {
-      this.nextTickAt = this.host.now();
+      this.lastTickAt = this.host.now();
+      this.nextTickAt = this.lastTickAt + this.game.tickMs;
       this.scheduleTick(this.game.tickMs);
     }
   }
@@ -451,14 +453,19 @@ export class RoomCore<T extends GameTypes> {
   }
 
   private scheduleTick(tickMs: number) {
-    const now = this.host.now();
-    // After a stall the match resumes from now, because catching up would stall it again.
-    this.nextTickAt = Math.max(this.nextTickAt + tickMs, now);
-    this.cancelTick = this.host.setTimer(this.nextTickAt - now, () => this.tick(tickMs));
+    this.cancelTick = this.host.setTimer(this.nextTickAt - this.host.now(), () => this.tick(tickMs));
   }
 
   private tick(tickMs: number) {
+    const now = this.host.now();
+    const lateMs = now - this.nextTickAt;
+    // Credit only new stall time since the previous tick, never lateness carried over from earlier ticks.
+    const stallMs = Math.max(0, now - this.lastTickAt - tickMs);
+    this.lastTickAt = now;
+    // Ticks missed in a stall are skipped, because catching up would stall the match again.
+    this.nextTickAt = lateMs < tickMs ? this.nextTickAt + tickMs : now + tickMs;
     this.attempt(() => {
+      this.forgiveSilence(stallMs);
       this.dropSilent();
       // A paused match keeps its timer, or the host could drop the room and lose the match.
       if (!this.paused && this.match && !(this.match instanceof TurnMatch)) {
@@ -470,12 +477,25 @@ export class RoomCore<T extends GameTypes> {
     if (this.playing) this.scheduleTick(tickMs);
   }
 
+  /**
+   * While the server was busy it could not hear anyone, and what they sent may still be waiting. This
+   * covers a slow `start` too: Workers stop the clock during CPU work, so the time it took only shows
+   * as a late first tick.
+   */
+  private forgiveSilence(stallMs: number) {
+    if (stallMs <= 0) return;
+    const now = this.host.now();
+    for (const traffic of this.traffic.values()) {
+      traffic.heardAt = Math.min(now, traffic.heardAt + stallMs);
+    }
+  }
+
   private dropSilent() {
     const now = this.host.now();
     for (const { connectionId } of this.room!.seats) {
       if (connectionId === undefined) continue;
-      const { at } = this.traffic.get(connectionId) ?? { at: now };
-      if (now - at < this.config.silentDropMs) continue;
+      const { heardAt } = this.traffic.get(connectionId) ?? { heardAt: now };
+      if (now - heardAt < this.config.silentDropMs) continue;
       this.host.close(connectionId, RETRY_CLOSE, "silent");
       this.close(connectionId);
     }
@@ -695,7 +715,8 @@ export class RoomCore<T extends GameTypes> {
   }
 
   private freshTraffic() {
-    return { tokens: this.config.maxCommandsPerSecond, at: this.host.now() };
+    const now = this.host.now();
+    return { tokens: this.config.maxCommandsPerSecond, at: now, heardAt: now };
   }
 
   private spendBudget(connectionId: string) {
@@ -703,7 +724,11 @@ export class RoomCore<T extends GameTypes> {
     const rate = this.config.maxCommandsPerSecond;
     const { tokens, at } = this.traffic.get(connectionId) ?? this.freshTraffic();
     const available = Math.min(rate, tokens + (now - at) / 1000 * rate);
-    this.traffic.set(connectionId, { tokens: available < 1 ? available : available - 1, at: now });
+    this.traffic.set(connectionId, {
+      tokens: available < 1 ? available : available - 1,
+      at: now,
+      heardAt: now,
+    });
     return available >= 1;
   }
 

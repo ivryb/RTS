@@ -1,13 +1,10 @@
-import { generateMap, type GeneratedMap, type MapPoint } from "../src/map";
-import type { PlayerCount } from "../src/mapGenerators";
+import type { GeneratedMap, MapPoint } from "../src/map";
 import { BUILDING_DEFINITIONS } from "../src/sim/construction";
 import { createTrainedUnitState } from "../src/sim/production";
 import type { UnitKind } from "../src/sim/unitDefinitions";
 import { POSITION_SCALE, toSimPoint, type BuildingState, type UnitState } from "../src/sim/units";
 
 export interface MatchSetup {
-  /** Also holds the Titanium Deposits. */
-  map: GeneratedMap;
   units: UnitState[];
   buildings: BuildingState[];
 }
@@ -24,8 +21,6 @@ const STARTING_UNITS: { kind: UnitKind; side: number }[] = [
   { kind: "ghostrunner", side: 0 },
   { kind: "ghostrunner", side: 1.4 },
 ];
-
-const isPlayerCount = (count: number): count is PlayerCount => count === 2 || count === 4 || count === 6;
 
 const createBase = (playerId: string, base: MapPoint) => {
   const { radius, attackRadius, maxHealth } = BUILDING_DEFINITIONS["command-center"];
@@ -56,13 +51,13 @@ const createBase = (playerId: string, base: MapPoint) => {
   return { commandCenter, units };
 };
 
-/** The same seed and players always give the same match. Every player starts with the same forces. */
-export const createMatchSetup = (seed: number, playerIds: readonly string[]): MatchSetup => {
-  if (!isPlayerCount(playerIds.length)) throw new Error(`No map is made for ${playerIds.length} players`);
-  const map = generateMap(seed, playerIds.length);
-  const bases = playerIds.map((playerId, index) => createBase(playerId, map.startingLocations[index]!));
+/** The same map and players always give the same match. Every player starts with the same forces. */
+export const createMatchSetup = (
+  { startingLocations }: Pick<GeneratedMap, "startingLocations">,
+  playerIds: readonly string[],
+): MatchSetup => {
+  const bases = playerIds.map((playerId, index) => createBase(playerId, startingLocations[index]!));
   return {
-    map,
     units: bases.flatMap(({ units }) => units),
     buildings: bases.map(({ commandCenter }) => commandCenter),
   };

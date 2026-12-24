@@ -61,9 +61,11 @@ The final heightfield and obstacle mask feed rendering, Recast and construction 
 The website still runs authority in a Web Worker, and `RemoteMatchSession` defines the client-side boundary for a server. The server exists but is not deployed or connected to the website yet:
 
 - `packages/multiplayer/` is the game-independent engine: rooms with codes, seats, reconnection, and view patches, with one Cloudflare Durable Object per room.
-- `server/` runs `LocalUnitSimulation` in such a room. `server/dune77.ts` checks commands from the network and decides what each player sees, `server/matchSetup.ts` places the starting forces from a seed, and `server/worker.ts` is the Worker entry point.
+- `server/` runs `LocalUnitSimulation` in such a room. `server/dune77.ts` checks commands from the network and decides what each player sees, `server/matchSetup.ts` places the starting forces, and `server/worker.ts` is the Worker entry point.
 
-A client generates the terrain itself from the seed in its view. Everything on the map is visible to both players for now, except what an opponent plans: where their units are heading or what they are about to attack, their rally points, and their production queues.
+The server never generates a map: that blocks a Worker, and every other room it hosts, for seconds. Matches are played on the 16 maps in `server/maps.bin`, each with its terrain, Titanium Deposits and ready-made navigation tiles, which is bundled with the Worker. A room's seed only picks one of them. After any change to map generation, `src/sim/navigation.ts` or unit radii, run `bun run bake:maps` on Boat, pull `server/maps.bin` back and commit it; a test in `server/` fails until then.
+
+A client generates the terrain itself from the seed in its view, which is the seed of the baked map. Everything on the map is visible to both players for now, except what an opponent plans: where their units are heading or what they are about to attack, their rally points, and their production queues.
 
 A tick has to finish within 100 ms, so `src/sim/units.ts` gives each player a fixed route-planning budget per tick. Units in a large attack order that do not fit wait a few ticks for their route, without holding up the other player's. Navigation also has room for a limited number of obstacles, so each player can own at most `MAX_BUILDINGS_PER_PLAYER` buildings.
 

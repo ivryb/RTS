@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { Raw } from "recast-navigation";
 import { generateMap, type TerrainSurface } from "../src/map";
 import { BUILDING_DEFINITIONS } from "../src/sim/construction";
 import type { TitaniumDepositState } from "../src/sim/harvesting";
@@ -7,6 +6,7 @@ import { initializeNavigation, MAX_NAVIGATION_OBSTACLES } from "../src/sim/navig
 import { createTrainedUnitState, trainingTicks } from "../src/sim/production";
 import type { UnitKind } from "../src/sim/unitDefinitions";
 import { LocalUnitSimulation, MAX_BUILDINGS_PER_PLAYER, toSimPoint, type BuildingState } from "../src/sim/units";
+import { usedNavigationBytes } from "./navigationMemory";
 
 beforeAll(() => initializeNavigation());
 
@@ -115,19 +115,10 @@ test("matches give back the navigation memory they took", () => {
       simulation.dispose();
     }
   };
-  /** The heap only ever grows in big steps, so this fills it up to the next one to see what is taken. */
-  const usedBytes = () => {
-    const chunk = 16_384;
-    const size = Raw.Module.HEAPU8.byteLength;
-    const chunks: number[] = [];
-    while (Raw.Module.HEAPU8.byteLength === size) chunks.push(Raw.Module._malloc(chunk));
-    for (const pointer of chunks) Raw.Module._free(pointer);
-    return size - (chunks.length - 1) * chunk;
-  };
   playMatches(2);
-  const before = usedBytes();
+  const before = usedNavigationBytes();
   playMatches(5);
-  const leaked = (usedBytes() - before) / 5;
+  const leaked = (usedNavigationBytes() - before) / 5;
   console.log(`navigation memory kept per match: ${Math.round(leaked / 1_024)} KB`);
   // It was about 3 MB a match, which a server that hosts match after match runs out of.
   expect(leaked).toBeLessThan(600 * 1_024);

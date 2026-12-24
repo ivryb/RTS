@@ -1,4 +1,6 @@
 import {
+  exportTileCache,
+  importTileCache,
   init,
   NavMeshQuery,
   Raw,
@@ -8,7 +10,7 @@ import {
   type NavMesh,
   type Vector3,
 } from "recast-navigation";
-import { generateSoloNavMesh, generateTileCache } from "recast-navigation/generators";
+import { createDefaultTileCacheMeshProcess, generateSoloNavMesh, generateTileCache } from "recast-navigation/generators";
 import { createTerrainIndices, MAP_SIZE, sampleHeight, type TerrainSurface } from "../map";
 import { TERRAIN_MOUNTAIN_BLOCKED_THRESHOLD } from "../mapConstants";
 import {
@@ -54,6 +56,9 @@ export interface NavigationObstacle {
   position: SimPoint;
   radius: number;
 }
+
+/** One terrain's Recast tiles, baked ahead of time for each navigation radius. */
+export type NavigationTiles = ReadonlyMap<number, Uint8Array>;
 
 interface NavigationLayer {
   navMesh: NavMesh;
@@ -226,13 +231,36 @@ const generateTiles = (...input: Parameters<typeof generateTileCache>) => {
   }
 };
 
+/** Takes a few milliseconds, where building the same layer from its terrain takes hundreds. */
+const loadLayer = (
+  obstacles: readonly NavigationObstacle[],
+  navigationRadius: number,
+  terrain: TerrainSurface,
+  tiles: NavigationTiles,
+): NavigationLayer => {
+  const data = tiles.get(navigationRadius);
+  if (!data) throw new Error(`No navigation was baked for a radius of ${navigationRadius} m`);
+  const meshProcess = createDefaultTileCacheMeshProcess();
+  const { navMesh, tileCache, allocator, compressor } = importTileCache(data, meshProcess);
+  const layer: NavigationLayer = {
+    navMesh,
+    query: new NavMeshQuery(navMesh, { maxNodes: 4_096 }),
+    cellSize: NAVIGATION_CELL_SIZE,
+    navigationRadius,
+    tileCache,
+    temporaryObstacles: new Map(),
+    freeWorkspace: () => [allocator, compressor, meshProcess.raw].forEach((memory) => Raw.destroy(memory)),
+  };
+  syncTemporaryObstacles(layer, obstacles, terrain);
+  return layer;
+};
+
 const createLayer = (
   obstacles: readonly NavigationObstacle[],
   navigationRadius: number,
   terrain?: TerrainSurface,
   terrainGeometry?: ReturnType<typeof createTerrainGeometry>,
 ): NavigationLayer => {
-  if (!initialized) throw new Error("Recast navigation must be initialized before creating a match");
   if (terrain && terrainGeometry) {
     const { generated, freeWorkspace } = generateTiles(terrainGeometry.positions, terrainGeometry.indices, {
       cs: NAVIGATION_CELL_SIZE,
@@ -328,8 +356,9 @@ export class RecastNavigation {
   /** The player whose orders are being planned. */
   payer = "";
 
-  constructor(private readonly terrain?: TerrainSurface) {
-    if (terrain) this.terrainGeometry = createTerrainGeometry(terrain);
+  /** With `tiles` baked from this terrain, nothing is built from it again. */
+  constructor(private readonly terrain?: TerrainSurface, private readonly tiles?: NavigationTiles) {
+    if (terrain && !tiles) this.terrainGeometry = createTerrainGeometry(terrain);
   }
 
   get hasTerrain() {
@@ -372,6 +401,13 @@ export class RecastNavigation {
     for (const radius of new Set(unitRadii.map(radiusClass))) this.layer(radius);
   }
 
+  /** The tiles that units of these sizes need. They hold the terrain alone, without its obstacles. */
+  bake(unitRadii: readonly number[]): NavigationTiles {
+    this.prepare(unitRadii);
+    return new Map([...this.layers].flatMap(([radius, { navMesh, tileCache }]) =>
+      tileCache ? [[radius, exportTileCache(navMesh, tileCache)]] : []));
+  }
+
   plan(start: SimPoint, goal: SimPoint, unitRadius: number): SimPoint[] | undefined {
     if (!this.obstacles.length && !this.terrain) return [{ ...goal }];
     this.charge(1);
@@ -411,7 +447,10 @@ export class RecastNavigation {
   private layer(radius: number) {
     let layer = this.layers.get(radius);
     if (!layer) {
-      layer = createLayer(this.obstacles, radius, this.terrain, this.terrainGeometry);
+      if (!initialized) throw new Error("Recast navigation must be initialized before creating a match");
+      layer = this.terrain && this.tiles
+        ? loadLayer(this.obstacles, radius, this.terrain, this.tiles)
+        : createLayer(this.obstacles, radius, this.terrain, this.terrainGeometry);
       this.layers.set(radius, layer);
     }
     return layer;

@@ -1,5 +1,6 @@
 import { createRoom, routeRooms, type RoomObject } from "@dune77/multiplayer/server";
 import { createDune77Game } from "./dune77";
+import mapPool from "./maps.bin";
 import { cloudflareNavigationModule } from "./navigation";
 
 interface Env {
@@ -8,7 +9,7 @@ interface Env {
   ASSETS?: Fetcher;
 }
 
-export class Room extends createRoom(createDune77Game(cloudflareNavigationModule), {
+export class Room extends createRoom(createDune77Game(mapPool, cloudflareNavigationModule), {
   disconnectPolicy: "pause",
   disconnectGraceMs: 60_000,
 }) {}
