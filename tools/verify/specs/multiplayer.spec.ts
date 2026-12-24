@@ -123,7 +123,7 @@ test("an attack-move and a rally onto ore work online, and the opponent does not
   await ana.fill("#player-name", "Ana");
   await ana.click("#create-room");
   await expect(ana.locator("#room-status")).toContainText("Send the link");
-  const bo = await enter(browser, `room=${new URL(ana.url()).searchParams.get("room")}`);
+  const bo = await enter(browser, `room=${new URL(ana.url()).searchParams.get("room")}`, { width: 390, height: 844 });
   await bo.fill("#player-name", "Bo");
   await bo.click("#join-button");
   await bo.click("#toggle-ready");

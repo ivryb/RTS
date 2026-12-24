@@ -206,18 +206,24 @@ describe("attack-move", () => {
     for (const { position } of owned(simulation, "player")) expect(metresFrom({ position }, 60)).toBeLessThan(6);
   });
 
-  test("a way that stays shut ends the march, for a squad with Behemoths too", () => {
+  test("a way that is shut during the march ends it, for a squad with Behemoths too", () => {
     const segments = 110;
     const row = segments + 1;
     const mountainMask = Float32Array.from({ length: row ** 2 }, (_, index) =>
       Math.abs(index % row * 2 - 110) <= 8 && Math.abs(Math.floor(index / row) * 2 - 110) > 4 ? 1 : 0);
     const simulation = new LocalUnitSimulation([
-      ...crowd("player", "ghostrunner", 6, -30), ...crowd("player", "behemoth", 2, -38, 4),
-      ...[-3, 0, 3].map((z, index) => unit(`plug-${index}`, "behemoth", "friend", 0, z)),
-      unit("raider", "scout-drone", "enemy", -20, 0, { health: 300, maxHealth: 300 }),
+      ...crowd("player", "ghostrunner", 6, -62), ...crowd("player", "behemoth", 2, -58, 5),
+      ...[14, 19, 24].map((z, index) => unit(`plug-${index}`, "behemoth", "player", -14, z)),
+      unit("raider", "scout-drone", "enemy", -40, 0, { health: 1_500, maxHealth: 1_500 }),
     ], [], { size: 220, segments, heights: new Float32Array(row ** 2), mountainMask });
-    advance(simulation, "player", 60);
-    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"));
+    const plugs = ["plug-0", "plug-1", "plug-2"];
+    const squad = () => owned(simulation, "player").filter(({ id }) => !plugs.includes(id));
+    simulation.dispatch("player", {
+      type: "attack-move", unitIds: squad().map(({ id }) => id), target: toSimPoint(60, 0),
+    });
+    simulation.dispatch("player", { type: "move", unitIds: plugs, target: toSimPoint(0, 0) });
+    expect(squad().every(({ order }) => order === "attack-move")).toBe(true);
+    until(simulation, () => squad().every(({ order }) => order === "idle"));
   });
 
   test("marches past a shooter it cannot get at as fast as on a plain move", () => {
@@ -273,7 +279,8 @@ describe("attack-move", () => {
   test("everyone sent at a Command Center strikes it, on an attack-move and on an attack", () => {
     // On real ground, where a route may end a few millimetres from the spot it was asked for.
     const map = sharedMap(77, 6);
-    const navigationTiles = new RecastNavigation(map).bake([UNIT_DEFINITIONS.ghostrunner.radius * POSITION_SCALE]);
+    const navigationTiles = new RecastNavigation(map).bake(
+      Object.values(UNIT_DEFINITIONS).map(({ radius }) => radius * POSITION_SCALE));
     for (const type of ["attack-move", "attack"] as const) {
       for (const [index, { x, z }] of map.startingLocations.entries()) {
         const base: BuildingState = {
