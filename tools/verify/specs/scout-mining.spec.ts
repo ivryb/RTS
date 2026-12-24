@@ -31,7 +31,8 @@ test("a mining Scout Drone fires a laser at the rock, and stops it to haul or on
   const mining = scoutIn(await waitForSnapshot(page, (snap) => Boolean(scoutIn(snap).miningLaser), 90_000));
   const beam = mining.miningLaser!;
   expect(mining.harvest?.phase).toBe("extracting");
-  expect(Math.hypot(beam.from[0] - mining.x, beam.from[2] - mining.z)).toBeLessThan(0.7);
+  // The nose is half a metre ahead of the drone, which leans in to the rock by up to 1.2 m.
+  expect(Math.hypot(beam.from[0] - mining.x, beam.from[2] - mining.z)).toBeLessThan(1.9);
   expect(Math.hypot(beam.to[0] - deposit.x, beam.to[2] - deposit.z)).toBeLessThan(deposit.radius / 1000);
   await page.screenshot({ path: `${evidenceDir}/game-mining-default-zoom.png`, timeout: 120_000 });
   await page.evaluate(([x, z]) => window.__dune77!.view(x, z, 0.6), [deposit.x, deposit.z] as const);

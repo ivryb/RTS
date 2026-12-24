@@ -445,6 +445,17 @@ describe("queued orders", () => {
     expect([flag(), chain()]).toEqual([false, false]);
   });
 
+  test("the chain stays up for the moment between a finished building and the next order", async () => {
+    const { system, chain, next } = await scene();
+    const queuedOrders = [{ type: "move" as const, ...at(5, 5) }];
+    next({ order: "build", constructionTargetId: site.id, queuedOrders });
+    next({ queuedOrders });
+    for (let drawn = 0; drawn < 4; drawn += 1) {
+      expect(chain()).toBe(true);
+      system.update(0.01);
+    }
+  });
+
   test("a plain order replaces the chain at once, though the match answers late", async () => {
     const { system, flag, chain, marked, next } = await scene();
     const queued = { ...walking, queuedOrders: [{ type: "build" as const, buildingId: site.id }] };

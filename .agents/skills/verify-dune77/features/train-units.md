@@ -57,9 +57,8 @@ Preconditions:
 
 - Train buttons live in the unit panel, which is `hidden` until the CC is
   selected — clicking them blindly fails the click.
-- An order is refused when the queue is full (5 items), the stockpile is short,
-  or three Scout Drones exist — assert the queue length rather than trusting
-  the click.
+- An order is refused when the queue is full (5 items) or the stockpile is short —
+  assert the queue length rather than trusting the click.
 - The spawn point is beside the CC (or at the rally point), not inside it;
   allow a tolerance of a few world units around the expected position.
 - Training runs in real time; use generous `waitForSnapshot` timeouts (15 s for

@@ -1930,7 +1930,7 @@ export class UnitSystem {
       // From here on the chain marks what the units are doing now as well.
       this.clearDestination();
       this.markTarget();
-    } else if (units.every((unit) => unit.order === "idle")) {
+    } else if (units.every((unit) => unit.order === "idle" && !unit.queuedOrders)) {
       this.clearDestination();
       this.hideOrderChain();
       return;
