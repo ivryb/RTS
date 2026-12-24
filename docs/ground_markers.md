@@ -1,6 +1,6 @@
 # Ground markers
 
-Every marker on the ground (unit, building and Titanium Deposit selection, and the building placement cursor) speaks one language: the **Reticle**. Ivan chose it on 2026-11-21 (D77-16) over a soft halo, a dark ground plate and an octagon.
+Every marker on the ground (unit, building and Titanium Deposit selection, the building placement cursor, and where an order goes) speaks one language: the **Reticle**. Ivan chose it on 2026-11-21 (D77-16) over a soft halo, a dark ground plate and an octagon.
 
 ## The language
 
@@ -9,12 +9,16 @@ Every marker on the ground (unit, building and Titanium Deposit selection, and t
 - **A unit's marker is wider than its hull**, or the hull covers it. The radius is `selectionRing.radius` in `src/modelAssets.ts`: a ground vehicle's clears the longer half of its hull (Behemoth 1.9 m for a 3.5 m hull), a hovering unit's is the ground it holds in formation (Hornet 1.3 m). The same radius sets the unit's health bar width and the patch of ground a vehicle tilts to.
 - **One stroke** on every marker, never scaled by the radius, with a thin dark keyline under it so off-white holds on bright sand. On a building or deposit the brackets sit a fixed 0.1 m outside the footprint. The tilted camera draws the 0.09 m stroke about 2 px wide where a bracket runs up the screen and 1.6 px where it runs across, on every marker alike.
 - **Buildings are marked at their real footprint** (`radius`, Command Center 5.58 m, Turret 1.8 m), not their attack radius, so the selection marker and the placement cursor outline the same ground.
-- **Colour means owner:** off-white (`UI_SELECTION_COLOR`) for the local player and for resources, red (`UI_ATTACK_COLOR`) for the enemy and for blocked placement.
+- **Colour means owner:** off-white (`UI_SELECTION_COLOR`) for the local player and for resources, red (`UI_ATTACK_COLOR`) for the enemy, for an attack-move and for blocked placement.
 - **Placement** shows a translucent ghost of the real building, a fine ring on the footprint with a tick every 15 degrees, the four ticks on the screen axes running out through the bracket gaps as a crosshair, and the four brackets framing it 0.3 m outside. On a Turret the crosshair ticks overshoot by a third as much, or its small footprint reads as a gunsight. The ghost keeps the model's panels and windows as light and dark, lit from where the match's sun stands.
 - **Blocked placement** turns everything red, replaces the ticks with diagonal hatching across the footprint (0.62 m apart, 0.45 m on a Turret, which would otherwise get five lines) and darkens it, so the state differs in pattern and brightness as well as hue. The ghost turns pale red and more solid, so the building still reads over the hatching.
-- Health bars and rally flags are unchanged.
+- **An order to the ground, or a rally point there, stands a flag** (`DestinationFlag`): a stiff swallow-tailed pennant on a pole, square to the camera, in the marker's flat colour with the same dark keyline, over a small set of brackets at its foot. Off-white is a move or a rally point, red an attack-move. It is a solid object that casts a shadow and that rock and buildings hide, never a drawing on top of them.
+- **An order to a Titanium Deposit marks the deposit** with its own selection brackets and stands no flag: mining it, moving onto it, or rallying to it. So does an order to the ground within 1.15 m of its footprint, where the pennant would cut into the rock.
+- **An attacked enemy** gets red square brackets on the ground, which follow it.
+- An order's marker stays until its units arrive or get another order, and a rally point's while its Command Center is selected.
+- Health bars are unchanged.
 
-`src/groundMarkers.ts` owns all of it: `createSelectionMarker` for units, buildings and deposits, and `PlacementCursor` for placement. `tools/verify/specs/ground-markers.spec.ts` captures states 1 to 6 below to `art/workbench/verify/ground-markers/`; after any change to the markers, run it on `main` and on your branch and compare the two sets. State 7 has no capture; a test in `tests/unitPresentation.test.ts` checks that the cursor stays flat over ridges.
+`src/groundMarkers.ts` owns `createSelectionMarker` for units, buildings and deposits, and `PlacementCursor` for placement; `src/orderMarker.ts` owns the flag and the attack brackets. `tools/verify/specs/ground-markers.spec.ts` captures states 1 to 6 below to `art/workbench/verify/ground-markers/`; after any change to the markers, run it on `main` and on your branch and compare the two sets. `tools/verify/specs/order-markers.spec.ts` captures state 8 to `art/workbench/verify/order-markers/`. State 7 has no capture; a test in `tests/unitPresentation.test.ts` checks that the cursor stays flat over ridges.
 
 Boat's captures cannot show every fault in the ghost. Its two passes once disagreed on depth, and on Ivan's Mac the ghost broke into stripes that changed as the cursor moved (D77-18), while Boat's llvmpipe drew it whole. Chromium's own software renderer shows that fault: after a change to how the ghost is drawn, also run the placement states with the launch args `--use-angle=swiftshader --enable-unsafe-swiftshader` in place of the ones in `tools/chromium.ts`, in the light render mode, where it manages a frame every few seconds.
 
@@ -29,6 +33,7 @@ Ivan approved the look from a sketch of four brackets on everything. Three thing
 5. Selection of one unit, of a close squad (three Ghostrunners and a Scout Drone), of 24 units in their tightest formation, of a Behemoth and a Hornet each alone, and of an army with every unit size.
 6. Selection of an enemy unit and building (red).
 7. Placement over a slope or rock edge.
+8. Orders: a move onto open sand, a slope and ore, an attack-move, a gather order, and a rally point on open sand, beside ore and on ore.
 
 ## Padding
 
@@ -39,4 +44,4 @@ There are two distances, and each has a reason:
 
 ## Motion
 
-None. Markers appear and vanish at once, and placement switches between valid and blocked at once. Ivan saw recordings of a bracket close-in on selection and a hatching sweep on blocked (2026-11-22) and turned both down: the building close-in looked too wide, a 20 to 30 unit selection would look dirty, and the sweep added nothing. Keep it simple.
+None. Markers appear and vanish at once, and placement switches between valid and blocked at once. Ivan saw recordings of a bracket close-in on selection and a hatching sweep on blocked (2026-11-22) and turned both down: the building close-in looked too wide, a 20 to 30 unit selection would look dirty, and the sweep added nothing. Keep it simple. The flag used to wave over a pulsing ring; Ivan turned the pulse down after his first playtest (2026-12), where both cut into the ore, so neither moves now.

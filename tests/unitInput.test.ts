@@ -16,6 +16,10 @@ const commander = () => {
         commands.push(`attack:${targetId}`);
         return true;
       },
+      attackMoveSelected: (x: number, z: number) => {
+        commands.push(`attack-move:${x},${z}`);
+        return true;
+      },
       attackGroundSelected: (x: number, z: number) => {
         commands.push(`ground:${x},${z}`);
         return true;
@@ -25,29 +29,28 @@ const commander = () => {
 };
 
 describe("attack target resolution", () => {
-  test("splits a mixed attack order across direct and ground attackers", () => {
+  test("attack on an enemy sends direct attackers at it and shells its ground", () => {
     const { system, commands } = commander();
-
-    expect(resolveAttackTarget(system, "attack-any", "building-1", { x: 4, z: 7 }))
-      .toBe(true);
+    expect(resolveAttackTarget(system, "attack", "building-1", { x: 4, z: 7 })).toBe(true);
     expect(commands).toEqual(["attack:building-1", "ground:4,7"]);
   });
 
-  test("issues only attack-ground when an attack-any target is terrain", () => {
+  test("attack on the ground is an attack-move", () => {
     const { system, commands } = commander();
-
-    resolveAttackTarget(system, "attack-any", undefined, { x: 2, z: 3 });
-    expect(commands).toEqual(["ground:2,3"]);
+    expect(resolveAttackTarget(system, "attack", undefined, { x: 2, z: 3 })).toBe(true);
+    expect(commands).toEqual(["attack-move:2,3"]);
   });
 
-  test("keeps explicit attack modes separate", () => {
-    const direct = commander();
-    resolveAttackTarget(direct.system, "attack", "building-1", { x: 4, z: 7 });
-    expect(direct.commands).toEqual(["attack:building-1"]);
+  test("attack ground shells the spot, also when an enemy stands there", () => {
+    const { system, commands } = commander();
+    resolveAttackTarget(system, "attack-ground", "building-1", { x: 4, z: 7 });
+    expect(commands).toEqual(["ground:4,7"]);
+  });
 
-    const ground = commander();
-    resolveAttackTarget(ground.system, "attack-ground", "building-1", { x: 4, z: 7 });
-    expect(ground.commands).toEqual(["ground:4,7"]);
+  test("a click that meets no ground gives no order", () => {
+    const { system, commands } = commander();
+    expect(resolveAttackTarget(system, "attack")).toBe(false);
+    expect(commands).toEqual([]);
   });
 });
 

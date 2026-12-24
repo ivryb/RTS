@@ -86,10 +86,12 @@ const verifyEnabled = params.has("verify");
 // and antialiasing are most of each software-drawn frame. Players never reach it.
 const lightRender = verifyEnabled && params.get("render") === "light";
 // Verify specs shorten the economy: titanium=N starts every deposit at N, so a Scout mines one out
-// in seconds, and stockpile=N starts the player with N. Players never reach either.
+// in seconds, and stockpile=N starts the player with N. army=N gives both sides N more
+// Ghostrunners at the start, for a spec about a battle. Players never reach any of them.
 const verifyAmount = (name: string) => verifyEnabled && params.has(name) ? Number(params.get(name)) : undefined;
 const verifyDepositAmount = verifyAmount("titanium");
 const verifyStockpile = verifyAmount("stockpile");
+const verifyArmy = verifyAmount("army");
 // ai=off leaves the enemy standing, so a spec about something else is not attacked.
 const enemyPlays = !(verifyEnabled && params.get("ai") === "off");
 // The terrain's texture controls are a development tool: add dev=1 to see them in Settings.
@@ -143,6 +145,7 @@ const tacticalMap = new TacticalMap(
   document.querySelector<HTMLCanvasElement>("#minimap")!, mapCamera,
   document.querySelector<HTMLElement>("#match-clock")!,
   document.querySelector<HTMLElement>("#force-count")!,
+  unitInput,
 );
 let world: THREE.Group | undefined;
 let activeMap: GeneratedMap | undefined;
@@ -201,7 +204,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
     create: () => ({ map, world: createWorld(map, {
-      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays,
+      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays, army: verifyArmy,
     }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),

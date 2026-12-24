@@ -2,11 +2,13 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { initializeNavigation } from "../src/sim/navigation";
 import { SCOUT_TITANIUM_CAPACITY, type TitaniumDepositState } from "../src/sim/harvesting";
 import { createTrainedUnitState } from "../src/sim/production";
+import type { UnitKind } from "../src/sim/unitDefinitions";
 import {
   LocalUnitSimulation,
   toSimPoint,
   type BuildingState,
   type PlayerCommand,
+  type SetRallyPointCommand,
   type UnitState,
 } from "../src/sim/units";
 import { BUILDING_DEFINITIONS, type ConstructionTerrain } from "../src/sim/construction";
@@ -226,6 +228,57 @@ describe("Scout titanium harvesting", () => {
     gather(acrossWall);
     until(acrossWall, () => (acrossWall.titaniumSnapshot().player ?? 0) === 1);
     expect(worker(acrossWall).position.x).toBeGreaterThan(2000);
+  });
+
+  describe("a Command Center rallied onto ore", () => {
+    const base = center();
+    const rallied = (amount: number, kinds: UnitKind[]) => {
+      const sim = simulation([], [base], ore(amount), undefined, { player: 5_000 });
+      expect(sim.dispatch("player", {
+        type: "set-rally-point", buildingId: base.id, target: { depositId: "ore" },
+      }).accepted).toBe(true);
+      for (const kind of kinds) sim.dispatch("player", { type: "train", buildingId: base.id, kind });
+      return sim;
+    };
+    const awayFromOre = (unit: UnitState) => Math.hypot(unit.position.x, unit.position.z) - 3_000 - unit.radius;
+    /** The straight way between the ore and the Command Center, which its Scouts use. */
+    const offTheHaul = (unit: UnitState) => Math.abs(unit.position.z);
+
+    test("puts a new Scout to work there with no further order", () => {
+      const sim = rallied(47, ["scout-drone"]);
+      until(sim, () => (sim.titaniumSnapshot().player ?? 0) === 5_000 - 50 + 47);
+      expect(sim.depositSnapshot()[0]!.amount).toBe(0);
+    });
+
+    test("has units that cannot mine wait beside it, clear of the Scouts", () => {
+      const sim = rallied(5_000, ["ghostrunner", "ghostrunner", "hornet", "behemoth"]);
+      until(sim, () => sim.snapshot().length === 4 && sim.snapshot().every((unit) => !unit.moving));
+      for (const unit of sim.snapshot()) {
+        expect(unit.order).toBe("idle");
+        expect(awayFromOre(unit)).toBeGreaterThan(2_000);
+        expect(awayFromOre(unit)).toBeLessThan(10_000);
+        expect(offTheHaul(unit)).toBeGreaterThan(4_000);
+      }
+    });
+
+    test("has new Scouts wait beside it once the ore has run out", () => {
+      const sim = rallied(20, ["scout-drone", "scout-drone"]);
+      until(sim, () => sim.snapshot().length === 2 && sim.snapshot().every((unit) => unit.order === "idle"));
+      expect(sim.depositSnapshot()[0]!.amount).toBe(0);
+      const last = sim.snapshot()[1]!;
+      expect(last.harvest).toBeUndefined();
+      expect(awayFromOre(last)).toBeGreaterThan(2_000);
+      expect(sim.buildingSnapshot()[0]!.rallyPoint).toMatchObject({ depositId: "ore" });
+    });
+
+    test("needs a deposit that exists, and a point replaces it", () => {
+      const sim = rallied(20, []);
+      const rally = (target: SetRallyPointCommand["target"]) =>
+        sim.dispatch("player", { type: "set-rally-point", buildingId: base.id, target }).accepted;
+      expect(rally({ depositId: "elsewhere" })).toBe(false);
+      expect(rally(toSimPoint(10, 10))).toBe(true);
+      expect(sim.buildingSnapshot()[0]!.rallyPoint).toEqual(toSimPoint(10, 10));
+    });
   });
 
   test("replays harvesting deterministically, including deposit and stockpile state", () => {

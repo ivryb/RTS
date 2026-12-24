@@ -75,7 +75,7 @@ if (action) document.querySelector<HTMLButtonElement>(`[data-action="${action}"]
 if (state === "rally") document.querySelector<HTMLButtonElement>("[data-set-rally]")!.click();
 input.update();
 document.querySelector<HTMLElement>(".empty-selection")!.hidden = ids.length > 0;
-const minimap = new TacticalMap(document.querySelector("#minimap")!, camera, document.querySelector("#match-clock")!, document.querySelector("#force-count")!);
+const minimap = new TacticalMap(document.querySelector("#minimap")!, camera, document.querySelector("#match-clock")!, document.querySelector("#force-count")!, input);
 minimap.setWorld(map, system);
 minimap.update(0);
 if (state === "settings" || state === "controls") document.querySelector<HTMLDetailsElement>(state === "settings" ? ".settings" : ".help")!.open = true;

@@ -25,6 +25,13 @@ _Avoid_: Villager, orbital designator
 **Titanium Deposit**:
 A finite, neutral ore outcrop. Scouts extract Titanium from accessible positions outside its blocked footprint. Depletion leaves the rock in place.
 
+**Attack-move**:
+An order to advance to a point, fight every enemy met on the way, and then march on. Attack on the ground gives it; attack on an enemy is an order against that enemy alone.
+_Avoid_: Attack ground, which is a Behemoth shelling a spot
+
+**Rally point**:
+Where the units a Command Center trains gather: a spot on the ground, or a Titanium Deposit, which new Scouts start mining at once.
+
 **Titanium cargo**:
 Ore carried by a Scout. It enters the player stockpile only after delivery to a completed friendly Command Center. Destroying a loaded Scout loses its cargo.
 

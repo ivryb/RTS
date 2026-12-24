@@ -3,7 +3,7 @@ import { sound } from "./audio";
 import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import { createSelectionMarker, PlacementCursor } from "./groundMarkers";
 import * as THREE from "three";
-import { OrderMarker } from "./orderMarker";
+import { AttackTargetMarker, DestinationFlag, FLAG_CLEARANCE } from "./orderMarker";
 import { attachLaserNozzle, miningLook, ScoutLasers } from "./scoutLaser";
 import { OrePresentation, ScoutHarvestPresentation, type OreModelLoader } from "./orePresentation";
 import { SCOUT_TITANIUM_CAPACITY, type TitaniumDepositState } from "./sim/harvesting";
@@ -170,6 +170,7 @@ interface UnitFrame {
   attacking: boolean;
   attackTargetId?: string;
   attackGroundTarget?: UnitState["attackGroundTarget"];
+  attackMoveTarget?: UnitState["attackMoveTarget"];
   constructionTargetId?: string;
   cargoTitanium: number;
   harvest?: UnitState["harvest"];
@@ -318,6 +319,7 @@ const toFrame = (unit: UnitState): UnitFrame => ({
   attacking: unit.attacking,
   attackTargetId: unit.attackTargetId,
   attackGroundTarget: unit.attackGroundTarget && { ...unit.attackGroundTarget },
+  attackMoveTarget: unit.attackMoveTarget,
   constructionTargetId: unit.constructionTargetId,
   cargoTitanium: unit.cargoTitanium ?? 0,
   harvest: unit.harvest,
@@ -738,11 +740,14 @@ export class UnitSystem {
   private readonly presentations = new Map<string, UnitPresentation>();
   private readonly previous = new Map<string, UnitFrame>();
   private readonly current = new Map<string, UnitFrame>();
-  private readonly marker = new OrderMarker("destination", (x, z) => sampleHeight(this.map, x, z));
-  private readonly attackFeedback = new OrderMarker("attack", (x, z) => sampleHeight(this.map, x, z));
+  private readonly destinationFlag = new DestinationFlag();
+  /** The deposit units were sent to. Its own brackets mark it, with no flag in the rock. */
+  private orderedDepositId?: string;
+  private destinationAge = 0;
+  private readonly attackFeedback = new AttackTargetMarker();
   private feedbackTargetId?: string;
   private feedbackAge = 0;
-  private readonly rallyMarker = new OrderMarker("destination", (x, z) => sampleHeight(this.map, x, z));
+  private readonly rallyFlag = new DestinationFlag();
   private readonly attackGroundPreview = createAttackGroundIndicator();
   private readonly attackGroundMarker = new AttackAreaMarker();
   private groundFeedbackGrace = 0;
@@ -806,7 +811,6 @@ export class UnitSystem {
   private frameVersion = 0;
   private frameTick = 0;
   private interpolationAge = SIMULATION_TICK_SECONDS;
-  private markerTime = 0;
   /** Seconds of presentation so far; drives effects that loop on their own. */
   private presentationTime = 0;
   private result?: MatchResult;
@@ -843,7 +847,7 @@ export class UnitSystem {
     this.oreReady = this.ore.ready.then(() => {
       if (this.disposed) return;
       this.selectables.push(...this.ore.selectables);
-      this.ore.update([...this.currentDeposits.values()], this.selectedIds);
+      this.updateOre();
     });
     this.world.add(...this.muzzleLights);
     const buildingStates = buildings.map((building) => toBuildingState(building, map.size));
@@ -872,11 +876,11 @@ export class UnitSystem {
     this.combinedRangeIndicator.name = "Combined attack range";
     this.combinedRangeIndicator.visible = false;
     this.attackGroundPreview.name = "Ground attack preview";
-    this.rallyMarker.name = "Rally point";
+    this.rallyFlag.name = "Rally point";
     this.world.add(
-      this.marker,
+      this.destinationFlag,
       this.attackFeedback,
-      this.rallyMarker,
+      this.rallyFlag,
       this.attackGroundPreview,
       this.attackGroundMarker,
       this.placementCursor,
@@ -1321,8 +1325,8 @@ export class UnitSystem {
     for (const [buildingId, presentation] of this.buildingById) {
       presentation.selectionRing.visible = this.selectedIds.has(buildingId);
     }
-    this.ore.update([...this.currentDeposits.values()], this.selectedIds);
     this.refreshSelectionCache();
+    this.updateOre();
     this.refreshRangeSelection();
     this.refreshHealthBars();
     return this.selectedIds.size;
@@ -1330,21 +1334,65 @@ export class UnitSystem {
 
   moveSelected(x: number, z: number) {
     const unitIds = this.selectedCommandableUnits().map((unit) => unit.id);
-    if (!unitIds.length) return false;
-    const accepted = this.submit({
-      type: "move",
-      unitIds,
-      target: toSimPoint(x, z),
-    });
-    if (!accepted) return false;
-    this.feedbackTargetId = undefined;
-    this.attackFeedback.visible = false;
-    this.attackGroundMarker.visible = false;
-    this.groundFeedbackGrace = 0;
-    this.marker.show(x, sampleHeight(this.map, x, z), z);
-    this.markerTime = 0;
+    if (!unitIds.length || !this.submit({ type: "move", unitIds, target: toSimPoint(x, z) })) return false;
+    this.showDestination(x, z);
     sound.play("order");
     return true;
+  }
+
+  /** Sends the armed units there to fight whatever they meet. Scout Drones keep at what they are doing. */
+  attackMoveSelected(x: number, z: number) {
+    const unitIds = this.selectedCommandableUnits()
+      .filter((unit) => UNIT_CATALOG[unit.kind].attack !== "none")
+      .map((unit) => unit.id);
+    if (!unitIds.length || !this.submit({ type: "attack-move", unitIds, target: toSimPoint(x, z) })) return false;
+    this.showDestination(x, z, UI_ATTACK_COLOR);
+    sound.play("attack-order");
+    return true;
+  }
+
+  private showDestination(x: number, z: number, color = UI_SELECTION_COLOR) {
+    this.clearOrderFeedback();
+    this.destinationAge = 0;
+    this.orderedDepositId = this.depositAt(x, z)?.id;
+    if (!this.orderedDepositId) this.destinationFlag.show(x, sampleHeight(this.map, x, z), z, color);
+    this.updateOre();
+  }
+
+  private clearDestination() {
+    this.destinationFlag.visible = false;
+    this.orderedDepositId = undefined;
+    this.updateOre();
+  }
+
+  private clearOrderFeedback() {
+    this.clearDestination();
+    this.feedbackTargetId = undefined;
+    this.attackFeedback.visible = false;
+    this.attackGroundPreview.visible = false;
+    this.attackGroundMarker.visible = false;
+    this.groundFeedbackGrace = 0;
+  }
+
+  /** The deposit at this point, or so close to it that a flag would stick into the rock. */
+  depositAt(x: number, z: number) {
+    return [...this.currentDeposits.values()].find(({ position, radius }) =>
+      Math.hypot(position.x / POSITION_SCALE - x, position.z / POSITION_SCALE - z)
+        < radius / POSITION_SCALE + FLAG_CLEARANCE);
+  }
+
+  /** The middle of a deposit, in world metres. */
+  depositCentre(id: string) {
+    const position = this.currentDeposits.get(id)?.position;
+    return position && { x: position.x / POSITION_SCALE, z: position.z / POSITION_SCALE };
+  }
+
+  /** Brackets mark a deposit that is selected, that units were sent to, or that is the rally point. */
+  private updateOre() {
+    const rallied = this.selectedCommandCenter()?.rallyPoint?.depositId;
+    this.ore.update([...this.currentDeposits.values()], new Set(
+      [...this.selectedIds, this.orderedDepositId, rallied].filter((id) => id !== undefined),
+    ));
   }
 
   gatherSelected(depositId: string) {
@@ -1354,12 +1402,7 @@ export class UnitSystem {
     if (deposit.amount <= 0 && !scouts.some(unit => unit.cargoTitanium > 0)) return false;
     const unitIds = scouts.map(unit => unit.id);
     if (!unitIds.length || !this.submit({ type: "gather", unitIds, depositId })) return false;
-    const x = deposit.position.x / POSITION_SCALE;
-    const z = deposit.position.z / POSITION_SCALE;
-    this.marker.show(x, sampleHeight(this.map, x, z), z);
-    this.markerTime = 0;
-    this.feedbackTargetId = undefined;
-    this.attackFeedback.visible = false;
+    this.showDestination(deposit.position.x / POSITION_SCALE, deposit.position.z / POSITION_SCALE);
     sound.play("order");
     return true;
   }
@@ -1449,7 +1492,7 @@ export class UnitSystem {
       targetId,
     });
     if (!accepted) return false;
-    this.marker.visible = false;
+    this.clearOrderFeedback();
     const target = this.current.get(targetId);
     const building = this.currentBuildings.get(targetId);
     const x = target?.x ?? (building ? building.position.x / POSITION_SCALE : undefined);
@@ -1473,11 +1516,7 @@ export class UnitSystem {
       target: toSimPoint(x, z),
     });
     if (!accepted) return false;
-    this.marker.visible = false;
-    this.attackGroundPreview.visible = false;
-    this.feedbackTargetId = undefined;
-    this.feedbackAge = 0;
-    this.attackFeedback.visible = false;
+    this.clearOrderFeedback();
     this.groundFeedbackGrace = .7;
     this.attackGroundMarker.position.set(x, 0, z);
     placeGroundOverlay(this.attackGroundMarker, this.map, { x, y: 0, z });
@@ -1504,12 +1543,7 @@ export class UnitSystem {
       unitIds,
     });
     if (!accepted) return false;
-    this.marker.visible = false;
-    this.attackGroundPreview.visible = false;
-    this.attackGroundMarker.visible = false;
-    this.groundFeedbackGrace = 0;
-    this.feedbackTargetId = undefined;
-    this.attackFeedback.visible = false;
+    this.clearOrderFeedback();
     sound.play("order");
     return true;
   }
@@ -1608,13 +1642,15 @@ export class UnitSystem {
     });
   }
 
+  /** On a deposit, trained Scout Drones go straight to mining it. */
   setRallyPointSelected(x: number, z: number) {
     const commandCenter = this.selectedCommandCenter();
     if (!commandCenter) return false;
+    const deposit = this.depositAt(x, z);
     return this.confirmed(this.submit({
       type: "set-rally-point",
       buildingId: commandCenter.id,
-      target: toSimPoint(x, z),
+      target: deposit ? { depositId: deposit.id } : toSimPoint(x, z),
     }));
   }
 
@@ -1717,6 +1753,7 @@ export class UnitSystem {
           : undefined,
         rallyPoint: building.rallyPoint && {
           x: building.rallyPoint.x / POSITION_SCALE, z: building.rallyPoint.z / POSITION_SCALE,
+          depositId: building.rallyPoint.depositId,
         },
       })),
       selected: {
@@ -1785,13 +1822,12 @@ export class UnitSystem {
     this.updateMuzzleFlashes(deltaSeconds);
     this.behemothBarrage.update(deltaSeconds);
 
-    if (this.marker.visible) {
-      this.markerTime += deltaSeconds;
-      this.marker.animate(deltaSeconds);
+    if (this.destinationFlag.visible || this.orderedDepositId) {
+      this.destinationAge += deltaSeconds;
       // Worker acknowledgement can arrive after the first rendered frame.
-      if (this.markerTime > .7 && !this.selectedUnits().some((unit) => unit.moving)) this.marker.visible = false;
+      if (this.destinationAge > .7 && !this.selectedUnits().some((unit) =>
+        unit.moving || unit.attackMoveTarget || unit.harvest?.phase === "extracting")) this.clearDestination();
     }
-    this.rallyMarker.animate(deltaSeconds);
     this.feedbackAge += deltaSeconds;
     if (this.feedbackTargetId) {
       const target = this.current.get(this.feedbackTargetId);
@@ -1805,12 +1841,9 @@ export class UnitSystem {
         const position = this.presentations.get(this.feedbackTargetId)?.root.position;
         const x = position?.x ?? target.x;
         const z = position?.z ?? target.z;
-        this.attackFeedback.place(x, sampleHeight(this.map, x, z), z);
+        this.attackFeedback.position.set(x, sampleHeight(this.map, x, z), z);
       }
-    } else if (this.feedbackAge > .8) {
-      this.attackFeedback.visible = false;
     }
-    this.attackFeedback.animate(deltaSeconds);
     this.updateGroundAttackIndicator(deltaSeconds);
     this.attackGroundMarker.animate(deltaSeconds);
   }
@@ -1887,15 +1920,12 @@ export class UnitSystem {
       }] : [];
     });
     this.selectionRevision += 1;
-    const commandCenter = this.selectedCommandCenter();
-    const rallyPoint = commandCenter?.rallyPoint;
-    this.rallyMarker.visible = Boolean(rallyPoint);
-    if (rallyPoint) {
+    const rallyPoint = this.selectedCommandCenter()?.rallyPoint;
+    this.rallyFlag.visible = false;
+    if (rallyPoint && !rallyPoint.depositId) {
       const x = rallyPoint.x / POSITION_SCALE;
       const z = rallyPoint.z / POSITION_SCALE;
-      if (this.rallyMarker.position.x !== x || this.rallyMarker.position.z !== z) {
-        this.rallyMarker.show(x, sampleHeight(this.map, x, z), z);
-      }
+      this.rallyFlag.show(x, sampleHeight(this.map, x, z), z);
     }
   }
 
@@ -2071,7 +2101,6 @@ export class UnitSystem {
           && this.currentDeposits.get(deposit.id)?.amount !== deposit.amount;
         this.currentDeposits.set(deposit.id, deposit);
       }
-      this.ore.update([...this.currentDeposits.values()], this.selectedIds);
     }
     const unitDeaths = new Map(frame.events.flatMap((event) =>
       event.type === "unit-died" ? [[event.id, event.attackerId] as const] : []
@@ -2165,14 +2194,12 @@ export class UnitSystem {
       else this.ensureBuildingPresentation(building);
     }
     if (selectionChanged) this.refreshSelectionCache();
+    this.updateOre();
     if (rangeChanged) this.refreshRangeSelection();
     if (matchResolved) {
       this.select();
-      this.marker.visible = false;
-      this.rallyMarker.visible = false;
-      this.attackFeedback.visible = false;
-      this.attackGroundPreview.visible = false;
-      this.attackGroundMarker.visible = false;
+      this.clearOrderFeedback();
+      this.rallyFlag.visible = false;
       this.hideConstructionPreview();
       for (const resolve of this.pendingCommandResults.values()) resolve(false);
       this.pendingCommandResults.clear();

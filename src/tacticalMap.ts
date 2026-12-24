@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { MapCamera } from "./camera";
 import { formatClock } from "./matchOutcome";
 import { sampleHeight, type GeneratedMap } from "./map";
+import type { UnitInput } from "./unitInput";
 import type { UnitSystem } from "./unitSystem";
 
 // Same orientation as the isometric camera: +X goes right/down, +Z left/down.
@@ -17,6 +18,8 @@ export const mapToWorld = (x: number, y: number, size: number) => ({
 
 // Canvas pixels between the canvas edge and the drawn map.
 const MAP_INSET = 18;
+/** A click this close to a deposit's triangle, in canvas pixels, means the deposit. */
+const DEPOSIT_REACH = 10;
 
 export class TacticalMap {
   private readonly context: CanvasRenderingContext2D;
@@ -32,6 +35,7 @@ export class TacticalMap {
     private readonly camera: MapCamera,
     private readonly clock: HTMLElement,
     private readonly count: HTMLElement,
+    private readonly orders: Pick<UnitInput, "issueAt" | "orderAt">,
   ) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Tactical map requires a 2D canvas");
@@ -43,10 +47,9 @@ export class TacticalMap {
       if (!point) return;
       event.preventDefault();
       canvas.focus({ preventScroll: true });
-      if (event.button === 2) {
-        if (this.system?.selectedCommandCenter()) this.system.setRallyPointSelected(point.x, point.z);
-        else this.system?.moveSelected(point.x, point.z);
-      } else {
+      // An armed order takes the click, and one that is not leaves it to the camera.
+      if (event.button === 2) this.orders.orderAt(this.snapToDeposit(point));
+      else if (!this.orders.issueAt(this.snapToDeposit(point))) {
         canvas.setPointerCapture(event.pointerId);
         this.camera.panTo(point);
       }
@@ -189,6 +192,16 @@ export class TacticalMap {
     const point = mapToWorld(x, y, this.map.size);
     if (Math.max(Math.abs(point.x), Math.abs(point.z)) > this.map.size / 2) return;
     return point;
+  }
+
+  private snapToDeposit(point: { x: number; z: number }) {
+    const { map, system, canvas } = this;
+    if (!map || !system) return point;
+    const clicked = worldToMap(point.x, point.z, map.size);
+    return system.tacticalState().deposits.find((deposit) => {
+      const { x, y } = worldToMap(deposit.x, deposit.z, map.size);
+      return Math.hypot(x - clicked.x, y - clicked.y) * (canvas.width - MAP_INSET * 2) < DEPOSIT_REACH;
+    }) ?? point;
   }
 
   /** Viewport coordinates of the world point (x, z) on the minimap; the inverse of a click. */

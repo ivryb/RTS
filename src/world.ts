@@ -17,11 +17,13 @@ export interface WorldOptions {
   startingTitanium?: number;
   /** Off, the enemy only stands there. */
   ai?: boolean;
+  /** More Ghostrunners for both sides at the start of a local match. */
+  army?: number;
 }
 
 export const createWorld = (
   map: GeneratedMap,
-  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true }: WorldOptions = {},
+  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true, army }: WorldOptions = {},
 ) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
@@ -36,7 +38,7 @@ export const createWorld = (
   const { units, buildings, localPlayerId } = session
     // The server set this match up, and its first frame holds everything in it.
     ? { units: [], buildings: [], localPlayerId: session.playerId }
-    : { ...createCombatProofEncounter(map), localPlayerId: LOCAL_PLAYER_ID };
+    : { ...createCombatProofEncounter(map, army), localPlayerId: LOCAL_PLAYER_ID };
   const models = createModelLibrary(localPlayerId);
   world.userData.models = models;
   const unitSystem = new UnitSystem(

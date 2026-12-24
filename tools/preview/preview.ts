@@ -3,7 +3,8 @@ import { placeGroundGeometry } from "../../src/groundOverlay";
 import * as THREE from "three";
 import { createSelectionMarker } from "../../src/groundMarkers";
 import { createHealthBar, updateHealthBar, createRangeIndicator } from "../../src/unitSystem";
-import { OrderMarker } from "../../src/orderMarker";
+import { AttackTargetMarker, DestinationFlag } from "../../src/orderMarker";
+import { UI_ATTACK_COLOR } from "../../src/uiColors";
 import { createReveal } from "../../src/construction/reveal";
 import type { UnitKind } from "../../src/sim/unitDefinitions";
 import { BehemothBarrage, BEHEMOTH_LAUNCH_OFFSETS } from "../../src/behemothBarrage";
@@ -235,18 +236,14 @@ if (previewScene === "mining") {
   previewEffectTime = 1;
 }
 
-const orderMarkers: OrderMarker[] = [];
 if (previewScene === "units" && requestedEffect === "orders") {
-  for (const [index, kind] of (["destination", "attack"] as const).entries()) {
-    const marker = new OrderMarker(kind, (x, z) => sampleHeight(map, x, z));
-    const x = focus.x + index * 3;
-    const z = focus.z + 4;
-    marker.show(x, sampleHeight(map, x, z), z);
-    marker.animate(.2);
-    scene.add(marker);
-    orderMarkers.push(marker);
-  }
-  previewEffectTime = .2;
+  const z = focus.z + 4;
+  const showAt = (x: number) => [x, sampleHeight(map, x, z), z] as const;
+  const [move, attackMove, attack] = [new DestinationFlag(), new DestinationFlag(), new AttackTargetMarker()];
+  move.show(...showAt(focus.x));
+  attackMove.show(...showAt(focus.x + 3), UI_ATTACK_COLOR);
+  attack.show(...showAt(focus.x + 6), 1);
+  scene.add(move, attackMove, attack);
 }
 
 if (previewScene === "units" && (requestedEffect === "orders-hill" || requestedEffect === "orders-mountain")) {
@@ -268,23 +265,17 @@ if (previewScene === "units" && (requestedEffect === "orders-hill" || requestedE
     ring.visible = true;
     scout.add(ring);
   }
-  const marker = new OrderMarker("destination", (x, z) => sampleHeight(map, x, z));
+  const marker = new DestinationFlag();
   marker.show(hillside.x, sampleHeight(map, hillside.x, hillside.z), hillside.z);
-  marker.animate(.3);
   scene.add(marker);
-  orderMarkers.push(marker);
   effectFocus = hillside;
-  previewEffectTime = .3;
 }
 if (previewScene === "units" && requestedEffect === "attack-target") {
   const target = scene.getObjectByName("Ghostrunner preview 2")!;
-  const marker = new OrderMarker("attack", (x, z) => sampleHeight(map, x, z));
+  const marker = new AttackTargetMarker();
   marker.show(target.position.x, target.position.y, target.position.z, .9);
-  marker.animate(.2);
   scene.add(marker);
-  orderMarkers.push(marker);
   effectFocus = { x: target.position.x, z: target.position.z };
-  previewEffectTime = .2;
 }
 
 if (previewScene === "units" && requestedEffect === "health-bars") {
@@ -375,12 +366,6 @@ const render = () => {
 window.__previewStepEffect = (seconds: number) => {
   if (miningSystem) {
     for (; previewEffectTime < seconds; previewEffectTime += 1 / 60) miningSystem.update(1 / 60);
-    render();
-    return;
-  }
-  if (orderMarkers.length && seconds > previewEffectTime) {
-    for (const marker of orderMarkers) marker.animate(seconds - previewEffectTime);
-    previewEffectTime = seconds;
     render();
     return;
   }

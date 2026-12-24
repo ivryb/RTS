@@ -29,18 +29,20 @@ declare global {
  * `light` draws no shadows, rocks, vegetation or antialiasing and shows a "Light render" tag
  * under the match bar; the verify-dune77 skill says when a spec needs `{ render: "full" }`.
  * `titanium` starts every Titanium Deposit at that amount, so a spec can mine one out, and
- * `stockpile` starts the player with that much to spend. The enemy only stands there unless the
+ * `stockpile` starts the player with that much to spend. `army` gives both sides that many more
+ * Ghostrunners at the start. The enemy only stands there unless the
  * spec passes `{ ai: true }`, so a slow spec is not attacked halfway. */
 export async function openGame(
   page: Page,
   seed = 77,
-  { render = "light", titanium, stockpile, ai = false }:
-    { render?: "light" | "full"; titanium?: number; stockpile?: number; ai?: boolean } = {},
+  { render = "light", titanium, stockpile, army, ai = false }:
+    { render?: "light" | "full"; titanium?: number; stockpile?: number; army?: number; ai?: boolean } = {},
 ) {
   const query = new URLSearchParams({ seed: String(seed), verify: "1" });
   if (render === "light") query.set("render", "light");
   if (titanium !== undefined) query.set("titanium", String(titanium));
   if (stockpile !== undefined) query.set("stockpile", String(stockpile));
+  if (army !== undefined) query.set("army", String(army));
   if (!ai) query.set("ai", "off");
   await page.goto(`./rts/?${query}`);
   await page.waitForFunction(() => Boolean(window.__dune77));

@@ -62,22 +62,23 @@ Write one-off feature drives as a new spec file there (they double as
 regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
-- `openGame(page, seed?, { render?, titanium?, stockpile?, ai? })` — opens `/rts/?seed=N&verify=1`,
+- `openGame(page, seed?, { render?, titanium?, stockpile?, army?, ai? })` — opens `/rts/?seed=N&verify=1`,
   waits until the match has loaded and its clock runs. Before that, raycast
   picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
   below. The game honours the rest only with `verify=1`. `titanium: N` starts
   every Titanium Deposit at N instead of 5,000 or more, so a Scout can mine one
   out. `stockpile: N` starts the player with N Titanium instead of 250; pass it
-  when a spec trains or builds more than that buys. The enemy only stands there
+  when a spec trains or builds more than that buys. `army: N` gives both sides
+  N more Ghostrunners from the start, for a battle. The enemy only stands there
   unless the spec passes `ai: true`; then its first wave arrives after about
   four minutes and an idle player loses soon after.
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
   match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
-  harvest, miningLaser, buildingWork`),
+  harvest, miningLaser, buildingWork, attackMoveTarget`),
   `buildings[]` (`id, kind, ownerId, lifecycle, constructionProgress, health,
-  productionQueue, rallyPoint`),
+  productionQueue, rallyPoint` — with a `depositId` when it is on ore),
   `titaniumDeposits[]` (`id, x, z, radius, amount, shown` — `shown` is the
   model drawn, `"full"` or `"depleted"`),
   `selected.unitIds/buildingIds`. Poll, never sleep.
@@ -96,7 +97,8 @@ broke the first time — use them instead of raw Playwright calls:
   on a ground point for a screenshot; zoom 1 is the default view, 3 the closest.
 - `minimapPoint(page, x, z)` — page pixels of a world point on `#minimap`,
   from the minimap's own mapping and the map's real size. Click it with
-  `page.mouse`; never recompute the mapping yourself.
+  `page.mouse`: a right click orders the selection there, a left click gives the
+  armed order or else moves the view. Never recompute the mapping yourself.
 
 HUD interaction uses plain `page.click` with the stable handles from
 `rts/index.html`: buttons `[data-action="move|stop|attack|attack-ground|build"]`,
@@ -111,7 +113,7 @@ read-only diagnostics and inert without the URL param — keep it that way; neve
 drive gameplay through it. Orders go through real pointer/keyboard input, state
 assertions go through `inspect()`.
 
-Keyboard shortcuts on `page.keyboard`: `A` attack, `B` build, `M` move, `S`
+Keyboard shortcuts on `page.keyboard`: `A` attack (on the ground: attack-move), `G` shell the ground with Behemoths, `B` build, `M` move, `S`
 stop; `Z` `X` `C` `V` train a Scout Drone, Ghostrunner, Hornet, Behemoth with a
 Command Center selected; `Control+Digit1` sets a control group, `1` recalls it,
 twice centres on it; arrows, middle drag and a mouse within 24 px of the edge of
