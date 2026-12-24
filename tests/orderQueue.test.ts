@@ -197,6 +197,20 @@ describe("queued orders", () => {
     until(sim, () => metresFrom(sim, "a", 0, 15) < 0.5);
   });
 
+  test("those who wait for a place round a target stay while their own side strikes it", () => {
+    const target: BuildingState = {
+      id: "target", kind: "turret", ownerId: "enemy", lifecycle: "constructing", constructionProgress: 0.1,
+      position: toSimPoint(20, 0), radius: 1_800, attackRadius: 1_800, rotation: 0, health: 1_000_000, maxHealth: 1_000_000,
+    };
+    const ids = Array.from({ length: 40 }, (_, index) => `runner-${index}`);
+    const sim = match(ids.map((id, index) => unit(id, "ghostrunner", -(index % 8) * 1.4, Math.floor(index / 8) * 1.4)), { buildings: [target] });
+    order(sim, { type: "attack", unitIds: ids, targetId: "target" });
+    order(sim, move(-20, 0, true, ids));
+    for (let tick = 0; tick < 250; tick += 1) sim.step();
+    expect(sim.snapshot().filter(({ attacking }) => attacking).length).toBeLessThan(ids.length);
+    expect(sim.snapshot().every((one) => one.order === "attack")).toBe(true);
+  });
+
   test.each<[string, PlayerCommand]>([
     ["a plain move", move(-20, 0, false)],
     ["Stop", { type: "stop", unitIds: ["a"] }],

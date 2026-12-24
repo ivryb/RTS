@@ -101,7 +101,7 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 ### Current controls and presentation
 
 - Left click or drag to select. Shift adds to the selection.
-- Shift with an order queues it behind the ones before it: moving, attack-moving, attacking, mining, placing a building or joining a construction site. While Shift is held, an armed order or building stays armed. Any order without Shift, and Stop, replaces the queue. A queued building is placed and paid for at once. A miner with something queued delivers the load it is on first, and a Behemoth goes on once it has fired and no enemy is left in the area it shells.
+- Shift with an order queues it behind the ones before it: moving, attack-moving, attacking, mining, placing a building or joining a construction site. While Shift is held, an armed order or building stays armed. Any order without Shift, and Stop, replaces the queue. A queued building is placed and paid for at once. A miner with something queued delivers the load it is on first, and a Behemoth goes on once it has fired and no enemy is left in the area it shells. An attacker that finds no way to its target for ten seconds goes on too, unless others of its side are striking it.
 - Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
 - Attack on the ground is an attack-move, and on an enemy an attack on that enemy alone. `G` shells a spot with Behemoths.
 - Move, attack-move and rally orders also work on the minimap.

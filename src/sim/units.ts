@@ -361,7 +361,10 @@ const CROWDED_TARGET_COST = 1.5 * POSITION_SCALE;
 const MAX_ENGAGE_CANDIDATES = 3;
 /** From when a Behemoth on attack-move last checks its aim until its rockets land there, at the most. */
 const SHELLING_SECONDS = 1.9;
-/** How long a unit on attack-move waits for a way on when others, such as its own Behemoths, fill a pass. */
+/**
+ * How long a unit on attack-move waits for a way on when others, such as its own Behemoths, fill a
+ * pass, and an attacker with something else queued for a way to its target.
+ */
 const BLOCKED_WAIT_TICKS = 100;
 /** Between the edge of a rallied deposit and the units that do not mine it, so that Scouts keep their way in and out. */
 const RALLY_CLEARANCE = 5 * POSITION_SCALE;
@@ -1020,7 +1023,7 @@ export class LocalUnitSimulation implements GameSimulation {
     stagnantTicks: number;
   }>();
   private readonly attackWaitingUntil = new Map<string, number>();
-  /** When units on attack-move that find no way on give up. */
+  /** When units that find no way on give up. */
   private readonly blockedUntil = new Map<string, number>();
   /** Artillery that has fired on its current target, so it may go on to its next order. */
   private readonly shelled = new Set<string>();
@@ -2157,7 +2160,12 @@ export class LocalUnitSimulation implements GameSimulation {
 
   /** An attack that finds no way to its target keeps trying, unless something else is queued. */
   private awaitWay(attacker: UnitState) {
-    if (attacker.queuedOrders && !attacker.attackMoveTarget && this.blockedTooLong(attacker)) this.finishOrder(attacker);
+    if (!attacker.queuedOrders || attacker.attackMoveTarget) return;
+    // While its own side strikes the target, only the places round it are taken, and one may come free.
+    if (attacker.attackTargetId && [...this.units.values()].some((other) => other.attacking
+      && other.ownerId === attacker.ownerId && other.attackTargetId === attacker.attackTargetId)) {
+      this.blockedUntil.delete(attacker.id);
+    } else if (this.blockedTooLong(attacker)) this.finishOrder(attacker);
   }
 
   /** Fights an enemy near a unit on attack-move; false when there is none for it to fight. */
