@@ -52,7 +52,7 @@ With a mouse or trackpad:
 
 Edge scrolling works best in full screen, where the mouse cannot leave the game. In a window the view scrolls near each edge, and once the mouse slips out through the left, right or bottom edge it glides to a stop within a second; through the top, where the browser's toolbar is, it stops at once.
 
-In full screen `Esc` still cancels orders, and holding it leaves full screen. That needs Chrome, Edge, Safari 26.4 or Firefox 151, or newer; in older versions of Safari and Firefox a single press leaves full screen, so cancel with the **Cancel** button there. iPhones have no full screen for web pages, so the button is not shown.
+In full screen `Esc` still cancels orders, and holding it leaves full screen. That needs Chrome, Edge, Safari 26.4 or Firefox 151, or newer; in older versions of Safari and Firefox a single press leaves full screen, so cancel with the **Cancel** button there. iPhones have no full screen for web pages, so the button is not shown. On screens without a mouse or trackpad the two scrolling settings are hidden too.
 
 On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm; Attack on the ground advances and fights on the way. An armed order also takes a tap on the minimap.
 
