@@ -57,8 +57,11 @@ test("a mining Scout Drone fires a laser at the rock, and stops it to haul or on
   // Open ground a few metres straight back from the rock, still on screen at this zoom.
   const back = 3 / Math.hypot(mining.x - deposit.x, mining.z - deposit.z);
   await clickWorld(page, mining.x + (mining.x - deposit.x) * back, mining.z + (mining.z - deposit.z) * back, { button: "right" });
-  const moved = scoutIn(await waitForSnapshot(page, (snap) => scoutIn(snap).order === "move"));
+  // So short a move can be over between two looks, so it is told by where the drone ends up.
+  const moved = scoutIn(await waitForSnapshot(page, (snap) => scoutIn(snap).order === "idle"));
   expect(moved.harvest).toBeUndefined();
+  expect(Math.hypot(moved.x - deposit.x, moved.z - deposit.z))
+    .toBeGreaterThan(Math.hypot(mining.x - deposit.x, mining.z - deposit.z) + 1.5);
   expect(scoutIn(await waitForSnapshot(page, (snap) => !scoutIn(snap).miningLaser)).miningLaser).toBeUndefined();
   await page.screenshot({ path: `${evidenceDir}/game-new-order.png`, timeout: 120_000 });
   writeFileSync(`${evidenceDir}/game-run.json`, `${JSON.stringify({ seed: 77, deposit: deposit.id, beam, contactHeights: contacts }, null, 2)}\n`);
