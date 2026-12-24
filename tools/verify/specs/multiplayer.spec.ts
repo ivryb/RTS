@@ -8,6 +8,9 @@ const LOAD_MS = 120_000;
 
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
+// A match left open keeps drawing in software and starves the page that the next test loads.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 const shoot = (page: Page, name: string) =>
   page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
 
