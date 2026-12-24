@@ -34,7 +34,7 @@ export const createLoadingScreen = (root: HTMLElement) => {
   const plates = [...root.querySelectorAll<HTMLElement>(".track i")];
   const pin = root.querySelector<HTMLElement>(".pin")!;
   const note = root.querySelector<HTMLElement>(".note")!;
-  const retry = root.querySelector<HTMLButtonElement>("button")!;
+  const retry = root.querySelector<HTMLButtonElement>(".console button")!;
   let noteIndex = 0;
   let noteTimer: ReturnType<typeof setInterval> | undefined;
   retry.addEventListener("click", () => location.reload());

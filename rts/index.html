@@ -119,7 +119,7 @@
         animation: loading-pulse 900ms ease-in-out infinite alternate;
       }
 
-      #loading button {
+      #loading .console button {
         grid-column: 1;
         justify-self: start;
         min-height: 46px;
@@ -135,8 +135,26 @@
       }
       #loading button:active { transform: scale(.97); }
       #loading button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+      #loading .corner-fullscreen {
+        position: absolute;
+        top: calc(16px + env(safe-area-inset-top));
+        right: calc(16px + env(safe-area-inset-right));
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 0 14px;
+        border: 0;
+        background: rgb(20 18 16 / 70%);
+        color: var(--bone);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        transition: transform 160ms var(--ease-out);
+      }
+      #loading .corner-fullscreen svg { width: 20px; height: 20px; }
       /* Behind the multiplayer lobby, before there is anything to load. */
-      #loading[data-stage="lobby"] :is(.console, .pin) { display: none; }
+      #loading[data-stage="lobby"] :is(.console, .pin, .corner-fullscreen) { display: none; }
       #loading[data-stage="failed"] :is(.note, .pin, .track) { display: none; }
       #loading[data-stage="failed"] .scene { animation-play-state: paused; }
       #loading[data-stage="failed"] .status { grid-column: 1; max-width: 34ch; font-size: 20px; text-align: left; text-wrap: balance; }
@@ -203,6 +221,7 @@
         </div>
         <button type="button" hidden>Try again</button>
       </div>
+      <button class="corner-fullscreen" type="button" data-fullscreen hidden><span></span></button>
     </div>
     <canvas id="game"></canvas>
     <div id="selection-box" class="selection-box" hidden></div>
@@ -252,6 +271,7 @@
           <button id="toggle-ready" class="primary" type="button">Ready</button>
         </div>
       </section>
+      <button class="corner-fullscreen" type="button" data-fullscreen hidden></button>
     </dialog>
     <dialog id="surrender-confirm" class="restart-confirm" aria-labelledby="surrender-confirm-title">
       <strong id="surrender-confirm-title">Surrender this match?</strong>
@@ -303,6 +323,7 @@
               <dt>Wheel</dt><dd>Zoom</dd>
               <dt>Trackpad</dt><dd>Two fingers move the view, pinch zooms</dd>
               <dt>P · Esc · R · N</dt><dd>Pause · Cancel or deselect · Restart · Mute</dd>
+              <dt>F</dt><dd>Full screen on or off</dd>
             </dl>
             <dl class="for-touch">
               <dt>Tap</dt><dd>Select a unit or building</dd>
@@ -319,7 +340,12 @@
         <details class="settings" name="match-menu">
           <summary aria-label="Settings"><span>Settings</span></summary>
           <div class="settings-panel">
-            <label class="setting">Scrolling
+            <div class="setting">
+              <label for="scroll-speed">Scroll speed</label>
+              <input id="scroll-speed" type="range" min="40" max="200" step="10" value="100" />
+              <output id="scroll-speed-level" for="scroll-speed">100%</output>
+            </div>
+            <label class="setting">Wheel and trackpad
               <select id="scroll-mode">
                 <option value="auto">Automatic</option>
                 <option value="zoom">Always zoom</option>
@@ -341,6 +367,7 @@
                 <label>Tint <input id="ground-tint" type="color" /><output id="ground-tint-value"></output></label>
               </div>
             </div>
+            <button class="narrow-fullscreen" type="button" data-fullscreen hidden><span></span></button>
             <small id="seed"></small>
             <div class="settings-actions skirmish-only">
               <button id="request-restart" type="button">Restart match</button>
@@ -349,6 +376,7 @@
             <a class="all-games skirmish-only" href="/">All games</a>
           </div>
         </details>
+        <button class="bar-button" type="button" data-fullscreen hidden><kbd>F</kbd></button>
       </div>
     </header>
     <aside class="objective"><span class="objective-mark" aria-hidden="true">◇</span><div><strong>Destroy the enemy Command Center</strong><span>Mine Titanium with Scout Drones. Build and defend your base.</span></div></aside>
