@@ -33,6 +33,10 @@ const fitTitles = () => {
     title.style.setProperty("--ems", String(title.offsetWidth / parseFloat(getComputedStyle(title).fontSize)));
   }
 };
+
+// WebKit can run this module before the stylesheet arrives, when a title still measures as plain text.
+const styles = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')!;
+if (!styles.sheet) await new Promise((loaded) => styles.addEventListener("load", loaded));
 fitTitles();
-// Again once the web font has replaced the fallback.
-void document.fonts.ready.then(fitTitles);
+// Again once the web font replaces the fallback; if it never arrives, the first fit stands.
+document.fonts.load("1em Anybody").then(fitTitles, () => {});

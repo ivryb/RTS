@@ -10,11 +10,12 @@
   --rock: #1a110b;
   --bone: #f0e4cc;
   --amber: #ffb22e;
+  --ink: var(--bone);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --gutter: clamp(20px, 4.5vw, 88px);
   color-scheme: dark;
   background: var(--rock);
-  color: var(--bone);
+  color: var(--ink);
   font-family: "Anybody", "Avenir Next", "Segoe UI", sans-serif;
   font-synthesis: none;
 }
@@ -110,14 +111,19 @@ h2 {
 .brief {
   align-self: end;
   width: 25em;
-  max-width: 30cqi;
   margin-left: var(--gutter);
   padding-bottom: clamp(24px, 3cqi, 64px);
   font-size: clamp(17px, 1.05cqi, 22px);
 }
 
 .on-sand .brief {
-  color: #0f0602;
+  --ink: #0f0602;
+  color: var(--ink);
+}
+
+/* The board starts right beside the text. */
+.on-rock .brief {
+  max-width: 30cqi;
 }
 
 .genre {
@@ -136,7 +142,7 @@ h2 {
 .modes {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: 6px 16px;
   margin-top: 14px;
   padding: 0;
   list-style: none;
@@ -146,7 +152,7 @@ h2 {
 .modes li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .modes svg {
@@ -187,7 +193,7 @@ h2 {
 }
 
 .play:focus-visible span {
-  outline: 3px solid var(--bone);
+  outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -219,19 +225,16 @@ h2 {
   /* Closer in, the base and the army fill the middle, so the title moves to the open sand in front. */
   .on-sand h2 {
     top: auto;
-    bottom: 5%;
+    bottom: 3%;
   }
 
-  .brief {
+  .game .brief {
+    --ink: var(--bone);
     grid-area: 2 / 1;
     width: auto;
     max-width: 560px;
     margin-inline: var(--gutter);
     padding: 22px 0 0;
-  }
-
-  .on-sand .brief {
-    color: inherit;
   }
 }
 
