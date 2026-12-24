@@ -228,7 +228,7 @@ export const disposeModel = (root: THREE.Object3D) => {
  * many use them. The library owns those resources: a presentation never disposes them, and one
  * that needs a different material clones it first. `dispose` frees them when the match ends.
  */
-export const createModelLibrary = () => {
+export const createModelLibrary = (localPlayerId = LOCAL_PLAYER_ID) => {
   const sources = new Map<DemoAsset, Promise<LoadedAsset>>();
   const load = (asset: DemoAsset) => {
     let source = sources.get(asset);
@@ -243,7 +243,7 @@ export const createModelLibrary = () => {
   const paint = (mesh: THREE.Mesh, asset: DemoAsset, ownerId: string) => {
     const source = mesh.material;
     if (Array.isArray(source)) return;
-    const team = ownerId === LOCAL_PLAYER_ID ? "friendly" : "hostile";
+    const team = ownerId === localPlayerId ? "friendly" : "hostile";
     let material = painted[team].get(source);
     if (!material) {
       material = paintForTeam(source, asset.teamPanels, team);

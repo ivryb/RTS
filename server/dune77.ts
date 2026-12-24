@@ -1,7 +1,8 @@
-import type { Applied, GameTypes, Seat, Setup, TickedGame, TickedMatch } from "@dune77/multiplayer";
+import type { Applied, Seat, Setup, TickedGame, TickedMatch } from "@dune77/multiplayer";
 import { MAP_SIZE } from "../src/mapConstants";
+import { DUNE77_VERSION, type Dune77Types, type Dune77UnitView, type Dune77View } from "../src/multiplayer/protocol";
 import { BUILDING_DEFINITIONS } from "../src/sim/construction";
-import { STARTING_TITANIUM, type TitaniumDepositState } from "../src/sim/harvesting";
+import { STARTING_TITANIUM } from "../src/sim/harvesting";
 import { initializeNavigation, type NavigationModuleFactory } from "../src/sim/navigation";
 import { UNIT_DEFINITIONS, type UnitKind } from "../src/sim/unitDefinitions";
 import {
@@ -13,43 +14,10 @@ import {
   type GameSimulation,
   type PlayerCommand,
   type SimPoint,
-  type SimulationEvent,
   type UnitState,
 } from "../src/sim/units";
 import { decodeMapPool, type BakedMap } from "./mapPool";
 import { createMatchSetup } from "./matchSetup";
-
-/**
- * Nobody needs a unit's route. An opponent's unit also lacks what it has been told to do until that
- * can be seen: `target` while it attacks, `harvest` while it mines, `constructionTargetId` once it
- * is at the site.
- */
-export type Dune77UnitView = Omit<UnitState, "path" | "formationPosition" | "target">
-  & Partial<Pick<UnitState, "target">>;
-
-export interface Dune77View {
-  /** The client generates the same map from this. */
-  seed: number;
-  tick: number;
-  /** The id that owns each seat's units and buildings. */
-  seats: Record<Seat, string>;
-  /** Living units only. */
-  units: Record<string, Dune77UnitView>;
-  /** An opponent's buildings lack their rally point and production queue. */
-  buildings: Record<string, BuildingState>;
-  titaniumDeposits: Record<string, TitaniumDepositState>;
-  playerTitanium: Record<string, number>;
-}
-
-export interface Dune77Types extends GameTypes {
-  /** There is nothing to choose yet. */
-  Options: Record<string, never>;
-  Command: PlayerCommand;
-  View: Dune77View;
-  Event: SimulationEvent;
-  /** Without a winner the match is a draw. */
-  Result: { winner?: Seat; defeated: Seat[] };
-}
 
 const MAX_COMMANDED_UNITS = 400;
 const MAX_ID_LENGTH = 64;
@@ -220,6 +188,8 @@ class Dune77Match implements TickedMatch<Dune77Types> {
     return {
       winner: seats.find((seat) => this.playerId(seat) === result.winnerId),
       defeated: seats.filter((seat) => result.defeatedPlayerIds.includes(this.playerId(seat))),
+      resolvedTick: result.resolvedTick,
+      stats: result.stats,
     };
   }
 
@@ -260,7 +230,7 @@ export const createDune77Game = (
   const maps = decodeMapPool(mapPool);
   return {
     mode: "ticked",
-    version: 1,
+    version: DUNE77_VERSION,
     seats: { min: 2, max: 2 },
     tickMs: SIMULATION_TICK_SECONDS * 1_000,
     parseOptions,

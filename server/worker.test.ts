@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { joinRoom, type ClientState, type JoinOptions, type RoomClient } from "@dune77/multiplayer/client";
 import { generateMap } from "../src/map";
+import { RemoteMatchSession } from "../src/matchSession";
 import { toSimPoint } from "../src/sim/units";
-import type { Dune77Types, Dune77View } from "./dune77";
+import { DUNE77_MAP_PLAYERS, DUNE77_ROOMS_PATH, DUNE77_VERSION, type Dune77Types, type Dune77View } from "../src/multiplayer/protocol";
 import { shared } from "./testing";
 
 let origin: string;
@@ -29,7 +30,7 @@ afterAll(async () => {
 
 const join = (code: string, name: string, options: Partial<JoinOptions> = {}) => {
   const client = joinRoom<Dune77Types>({
-    code, name, version: 1, url: origin, token: `token-of-player-${name}`, ...options,
+    code, name, version: DUNE77_VERSION, url: origin, prefix: DUNE77_ROOMS_PATH, token: `token-of-player-${name}`, ...options,
   });
   clients.push(client);
   return client;
@@ -56,7 +57,7 @@ const connected = (client: RoomClient<Dune77Types>) =>
   until(client, ({ status, room }) => status === "connected" && room !== undefined);
 
 test("two players play a match in workerd, through a dropped connection, to a surrender", async () => {
-  const response = await fetch(new URL("/api/rooms", origin), { method: "POST" });
+  const response = await fetch(new URL(DUNE77_ROOMS_PATH, origin), { method: "POST" });
   expect(response.status).toBe(201);
   const { code } = await response.json() as { code: string };
 
@@ -76,7 +77,7 @@ test("two players play a match in workerd, through a dropped connection, to a su
   const [{ view }] = await Promise.all([ana, bo].map((client) => until(client, ({ view }) => view !== undefined)));
 
   // The seed is all a client needs to draw the ground that the server's units walk on.
-  const map = generateMap(view!.seed, 2);
+  const map = generateMap(view!.seed, DUNE77_MAP_PLAYERS);
   expect(Object.values(view!.buildings).map(({ position }) => position))
     .toEqual(map.startingLocations.map(({ x, z }) => toSimPoint(x, z)));
   expect(Object.keys(view!.titaniumDeposits)).toEqual(map.titaniumDeposits.map(({ id }) => id));
@@ -110,17 +111,25 @@ test("two players play a match in workerd, through a dropped connection, to a su
   await until(bo, ({ view }) => view!.tick >= resumed.view!.tick);
   expect(shared(seen.get(resumed.view!.tick)!)).toEqual(shared(resumed.view!));
 
+  const session = new RemoteMatchSession(bo);
+  expect(session.playerId).toBe("player-2");
   ana.leave();
   const { room } = await until(bo, ({ room }) => room?.outcome !== undefined);
   expect(room).toMatchObject({
     phase: "finished",
     outcome: { type: "completed", result: { winner: 1, defeated: [0] } },
   });
+  let last = session.readFrame(0)!;
+  for (let frame: typeof last | undefined = last; frame; frame = session.readFrame(last.version)) last = frame;
+  expect(last.matchResult).toMatchObject({
+    winnerId: "player-2", defeatedPlayerIds: ["player-1"], stats: { "player-2": { unitsLost: 0 } },
+  });
+  expect(session.forfeited).toBe(true);
 }, 60_000);
 
 /** Opens a room with two players, and returns them with how long they waited for the match to begin. */
 const startRoom = async (name: string) => {
-  const response = await fetch(new URL("/api/rooms", origin), { method: "POST" });
+  const response = await fetch(new URL(DUNE77_ROOMS_PATH, origin), { method: "POST" });
   const { code } = await response.json() as { code: string };
   const players = [join(code, `${name}-1`), join(code, `${name}-2`)];
   for (const player of players) await connected(player);
@@ -150,6 +159,9 @@ test("matches start at once, without holding up a match in another room", async 
   expect(slowestTick).toBeLessThan(400);
 }, 60_000);
 
-test("paths outside the room API are not found when no website is bound", async () => {
-  expect((await fetch(new URL("/", origin))).status).toBe(404);
+test("everything but the room API is the website's", async () => {
+  expect(await (await fetch(new URL("/", origin))).text()).toBe("the website");
+  for (const path of ["/api/rooms", "/api/mp/rts", "/api/mp/hex/rooms"]) {
+    expect((await fetch(new URL(path, origin), { method: "POST" })).status).not.toBe(201);
+  }
 });

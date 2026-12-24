@@ -1,0 +1,129 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { clickEntity, clickWorld, snapshot, waitForSnapshot } from "../helpers";
+
+// Needs the Worker beside the dev server; the verify-dune77 skill has the command.
+const evidenceDir = "art/workbench/verify/multiplayer";
+const LOAD_MS = 120_000;
+
+test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
+
+const shoot = (page: Page, name: string) =>
+  page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
+
+/** A player with a browser of their own, which is what makes them someone else to the server. */
+const enter = async (browser: Browser, query: string, viewport = { width: 1280, height: 720 }) => {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.goto(`./?verify=1&render=light&${query}`);
+  return page;
+};
+
+const inMatch = async (page: Page) => {
+  await expect(page.locator("body")).toHaveAttribute("data-match", "multiplayer", { timeout: LOAD_MS });
+  await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+};
+
+test("two players meet through an invite link, fight, drop out, return, and play again", async ({ browser }) => {
+  // The room is opened from a skirmish, which waits behind the lobby.
+  const ana = await enter(browser, "seed=77&ai=off");
+  await ana.waitForFunction(() => Boolean(window.__dune77));
+  await ana.evaluate(() => window.__dune77!.ready());
+  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+  await ana.click("#open-multiplayer");
+  await shoot(ana, "entry");
+  await ana.fill("#player-name", "Ana");
+  await ana.click("#create-room");
+  await expect(ana.locator("#room-status")).toContainText("Send the link");
+  const held = (await snapshot(ana)).tick;
+  await shoot(ana, "lobby-alone");
+  const invite = await ana.inputValue("#invite-link");
+  const code = new URL(invite).searchParams.get("room")!;
+  expect(ana.url()).toBe(invite);
+  await expect(ana.locator("#room-code")).toHaveText(code);
+
+  const bo = await enter(browser, `room=${code}`, { width: 390, height: 844 });
+  await expect(bo.locator("#room-code-input")).toHaveValue(code);
+  await shoot(bo, "invited-phone");
+  await bo.fill("#player-name", "Bo");
+  await bo.click("#join-button");
+  await expect(bo.locator("#seats")).toContainText("Ana");
+  await bo.click("#toggle-ready");
+  await expect(ana.locator("#seats li", { hasText: "Bo" }).locator("b")).toHaveText("Ready");
+  await shoot(ana, "lobby-opponent-ready");
+  await shoot(bo, "lobby-phone");
+  expect((await snapshot(ana)).tick).toBe(held);
+
+  await ana.click("#toggle-ready");
+  await Promise.all([inMatch(ana), inMatch(bo)]);
+  for (const [page, owner, name] of [[ana, "player-1", "seat-1"], [bo, "player-2", "seat-2"]] as const) {
+    // The view opens on the player's own base.
+    const { buildings } = await snapshot(page);
+    const base = buildings.find(({ ownerId }) => ownerId === owner)!;
+    const at = await page.evaluate(([x, z]) => window.__dune77!.project(x, z), [base.x, base.z] as const);
+    const { width, height } = page.viewportSize()!;
+    expect(Math.hypot(at.x - width / 2, at.y - height / 2)).toBeLessThan(120);
+    await shoot(page, `match-${name}`);
+  }
+
+  // Seat 2 gives an order, and seat 1 sees the unit go.
+  const drone = "player-2-start-1";
+  const before = (await snapshot(ana)).units.find(({ id }) => id === drone)!;
+  await clickEntity(bo, drone);
+  // Sideways, because the commands cover the lower part of a phone.
+  await clickWorld(bo, before.x + 5, before.z - 5, { y: 0, button: "right" });
+  await waitForSnapshot(ana, ({ units }) => {
+    const now = units.find(({ id }) => id === drone)!;
+    return Math.hypot(now.x - before.x, now.z - before.z) > 3;
+  });
+
+  await bo.goto("about:blank");
+  await expect(ana.locator("#match-notice")).toBeVisible({ timeout: 30_000 });
+  await expect(ana.locator("#match-notice-countdown")).toHaveText(/0[01]:\d\d/);
+  await shoot(ana, "opponent-away");
+  await bo.goto(`./?verify=1&render=light&room=${code}`);
+  await inMatch(bo);
+  await expect(ana.locator("#match-notice")).toBeHidden();
+
+  await ana.click("#surrender-match");
+  await shoot(ana, "surrender");
+  await ana.click("#keep-fighting");
+  await bo.click("#surrender-match");
+  await bo.click("#confirm-surrender");
+  await expect(ana.locator("#match-outcome-title")).toHaveText("Victory");
+  await expect(ana.locator("#match-outcome-detail")).toHaveText("Your opponent left the match.");
+  await expect(ana.locator("#rematch-status")).toHaveText("Bo has left the room.");
+  await expect(ana.locator("#match-stats div")).toHaveCount(5);
+  await shoot(ana, "victory");
+  // The one who gave up goes back to a skirmish.
+  await expect(bo.locator("body")).toHaveAttribute("data-match", "skirmish", { timeout: LOAD_MS });
+  await expect(bo).toHaveURL(/\?seed=77$/);
+
+  await ana.click("#rematch");
+  await expect(ana.locator("#seats .is-you b")).toHaveText("Ready");
+  await bo.goto(`./?verify=1&render=light&room=${code}`);
+  await bo.click("#toggle-ready");
+  await expect(ana.locator("#match-outcome")).toBeHidden({ timeout: LOAD_MS });
+  await Promise.all([inMatch(ana), inMatch(bo)]);
+  expect((await snapshot(ana)).outcome).toBeUndefined();
+
+  await ana.click("#surrender-match");
+  await ana.click("#confirm-surrender");
+  await expect(ana.locator("body")).toHaveAttribute("data-match", "skirmish", { timeout: LOAD_MS });
+  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+  await waitForSnapshot(ana, ({ tick, units }) => tick > 5 && units.some(({ ownerId }) => ownerId === "local-player"));
+  await expect(ana.locator("#pause-match")).toBeEnabled();
+});
+
+test("a room that does not exist says so, and the skirmish is one click away", async ({ browser }) => {
+  const page = await enter(browser, "room=ABC234", { width: 390, height: 844 });
+  await page.fill("#player-name", "Ana");
+  await page.click("#join-button");
+  await expect(page.locator("#multiplayer-error")).toContainText("There is no room with this code");
+  await expect(page.locator("#create-room")).toBeVisible();
+  await shoot(page, "room-not-found");
+  await page.click("#close-multiplayer");
+  await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+  await waitForSnapshot(page, ({ tick }) => tick > 5);
+  await shoot(page, "skirmish-phone");
+});

@@ -51,6 +51,9 @@ export const CloseCode = {
 /** "Try again later": the room gave up on the connection, and the client should make a new one. */
 export const RETRY_CLOSE = 1013;
 
+/** Where the room API lives unless a Worker mounts it elsewhere. */
+export const ROOMS_PATH = "/api/rooms";
+
 /** Leaves out 0, O, 1, I and L, which people mix up when they read a code aloud. */
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const ROOM_CODE_LENGTH = 6;

@@ -4,7 +4,10 @@ import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
 import { hudIcon } from "./hudIcons";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
-import { showMatchOutcome } from "./matchOutcome";
+import { showMatchOutcome, type ShownOutcome } from "./matchOutcome";
+import type { RemoteMatchSession } from "./matchSession";
+import { createMultiplayer } from "./multiplayer/lobby";
+import { DUNE77_MAP_PLAYERS } from "./multiplayer/protocol";
 import { MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
 import { loadMap } from "./mapLoader";
 import {
@@ -19,7 +22,7 @@ import "./style.css";
 import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import { TacticalMap } from "./tacticalMap";
 import { UnitInput } from "./unitInput";
-import type { MatchOutcome, UnitSystem } from "./unitSystem";
+import type { UnitSystem } from "./unitSystem";
 import { createWorld, disposeWorld, updateWorld } from "./world";
 
 const attackColor = cssColor(UI_ATTACK_COLOR);
@@ -144,7 +147,9 @@ const tacticalMap = new TacticalMap(
 let world: THREE.Group | undefined;
 let activeMap: GeneratedMap | undefined;
 let currentSeed = Number(params.get("seed")) || 77;
-let visibleOutcome: MatchOutcome | undefined;
+/** The match in a multiplayer room, if that is what is being played. `currentSeed` keeps the skirmish's map. */
+let remote: RemoteMatchSession | undefined;
+let visibleOutcome: ShownOutcome | undefined;
 let matchReady = Promise.resolve();
 /** Nothing draws the scene or runs the match until everything it needs is ready. */
 let loading = false;
@@ -177,10 +182,14 @@ groundSecondaryTexture.addEventListener("change", updateGroundStyle);
 groundSmoothBorders.addEventListener("change", updateGroundStyle);
 groundTint.addEventListener("input", updateGroundStyle);
 
-const loadMatch = async (seed: number) => {
+/** Reloading the page, or opening a copied address, comes back to the same room or map. */
+const showAddress = () => history.replaceState(null, "",
+  `?${multiplayer.code ? `room=${multiplayer.code}` : `seed=${currentSeed}`}${developer ? "&dev=1" : ""}`);
+
+const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   loadingScreen.show("terrain");
-  const map = await loadMap(seed);
-  if (verifyDepositAmount !== undefined) {
+  const map = await loadMap(seed, session && DUNE77_MAP_PLAYERS);
+  if (!session && verifyDepositAmount !== undefined) {
     for (const deposit of map.titaniumDeposits) deposit.amount = deposit.initialAmount = verifyDepositAmount;
   }
 
@@ -192,7 +201,7 @@ const loadMatch = async (seed: number) => {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
     create: () => ({ map, world: createWorld(map, {
-      scenery: !lightRender, startingTitanium: verifyStockpile, ai: enemyPlays,
+      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays,
     }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),
@@ -211,7 +220,8 @@ const loadMatch = async (seed: number) => {
   mapCamera.focus(world.userData.focus);
   updateSunFocus();
   seedLabel.textContent = `Seed ${map.seed} · Shifting Frontiers`;
-  history.replaceState(null, "", `?seed=${map.seed}${developer ? "&dev=1" : ""}`);
+  document.body.dataset.match = session ? "multiplayer" : "skirmish";
+  showAddress();
   try {
     await Promise.all([world.userData.environment?.ready, unitSystem.loadModels(), downloads.settled()]);
   } finally {
@@ -235,13 +245,14 @@ const loadMatch = async (seed: number) => {
   await nextPaint();
 };
 
-const startMatch = (seed: number) => {
+const startMatch = (seed: number, session?: RemoteMatchSession) => {
   // A second match would replace the world the first is still loading into.
   if (loading) return;
   loading = true;
   pauseMenu.close();
-  currentSeed = seed;
-  matchReady = loadMatch(seed).then(() => {
+  remote = session;
+  if (!session) currentSeed = seed;
+  matchReady = loadMatch(seed, session).then(() => {
     loading = false;
     (world!.userData.unitSystem as UnitSystem).startMatch();
     void loadingScreen.finish();
@@ -251,6 +262,16 @@ const startMatch = (seed: number) => {
     loadingScreen.fail();
   });
 };
+
+const multiplayer = createMultiplayer({
+  roomChanged: showAddress,
+  play: (session) => startMatch(session.seed, session),
+  exit() {
+    if (!world || remote) return startMatch(currentSeed);
+    showAddress();
+    activeSystem()?.startMatch();
+  },
+});
 
 const restartMatch = () => {
   restartConfirm.close();
@@ -262,7 +283,7 @@ const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
 /** The open dialog is the pause: the browser keeps every click and key away from the match behind it. */
 const togglePause = () => {
   if (pauseMenu.open) pauseMenu.close();
-  else if (!loading && !visibleOutcome && !restartConfirm.open) {
+  else if (!loading && !remote && !visibleOutcome && !restartConfirm.open) {
     activeSystem()?.pauseMatch();
     pauseMenu.showModal();
   }
@@ -274,7 +295,7 @@ pauseMenu.addEventListener("close", () => {
 
 /** A match still being played is worth a question; a finished one restarts at once. */
 const requestRestart = () => {
-  if (loading) return;
+  if (loading || remote) return;
   if (visibleOutcome || restartConfirm.open) restartMatch();
   else restartConfirm.showModal();
 };
@@ -287,14 +308,13 @@ const closeMenus = () => {
 
 const updateMatchOutcome = () => {
   const system = activeSystem();
-  const outcome = system?.matchOutcome;
-  const summary = system?.matchSummary;
-  if (outcome === visibleOutcome || !outcome || !summary) return;
+  const outcome = system?.matchOutcome ?? (remote?.outcome?.type === "interrupted" ? "interrupted" : undefined);
+  if (outcome === visibleOutcome || !outcome) return;
   visibleOutcome = outcome;
   pauseButton.disabled = true;
-  showMatchOutcome(matchOutcome, outcome, summary);
-  sound.play(outcome === "victory" ? "victory" : "defeat");
-  restartMatchButton.focus();
+  showMatchOutcome(matchOutcome, outcome, system?.matchSummary, multiplayer.outcomeDetail(outcome));
+  if (outcome !== "interrupted") sound.play(outcome === "victory" ? "victory" : "defeat");
+  matchOutcome.querySelector<HTMLElement>(remote ? "#rematch:not([hidden]), #leave-room" : "#restart-match")?.focus();
 };
 
 pauseButton.prepend(hudIcon("pause"));
@@ -348,6 +368,12 @@ pauseButton.addEventListener("click", () => {
   closeMenus();
   togglePause();
 });
+document.querySelector("#open-multiplayer")!.addEventListener("click", () => {
+  if (loading) return;
+  closeMenus();
+  activeSystem()?.pauseMatch();
+  multiplayer.open();
+});
 document.querySelector("#resume-match")!.addEventListener("click", togglePause);
 document.querySelector("#request-restart")!.addEventListener("click", () => {
   closeMenus();
@@ -357,14 +383,14 @@ document.querySelector("#confirm-restart")!.addEventListener("click", restartMat
 document.querySelector("#keep-playing")!.addEventListener("click", () => restartConfirm.close());
 canvas.addEventListener("pointerdown", closeMenus);
 window.addEventListener("keydown", (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || multiplayer.isOpen) return;
   if (event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), select, textarea")) return;
   if (event.key === "?") helpMenu.open = !helpMenu.open;
   if (event.code === "KeyP") togglePause();
   if (event.code === "KeyN") toggleMute();
   if (event.code === "KeyR" && !pauseMenu.open) requestRestart();
   // The browser closes the open dialog itself.
-  if (event.code === "Escape" && !restartConfirm.open && !pauseMenu.open && !closeMenus()) unitInput.deselect();
+  if (event.code === "Escape" && !document.querySelector("dialog[open]") && !closeMenus()) unitInput.deselect();
 });
 window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -396,12 +422,13 @@ if (verifyEnabled) {
   };
 }
 
-const drawFrame = (time: number, delta: number) => {
+/** The view can still move while the match waits, for which `matchDelta` is zero. */
+const drawFrame = (time: number, delta: number, matchDelta = delta) => {
   mapCamera.update(delta);
   updateSunFocus();
   sound.listenAt(mapCamera.focusPoint, mapCamera.viewHeight);
   if (world) {
-    updateWorld(world, delta);
+    updateWorld(world, matchDelta);
     unitInput.update();
     const titanium = (world.userData.unitSystem as UnitSystem).titanium.toLocaleString();
     if (titaniumCount.textContent !== titanium) titaniumCount.textContent = titanium;
@@ -415,8 +442,14 @@ const drawFrame = (time: number, delta: number) => {
 
 let previousFrame = performance.now();
 renderer.setAnimationLoop((frame) => {
-  if (!loading) drawFrame(frame, pauseMenu.open ? 0 : Math.min((frame - previousFrame) / 1000, 0.05));
+  const delta = pauseMenu.open || multiplayer.isOpen ? 0 : Math.min((frame - previousFrame) / 1000, 0.05);
+  if (!loading) drawFrame(frame, delta, remote?.waiting || visibleOutcome === "interrupted" ? 0 : delta);
   previousFrame = frame;
 });
 
-startMatch(currentSeed);
+// An invite link leads to its room, and the skirmish loads only if the player leaves it.
+const invitation = params.get("room");
+if (invitation) {
+  loadingScreen.idle();
+  multiplayer.open(invitation.trim().toUpperCase());
+} else startMatch(currentSeed);

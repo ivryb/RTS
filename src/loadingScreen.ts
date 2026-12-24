@@ -81,6 +81,11 @@ export const createLoadingScreen = (root: HTMLElement) => {
     if (root.dataset.stage === "ready") root.hidden = true;
   };
 
+  /** Only the picture, behind the multiplayer lobby until a match gives it something to load. */
+  const idle = () => {
+    root.dataset.stage = "lobby";
+  };
+
   const fail = () => {
     stopNotes();
     root.dataset.stage = "failed";
@@ -90,7 +95,7 @@ export const createLoadingScreen = (root: HTMLElement) => {
     retry.focus();
   };
 
-  return { show, finish, fail };
+  return { show, idle, finish, fail };
 };
 
 /** Counts the files a loading manager fetches from its creation on; pictures packed inside a model are not files. */

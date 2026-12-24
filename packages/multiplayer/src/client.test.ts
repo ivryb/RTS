@@ -122,6 +122,11 @@ test("the client says hello with a token that never appears in the URL", () => {
   expect(client.state).toMatchObject({ status: "connected", seat: 0 });
 });
 
+test("a game mounted under its own prefix is joined there, whatever page the client is on", () => {
+  join({ url: "http://game.example/rts/", prefix: "/api/mp/rts/rooms" });
+  expect(FakeSocket.latest.url).toBe("ws://game.example/api/mp/rts/rooms/ABCDEF/ws");
+});
+
 test("the guest token is kept, and another can be used instead", () => {
   const storage = memory();
   const tokens = [{ storage }, { storage }, {}, { storage, token: "token-from-my-accounts" }].map((options) => {

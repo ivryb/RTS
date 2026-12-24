@@ -59,6 +59,7 @@ import {
   type UnitState,
 } from "./sim/units";
 
+/** The player's id in a match on this machine. In a multiplayer match the server names the players. */
 export const LOCAL_PLAYER_ID = "local-player";
 const BEHEMOTH_TRACK_SCROLL_SCALE = 0.75;
 const MAX_TERRAIN_TILT = THREE.MathUtils.degToRad(20);
@@ -823,6 +824,8 @@ export class UnitSystem {
     loadScaffoldKit?: ScaffoldKitLoader,
     loadWreckKit?: WreckKitLoader,
     rules: Pick<SimulationOptions, "startingTitanium" | "aiPlayerIds"> = {},
+    /** Whose side the player is on. */
+    private readonly localPlayerId = LOCAL_PLAYER_ID,
   ) {
     this.behemothBarrage = new BehemothBarrage(world, map);
     this.constructionSites = new ConstructionSites(world, loadScaffoldKit);
@@ -848,7 +851,7 @@ export class UnitSystem {
     const commandCenterPlayers = [...new Set(buildingStates.flatMap((building) =>
       building.kind === "command-center" ? [building.ownerId] : []))];
     this.session = session ?? createLocalMatchSession(
-      LOCAL_PLAYER_ID,
+      this.localPlayerId,
       unitStates,
       buildingStates,
       {
@@ -865,7 +868,7 @@ export class UnitSystem {
         ...(commandCenterPlayers.length > 1 ? { commandCenterElimination: commandCenterPlayers } : {}),
       },
     );
-    this.placementCursor = new PlacementCursor((kind) => createBuildingPresentation?.({ kind, ownerId: LOCAL_PLAYER_ID }));
+    this.placementCursor = new PlacementCursor((kind) => createBuildingPresentation?.({ kind, ownerId: this.localPlayerId }));
     this.combinedRangeIndicator.name = "Combined attack range";
     this.combinedRangeIndicator.visible = false;
     this.attackGroundPreview.name = "Ground attack preview";
@@ -921,10 +924,10 @@ export class UnitSystem {
     await Promise.all([
       ...(Object.keys(UNIT_CATALOG) as UnitKind[]).map((kind) => load(this.unitsToCome, kind, async () =>
         (await this.createUnitPresentation?.(createTrainedUnitState({
-          id: kind, kind, ownerId: LOCAL_PLAYER_ID, position: { x: 0, z: 0 }, facing: 0,
+          id: kind, kind, ownerId: this.localPlayerId, position: { x: 0, z: 0 }, facing: 0,
         })))?.root)),
       ...(Object.keys(BUILDING_CATALOG) as BuildingKind[]).map((kind) => load(this.buildingsToCome, kind, async () =>
-        this.createBuildingPresentation?.({ kind, ownerId: LOCAL_PLAYER_ID }))),
+        this.createBuildingPresentation?.({ kind, ownerId: this.localPlayerId }))),
     ]);
   }
 
@@ -1154,7 +1157,7 @@ export class UnitSystem {
     for (const child of [...root.children]) visualRoot.add(child);
     root.add(visualRoot);
     const unit = this.current.get(id);
-    const color = unit?.ownerId === LOCAL_PLAYER_ID ? UI_SELECTION_COLOR : UI_ATTACK_COLOR;
+    const color = unit?.ownerId === this.localPlayerId ? UI_SELECTION_COLOR : UI_ATTACK_COLOR;
     const selectionRing = createSelectionMarker("unit", options.selectionRing.radius, color);
     selectionRing.position.set(options.selectionRing.offset.x, 0, options.selectionRing.offset.z);
     const healthBar = createHealthBar(
@@ -1192,7 +1195,7 @@ export class UnitSystem {
       terrainAlignment: options.terrainAlignment,
       terrainRadius: options.selectionRing.radius,
     });
-    if (unit && unit.ownerId !== LOCAL_PLAYER_ID) this.attackables.push(root);
+    if (unit && unit.ownerId !== this.localPlayerId) this.attackables.push(root);
     this.renderUnit(id, 1, 0);
     this.refreshEntityOverlays(id);
   }
@@ -1220,7 +1223,7 @@ export class UnitSystem {
     const site = placeholder || building.lifecycle !== "constructing"
       ? undefined
       : this.constructionSites.createSite(building.kind, root, visualRoot);
-    const color = building.ownerId === LOCAL_PLAYER_ID ? UI_SELECTION_COLOR : UI_ATTACK_COLOR;
+    const color = building.ownerId === this.localPlayerId ? UI_SELECTION_COLOR : UI_ATTACK_COLOR;
     // Buildings are picked by their visible model, with no invisible click helper: a helper
     // as wide as the footprint and as tall as the model covered units standing behind it.
     const selectionRing = createSelectionMarker("footprint", building.radius / POSITION_SCALE, color);
@@ -1369,7 +1372,7 @@ export class UnitSystem {
   }
 
   get titanium() {
-    return this.playerTitanium[LOCAL_PLAYER_ID] ?? 0;
+    return this.playerTitanium[this.localPlayerId] ?? 0;
   }
 
   previewConstruction(kind: BuildingKind, x: number, z: number) {
@@ -1395,7 +1398,7 @@ export class UnitSystem {
     if (this.result) return false;
     const unitIds = [...this.selectedIds].filter((id) => {
       const unit = this.current.get(id);
-      return unit?.ownerId === LOCAL_PLAYER_ID && unit.kind === "scout-drone";
+      return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
     });
     if (!unitIds.length || this.titanium < BUILDING_DEFINITIONS[kind].titaniumCost
       || !this.constructionPlacementValid(kind, x, z)) return false;
@@ -1425,11 +1428,11 @@ export class UnitSystem {
 
   resumeConstructionSelected(buildingId: string) {
     const building = this.currentBuildings.get(buildingId);
-    if (!building || building.ownerId !== LOCAL_PLAYER_ID
+    if (!building || building.ownerId !== this.localPlayerId
       || building.lifecycle !== "constructing") return false;
     const unitIds = [...this.selectedIds].filter((id) => {
       const unit = this.current.get(id);
-      return unit?.ownerId === LOCAL_PLAYER_ID && unit.kind === "scout-drone";
+      return unit?.ownerId === this.localPlayerId && unit.kind === "scout-drone";
     });
     if (!unitIds.length) return false;
     return this.confirmed(this.submit({ type: "resume-construction", unitIds, buildingId }));
@@ -1541,16 +1544,23 @@ export class UnitSystem {
     };
   }
 
+  /** Where the player's Command Center stands, in world metres. */
+  homeBase() {
+    const home = [...this.currentBuildings.values()].find(({ id, kind }) =>
+      kind === "command-center" && this.isFriendly(id));
+    return home && this.centerOf([home.id]);
+  }
+
   /** A living unit or building of the player's. */
   isFriendly(id: string) {
     const entity = this.current.get(id) ?? this.currentBuildings.get(id);
-    return entity?.ownerId === LOCAL_PLAYER_ID && entity.health > 0;
+    return entity?.ownerId === this.localPlayerId && entity.health > 0;
   }
 
   selectedCommandableUnits() {
     return [...this.selectedIds].flatMap((id) => {
       const unit = this.current.get(id);
-      return unit && unit.ownerId === LOCAL_PLAYER_ID && unit.health > 0
+      return unit && unit.ownerId === this.localPlayerId && unit.health > 0
         ? [{ id, ...unit }] : [];
     });
   }
@@ -1579,7 +1589,7 @@ export class UnitSystem {
   /** Why the selected Command Center cannot train this unit now; undefined when it can. */
   trainingBlockerSelected(kind: UnitKind) {
     return trainingBlocker(
-      LOCAL_PLAYER_ID,
+      this.localPlayerId,
       kind,
       this.selectedCommandCenter()?.productionQueue ?? [],
       this.current.values(),
@@ -1609,7 +1619,7 @@ export class UnitSystem {
   }
 
   canSelectedBuild() {
-    return this.selectedUnitFrames.some((unit) => unit.ownerId === LOCAL_PLAYER_ID
+    return this.selectedUnitFrames.some((unit) => unit.ownerId === this.localPlayerId
       && unit.kind === "scout-drone" && unit.health > 0);
   }
 
@@ -1639,12 +1649,12 @@ export class UnitSystem {
   get matchOutcome(): MatchOutcome | undefined {
     if (!this.result) return undefined;
     if (!this.result.winnerId) return "draw";
-    return this.result.winnerId === LOCAL_PLAYER_ID ? "victory" : "defeat";
+    return this.result.winnerId === this.localPlayerId ? "victory" : "defeat";
   }
 
   /** The player's part in a finished match. */
   get matchSummary() {
-    const stats = this.result?.stats[LOCAL_PLAYER_ID];
+    const stats = this.result?.stats[this.localPlayerId];
     return stats && { seconds: this.result!.resolvedTick * SIMULATION_TICK_SECONDS, ...stats };
   }
 
@@ -1654,11 +1664,11 @@ export class UnitSystem {
       entities: [
         ...[...this.current].map(([id, unit]) => ({
           x: unit.x, z: unit.z, building: false,
-          friendly: unit.ownerId === LOCAL_PLAYER_ID, selected: this.selectedIds.has(id),
+          friendly: unit.ownerId === this.localPlayerId, selected: this.selectedIds.has(id),
         })),
         ...[...this.currentBuildings.values()].filter((building) => building.health > 0).map((building) => ({
           x: building.position.x / POSITION_SCALE, z: building.position.z / POSITION_SCALE,
-          building: true, friendly: building.ownerId === LOCAL_PLAYER_ID,
+          building: true, friendly: building.ownerId === this.localPlayerId,
           selected: this.selectedIds.has(building.id),
         })),
       ],
@@ -1872,7 +1882,7 @@ export class UnitSystem {
       return building ? [{
         ...structuredClone(building),
         name: BUILDING_CATALOG[building.kind].name,
-        friendly: building.ownerId === LOCAL_PLAYER_ID,
+        friendly: building.ownerId === this.localPlayerId,
         working: this.isBeingBuilt(id),
       }] : [];
     });
@@ -1898,7 +1908,7 @@ export class UnitSystem {
         unit.health,
         unit.maxHealth,
         this.shouldShowHealth(id, unit.health, unit.maxHealth),
-        unit.ownerId === LOCAL_PLAYER_ID,
+        unit.ownerId === this.localPlayerId,
       );
     }
     const building = this.currentBuildings.get(id);
@@ -1909,7 +1919,7 @@ export class UnitSystem {
         building.health,
         building.maxHealth,
         this.shouldShowHealth(id, building.health, building.maxHealth),
-        building.ownerId === LOCAL_PLAYER_ID,
+        building.ownerId === this.localPlayerId,
       );
     }
   }
@@ -1974,7 +1984,7 @@ export class UnitSystem {
       }
       this.combinedRangeIndicator.clear();
       for (const range of ranges) {
-        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createRangeMaterial(unit.ownerId === LOCAL_PLAYER_ID ? UI_SELECTION_COLOR : UI_ATTACK_COLOR));
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createRangeMaterial(unit.ownerId === this.localPlayerId ? UI_SELECTION_COLOR : UI_ATTACK_COLOR));
         mesh.frustumCulled = false;
         prepareGroundOverlay(mesh);
         mesh.userData.range = range;
@@ -2038,9 +2048,10 @@ export class UnitSystem {
       frame = this.session.readFrame(this.frameVersion)) {
       const advancePrevious = frame.tick > this.frameTick;
       if (advancePrevious) this.interpolationAge = 0;
+      const opening = this.frameVersion === 0;
       this.frameVersion = frame.version;
       this.frameTick = frame.tick;
-      this.applyFrame(frame, advancePrevious);
+      this.applyFrame(frame, advancePrevious, opening);
       for (const event of frame.events) this.presentEvent(event);
       this.refreshHealthBars();
       synced = true;
@@ -2048,7 +2059,7 @@ export class UnitSystem {
     return synced;
   }
 
-  private applyFrame(frame: MatchFrame, advancePrevious: boolean) {
+  private applyFrame(frame: MatchFrame, advancePrevious: boolean, opening: boolean) {
     const matchResolved = Boolean(frame.matchResult && !this.result);
     if (frame.matchResult) this.result = structuredClone(frame.matchResult);
     let selectionChanged = false;
@@ -2103,9 +2114,9 @@ export class UnitSystem {
           || current?.attackMinRange !== next.attackMinRange
           || current?.attackRange !== next.attackRange;
       }
-      if (unit.ownerId === LOCAL_PLAYER_ID) {
-        // The first frame holds the units the match opens with, which nobody trained.
-        if (!current && frame.tick > 0) sound.play("unit-ready");
+      if (unit.ownerId === this.localPlayerId) {
+        // The first frame holds the units that are there already, which nobody has just trained.
+        if (!current && !opening) sound.play("unit-ready");
         if (current?.cargoTitanium && !next.cargoTitanium) sound.play("delivery", next);
       }
       if (advancePrevious || !current) this.previous.set(unit.id, current ?? next);
@@ -2142,7 +2153,7 @@ export class UnitSystem {
           !== building.weapon?.range
           || this.currentBuildings.get(building.id)?.lifecycle !== building.lifecycle;
       }
-      if (building.ownerId === LOCAL_PLAYER_ID && building.lifecycle === "active"
+      if (building.ownerId === this.localPlayerId && building.lifecycle === "active"
         && this.currentBuildings.get(building.id)?.lifecycle === "constructing") sound.play("construction-complete");
       this.currentBuildings.set(building.id, structuredClone(building));
       const presentation = this.buildingById.get(building.id);
@@ -2268,7 +2279,7 @@ export class UnitSystem {
     const visual = new THREE.Mesh(
       new THREE.CapsuleGeometry(Math.max(0.2, unit.radius * 0.45), Math.max(0.3, unit.radius), 4, 8),
       new THREE.MeshBasicMaterial({
-        color: unit.ownerId === LOCAL_PLAYER_ID ? UI_SELECTION_COLOR : UI_ATTACK_COLOR,
+        color: unit.ownerId === this.localPlayerId ? UI_SELECTION_COLOR : UI_ATTACK_COLOR,
         opacity: 0.55,
         transparent: true,
       }),
@@ -2326,7 +2337,7 @@ export class UnitSystem {
     const placeholder = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, height, 8),
       new THREE.MeshBasicMaterial({
-        color: building.ownerId === LOCAL_PLAYER_ID ? UI_SELECTION_COLOR : UI_ATTACK_COLOR,
+        color: building.ownerId === this.localPlayerId ? UI_SELECTION_COLOR : UI_ATTACK_COLOR,
         opacity: 0.45,
         transparent: true,
       }),
@@ -2362,7 +2373,7 @@ export class UnitSystem {
       );
     }
     const attackableIndex = this.attackables.indexOf(root);
-    const attackable = root.visible && building.ownerId !== LOCAL_PLAYER_ID;
+    const attackable = root.visible && building.ownerId !== this.localPlayerId;
     if (attackable && attackableIndex < 0) this.attackables.push(root);
     if (!attackable && attackableIndex >= 0) this.attackables.splice(attackableIndex, 1);
   }
@@ -2564,7 +2575,7 @@ export class UnitSystem {
     if (!visible) presentation.harvesting?.hide();
     if (!visible) presentation.builderWork?.hide();
     const frame = this.current.get(id);
-    if (frame?.ownerId === LOCAL_PLAYER_ID) return;
+    if (frame?.ownerId === this.localPlayerId) return;
     const index = this.attackables.indexOf(presentation.root);
     if (visible && index < 0) this.attackables.push(presentation.root);
     if (!visible && index >= 0) this.attackables.splice(index, 1);

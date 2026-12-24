@@ -69,8 +69,8 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       const shown = (selector: string) => [...document.querySelectorAll(selector)]
         .filter((element) => element.getClientRects().length).map(box);
       return {
-        bar: shown(".wordmark, #match-clock, .titanium-stockpile, .force-count, .match-bar summary, .pause-match"),
-        targets: shown(".match-bar summary, .pause-match, .action-grid button, #box-select, .production-slot"),
+        bar: shown(".wordmark, #match-clock, .titanium-stockpile, .force-count, .match-bar summary, .bar-button"),
+        targets: shown(".match-bar summary, .bar-button, .action-grid button, #box-select, .production-slot"),
         // The clock and the panels, none of which may cover another.
         panels: shown(".match-bar, .objective, .minimap-panel, .unit-panel, .empty-selection, #box-select"),
         // A command's icon and its label, unless the picture fills the button.

@@ -189,6 +189,16 @@ test.each(["/", "/api/rooms/", "/api/rooms/ABCDEF", "/api/other"])("%s is left t
   expect(await response.text()).toBe("static page");
 });
 
+test("a Worker can mount the rooms of another game under a prefix of their own", async () => {
+  const prefix = "/api/games/other/rooms";
+  const response = await nim.request(prefix, { method: "POST", body: JSON.stringify({ stones: 5 }) });
+  expect(response.status).toBe(201);
+  const { code } = await response.json() as { code: string };
+  const { room } = await connected(nim.join<NimTypes>(code, "ana", { prefix }));
+  expect(room?.options).toEqual({ stones: 5 });
+  expect(await (await nim.request(`${prefix}-old/${code}/ws`)).text()).toBe("static page");
+});
+
 test("joining a room that was never opened fails for good", async () => {
   const client = nim.join<NimTypes>("ABCDEF", "ana");
   expect(await until(client, ({ status }) => status === "closed")).toMatchObject({ error: "not-found" });

@@ -25,6 +25,8 @@ export default {
         return env.ROOMS.getByName(name);
       },
     };
-    return await routeRooms(request, rooms) ?? new Response("static page");
+    return await routeRooms(request, rooms)
+      ?? await routeRooms(request, rooms, "/api/games/other/rooms")
+      ?? new Response("static page");
   },
 } satisfies ExportedHandler<Env>;

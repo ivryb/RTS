@@ -222,6 +222,28 @@ const spawn = (state: UnitState): UnitSpawn => ({
   attackRange: state.attackRange && state.attackRange / POSITION_SCALE,
 });
 
+test("the player commands the side the match gives them", () => {
+  const own = { ...unit("scout-drone"), id: "own", ownerId: "player-2" };
+  const other = { ...unit("scout-drone"), id: "other", ownerId: "player-1" };
+  const session = new TestSession({ ...frame(1, [own, other], []), playerTitanium: { "player-1": 1, "player-2": 2 } });
+  const system = new UnitSystem(
+    new THREE.Group(), map, [], [], session,
+    undefined, undefined, undefined, undefined, undefined, undefined, "player-2",
+  );
+  for (const { id } of [own, other]) system.attachScoutDrone(id, new THREE.Group(), new THREE.Group(), options);
+  system.select([own.id, other.id]);
+  expect(system.titanium).toBe(2);
+  expect(system.attackables).toHaveLength(1);
+  expect(system.stopSelected()).toBe(true);
+  expect(session.commands).toEqual([{ type: "stop", unitIds: [own.id] }]);
+  session.frames.push({
+    ...frame(2, [own, other], []),
+    matchResult: { winnerId: "player-2", defeatedPlayerIds: ["player-1"], resolvedTick: 1, stats: {} },
+  });
+  system.update(0);
+  expect(system.matchOutcome).toBe("victory");
+});
+
 test("gather orders affect only owned selected Scouts and reject exhausted ore", () => {
   const scout = { ...unit("scout-drone"), order: "idle" as const, attacking: false };
   const enemy = { ...scout, id: "enemy-scout", ownerId: "enemy-player" };

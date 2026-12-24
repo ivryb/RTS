@@ -4,6 +4,7 @@
  * themselves from the seeds.
  */
 import { generateMap } from "../src/map";
+import { DUNE77_MAP_PLAYERS } from "../src/multiplayer/protocol";
 import { initializeNavigation, RecastNavigation } from "../src/sim/navigation";
 import { UNIT_DEFINITIONS } from "../src/sim/unitDefinitions";
 import { POSITION_SCALE } from "../src/sim/units";
@@ -17,7 +18,7 @@ const SEEDS = [1, 3, 5, 6, 7, 10, 11, 12, 13, 14, 16, 18, 20, 21, 23, 24];
 
 export const bakeMap = async (seed: number): Promise<BakedMap> => {
   await initializeNavigation();
-  const map = generateMap(seed, 2);
+  const map = generateMap(seed, DUNE77_MAP_PLAYERS);
   const navigation = new RecastNavigation(map);
   const navigationTiles = navigation.bake(Object.values(UNIT_DEFINITIONS).map(({ radius }) => radius * POSITION_SCALE));
   navigation.destroy();
