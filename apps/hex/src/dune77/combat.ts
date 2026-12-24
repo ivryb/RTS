@@ -30,6 +30,7 @@ export const inRange = ({ minRange, maxRange }: Weapon, distance: number) =>
 
 /** A piece after damage: the squad loses a unit each time its HP no longer fills one. */
 export const wound = (piece: Piece, damage: number): Piece => {
+  if (damage <= 0) return piece;
   const hp = Math.max(0, piece.hp - damage);
   return { ...piece, hp, count: Math.min(piece.count, Math.ceil(hp / pieceRules(piece.kind).hp)) };
 };
