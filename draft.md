@@ -167,7 +167,7 @@ Fog of war is central to the match. Ground is unexplored, explored or in sight, 
 - Enemy units show only while in sight.
 - Enemy buildings stay as last seen until their place is in sight again. They can be attacked from memory; if the building is gone by then, the attackers advance to where it stood.
 - Titanium Deposits show once found, with the amount last seen.
-- A shooter that fires at something a player owns or sees shows to them for three seconds, wherever it stands.
+- A shooter that fires at something a player owns or sees shows to them for three seconds, wherever it stands. On ground never explored its model stays dark, and its marker on the minimap gives it away.
 - Units that lose an enemy in the fog go to where it vanished, and stop there or carry on with their attack-move.
 - A Scout Drone may start construction only on valid ground that is entirely in sight.
 - Finished buildings continue to operate after local vision is lost.
@@ -265,10 +265,10 @@ Blender Python generators build the models, rigs, and animations; each one is re
 3. How should roads and water change movement without making pathfinding brittle?
 4. Which two additional units make the first skirmish strategically complete?
 5. Which military production buildings belong in the first skirmish?
-7. What player-color treatment works with the current models?
-8. When, if ever, is orbital building deployment worth its animation cost?
-9. What terrain checks are required before generated maps are fair enough for competitive play?
-10. When should the Cloudflare prototype become a real multiplayer adapter?
+6. What player-color treatment works with the current models?
+7. When, if ever, is orbital building deployment worth its animation cost?
+8. What terrain checks are required before generated maps are fair enough for competitive play?
+9. When should the Cloudflare prototype become a real multiplayer adapter?
 
 ## Naming
 

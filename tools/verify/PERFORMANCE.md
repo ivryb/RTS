@@ -163,3 +163,6 @@ texture costs too little to show there. Unexplored ground is faster because its 
 it reads the scanned textures and lights. These frames are bound by pixels drawn on the CPU, so they
 say nothing exact about a real GPU, where this has not been measured yet. The number of compiled
 shader programs is 50 in every column, and none compiles when an enemy comes into sight.
+
+The fog takes one more texture unit in every material. The terrain now uses 15 of the 16 that WebGL 2
+guarantees. Boat allows 32, so a shader that needs too many would work there and fail for players.

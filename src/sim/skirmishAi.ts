@@ -142,9 +142,10 @@ const survey = (view: SkirmishView, playerId: string) => {
     hostileCenters: hostileBuildings.filter((building) => building.kind === "command-center"),
     threats: raiders.filter((raider) =>
       buildings.some((building) => distance(raider.position, building.position) <= BASE_THREAT_DISTANCE)
-      // One on the move is exploring. Its dangers lie far from home, and the army must not chase them.
-      || scouts.some((scout) => scout.order !== "move"
-        && distance(raider.position, scout.position) <= SCOUT_THREAT_DISTANCE)),
+      // An explorer meets the enemy's army at the enemy's base, and the own one must not follow it there.
+      || scouts.some((scout) => distance(raider.position, scout.position) <= SCOUT_THREAT_DISTANCE
+        && (scout.order === "build"
+          || centers.some((center) => distance(center.position, scout.position) <= BASE_ORE_DISTANCE)))),
   };
 };
 
@@ -182,7 +183,7 @@ export class SkirmishAi {
   private attack: Attack = { phase: "gathering" };
   private waveSize = FIRST_WAVE_SIZE;
   /** The Scout Drone sent to look at a place instead of mining. */
-  private errand?: { scoutId: string; goal: SimPoint };
+  private errand?: { scoutId: string; goal: SimPoint; until: "seen" | "reached" };
   /** The armed enemies that may still be out there, by id. */
   private readonly sightings = new Map<string, Sighting>();
   /** The tick each lookout was last in sight; below zero is never. */
@@ -229,7 +230,7 @@ export class SkirmishAi {
   private scout(view: SkirmishView, known: Survey) {
     const { errand } = this;
     const scout = known.scouts.find(({ id }) => id === errand?.scoutId);
-    if (!scout || scout.order !== "move" || view.sees(errand!.goal)) this.errand = undefined;
+    if (!scout || scout.order !== "move" || errand!.until === "seen" && view.sees(errand!.goal)) this.errand = undefined;
     const unseen = this.lastLooked.some((tick) => tick !== view.tick);
     const exploring = unseen
       && (!known.hostileCenters.length || this.wantsOre(view, known) && !this.nextOre(view, known));
@@ -241,7 +242,7 @@ export class SkirmishAi {
     const explorer = scout ?? known.scouts
       .filter(({ order }) => order !== "build")
       .sort((a, b) => (a.cargoTitanium ?? 0) - (b.cargoTitanium ?? 0))[0];
-    if (explorer) this.sendScout(view, explorer, this.nextLookout(view, known, explorer));
+    if (explorer) this.sendScout(view, explorer, this.nextLookout(view, known, explorer), "seen");
   }
 
   /**
@@ -262,8 +263,10 @@ export class SkirmishAi {
     return next.position;
   }
 
-  private sendScout(view: SkirmishView, scout: Unit, goal: SimPoint) {
-    if (view.order({ type: "move", unitIds: [scout.id], target: goal })) this.errand = { scoutId: scout.id, goal };
+  private sendScout(view: SkirmishView, scout: Unit, goal: SimPoint, until: "seen" | "reached") {
+    if (view.order({ type: "move", unitIds: [scout.id], target: goal })) {
+      this.errand = { scoutId: scout.id, goal, until };
+    }
   }
 
   // Economy
@@ -325,7 +328,8 @@ export class SkirmishAi {
   private visit(view: SkirmishView, known: Survey, goal: SimPoint) {
     if (this.errand && distance(this.errand.goal, goal) === 0) return;
     const scout = nearest(known.scouts.filter(({ order }) => order !== "build"), goal);
-    if (scout) this.sendScout(view, scout, goal);
+    // The building sites around it may only come into sight from close by.
+    if (scout) this.sendScout(view, scout, goal, "reached");
   }
 
   /** Whether the ore at home runs low or Titanium piles up faster than one base spends it. */

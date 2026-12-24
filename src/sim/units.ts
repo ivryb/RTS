@@ -1570,7 +1570,7 @@ export class LocalUnitSimulation implements GameSimulation {
       }
       this.pendingOrders.delete(unit.id);
       if (command.type === "attack" && !(attackTarget?.health && this.knows(unit.ownerId, attackTarget))) {
-        this.stop(unit);
+        if (!this.attackMemory(unit, command.targetId)) this.stop(unit);
         continue;
       }
       let waiting = false;
@@ -1737,6 +1737,15 @@ export class LocalUnitSimulation implements GameSimulation {
     const { targetId, ...rest } = order;
     const memory = this.knowledge.get(playerId)?.memoryOf(targetId);
     return memory ? { ...rest, type: "attack-move", target: { ...memory.position } } : order;
+  }
+
+  /** The same for a unit whose target was destroyed unseen while it was on its way. */
+  private attackMemory(unit: UnitState, targetId?: string) {
+    const memory = targetId && !this.directTarget(targetId) && this.knowledge.get(unit.ownerId)?.memoryOf(targetId);
+    if (!memory) return false;
+    unit.attackMoveTarget = { ...memory.position };
+    this.advance(unit);
+    return true;
   }
 
   private updateKnowledge() {
@@ -2416,8 +2425,9 @@ export class LocalUnitSimulation implements GameSimulation {
       return;
     }
     if (!target || target.health === 0 || target.ownerId === attacker.ownerId) {
-      if (!attacker.attackMoveTarget) this.stop(attacker);
-      else if (this.engage(attacker)) this.stepDirectAttack(attacker);
+      if (!attacker.attackMoveTarget) {
+        if (!this.attackMemory(attacker, attacker.attackTargetId)) this.stop(attacker);
+      } else if (this.engage(attacker)) this.stepDirectAttack(attacker);
       else this.advance(attacker);
       return;
     }
