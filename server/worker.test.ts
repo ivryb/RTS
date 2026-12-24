@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { joinRoom, type ClientState, type JoinOptions, type RoomClient } from "@dune77/multiplayer/client";
+import type { GameTypes } from "@dune77/multiplayer";
+import { chooseAction } from "../apps/hex/src/dune77/ai";
+import { HEX_ROOMS_PATH, HEX_VERSION, type HexTypes } from "../apps/hex/src/online/protocol";
+import { OnlineSession } from "../apps/hex/src/online/session";
 import { generateMap } from "../src/map";
 import { RemoteMatchSession } from "../src/matchSession";
 import { toSimPoint } from "../src/sim/units";
@@ -8,7 +12,7 @@ import { shared } from "./testing";
 
 let origin: string;
 let harness: Bun.Subprocess;
-const clients: RoomClient<Dune77Types>[] = [];
+const clients: { close(): void }[] = [];
 
 beforeAll(async () => {
   origin = await new Promise<string>((resolve, reject) => {
@@ -28,16 +32,29 @@ afterAll(async () => {
   await harness.exited;
 }, 60_000);
 
-const join = (code: string, name: string, options: Partial<JoinOptions> = {}) => {
-  const client = joinRoom<Dune77Types>({
-    code, name, version: DUNE77_VERSION, url: origin, prefix: DUNE77_ROOMS_PATH, token: `token-of-player-${name}`, ...options,
-  });
+const joinAs = <T extends GameTypes>(code: string, name: string, options: Partial<JoinOptions> & { version: number }) => {
+  const client = joinRoom<T>({ code, name, url: origin, token: `token-of-player-${name}`, ...options });
   clients.push(client);
   return client;
 };
 
-const until = (client: RoomClient<Dune77Types>, ready: (state: ClientState<Dune77Types>) => boolean | undefined) =>
-  new Promise<ClientState<Dune77Types>>((resolve, reject) => {
+const join = (code: string, name: string, options: Partial<JoinOptions> = {}) =>
+  joinAs<Dune77Types>(code, name, { version: DUNE77_VERSION, prefix: DUNE77_ROOMS_PATH, ...options });
+
+/** Keeps `cut`, which drops the connection as a lost network would. */
+const cuttableSocket = () => {
+  let wire: WebSocket | undefined;
+  class CuttableSocket extends WebSocket {
+    constructor(url: string) {
+      super(url);
+      wire = this;
+    }
+  }
+  return { WebSocket: CuttableSocket, cut: () => wire!.terminate() };
+};
+
+const until = <T extends GameTypes>(client: RoomClient<T>, ready: (state: ClientState<T>) => boolean | undefined) =>
+  new Promise<ClientState<T>>((resolve, reject) => {
     const check = () => {
       if (!ready(client.state)) return;
       clearTimeout(timer);
@@ -46,14 +63,14 @@ const until = (client: RoomClient<Dune77Types>, ready: (state: ClientState<Dune7
     };
     const timer = setTimeout(() => {
       stop();
-      const { view, ...state } = client.state;
-      reject(new Error(`Timed out at tick ${view?.tick} of ${JSON.stringify(state)}`));
+      const { view: _view, ...state } = client.state;
+      reject(new Error(`Timed out in ${JSON.stringify(state)}`));
     }, 20_000);
     const stop = client.subscribe(check);
     check();
   });
 
-const connected = (client: RoomClient<Dune77Types>) =>
+const connected = <T extends GameTypes>(client: RoomClient<T>) =>
   until(client, ({ status, room }) => status === "connected" && room !== undefined);
 
 test("two players play a match in workerd, through a dropped connection, to a surrender", async () => {
@@ -61,14 +78,8 @@ test("two players play a match in workerd, through a dropped connection, to a su
   expect(response.status).toBe(201);
   const { code } = await response.json() as { code: string };
 
-  let wire: WebSocket | undefined;
-  class CuttableSocket extends WebSocket {
-    constructor(url: string) {
-      super(url);
-      wire = this;
-    }
-  }
-  const ana = join(code, "ana", { WebSocket: CuttableSocket });
+  const { cut, ...socket } = cuttableSocket();
+  const ana = join(code, "ana", socket);
   await connected(ana);
   const bo = join(code, "bo");
   await connected(bo);
@@ -95,7 +106,7 @@ test("two players play a match in workerd, through a dropped connection, to a su
     });
   }
 
-  wire!.terminate();
+  cut();
   await until(ana, ({ status }) => status === "reconnecting");
   const paused = await until(bo, ({ room }) => room?.paused);
   expect(paused.room?.seats[0]).toMatchObject({ connected: false, forfeitAt: expect.any(Number) });
@@ -159,9 +170,63 @@ test("matches start at once, without holding up a match in another room", async 
   expect(slowestTick).toBeLessThan(400);
 }, 60_000);
 
+test("two players play the hex game in workerd, through a dropped connection, to a surrender", async () => {
+  const response = await fetch(new URL(HEX_ROOMS_PATH, origin), { method: "POST" });
+  expect(response.status).toBe(201);
+  const { code } = await response.json() as { code: string };
+  const sockets = [cuttableSocket(), cuttableSocket()];
+  const players = sockets.map(({ WebSocket }, index) =>
+    joinAs<HexTypes>(code, `hex-${index}`, { version: HEX_VERSION, prefix: HEX_ROOMS_PATH, WebSocket }));
+  for (const player of players) await connected(player);
+  for (const player of players) player.setReady(true);
+  const sessions = await Promise.all(players.map(async (player) =>
+    new OnlineSession(player, (await until(player, ({ view }) => view !== undefined)).view!)));
+  const first = sessions.findIndex(({ seats }) => seats[0] === 0);
+  const second = 1 - first;
+  const versionOf = (index: number) => sessions[index]!.getSnapshot().version;
+  const reaches = (index: number, version: number) => until(players[index]!, () => versionOf(index) >= version);
+  const updates: { version: number; events: number }[] = [];
+  sessions[second]!.subscribe(({ events, snapshot: { version } }) => updates.push({ version, events: events.length }));
+
+  // The first player's whole turn, as the computer opponent would play it.
+  expect(sessions[second]!.getLegalActions()).toEqual([]);
+  while (sessions[first]!.getSnapshot().state.active === 0) {
+    const { state, version } = sessions[first]!.getSnapshot();
+    expect(await sessions[first]!.dispatch(chooseAction(state))).toEqual({ ok: true });
+    await reaches(first, version + 1);
+  }
+  const played = versionOf(first);
+  await reaches(second, played);
+  expect(sessions[second]!.getSnapshot()).toEqual(sessions[first]!.getSnapshot());
+  expect(updates.map(({ version }) => version)).toEqual(Array.from({ length: played }, (_, index) => index + 1));
+  expect(updates.every(({ events }) => events > 0)).toBe(true);
+  expect(sessions[second]!.getLegalActions().length).toBeGreaterThan(1);
+
+  // The first player misses two actions, and is shown their result alone.
+  sockets[first]!.cut();
+  await until(players[second]!, ({ room }) => room?.seats.some(({ connected }) => !connected));
+  expect(sessions[first]!.isConnected).toBe(false);
+  expect(await sessions[first]!.dispatch({ type: "end-turn" })).toEqual({ ok: false, reason: "disconnected" });
+  const missed: number[] = [];
+  sessions[first]!.subscribe(({ events }) => missed.push(events.length));
+  for (const type of ["hold", "end-turn"] as const) {
+    const action = sessions[second]!.getLegalActions().find((legal) => legal.type === type)!;
+    expect(await sessions[second]!.dispatch(action)).toEqual({ ok: true });
+    await reaches(second, versionOf(second) + 1);
+  }
+  await reaches(first, played + 2);
+  expect(sessions[first]!.getSnapshot()).toEqual(sessions[second]!.getSnapshot());
+  expect(missed).toEqual([0]);
+
+  players[first]!.leave();
+  const { room, seat } = await until(players[second]!, ({ room }) => room?.outcome !== undefined);
+  expect(room?.outcome).toEqual({ type: "completed", result: { winner: seat! } });
+  expect(sessions[second]!.getSnapshot().state.winner).toBe(1);
+}, 60_000);
+
 test("everything but the room API is the website's", async () => {
   expect(await (await fetch(new URL("/", origin))).text()).toBe("the website");
-  for (const path of ["/api/rooms", "/api/mp/rts", "/api/mp/hex/rooms"]) {
+  for (const path of ["/api/rooms", "/api/mp/rts", "/api/mp/hex"]) {
     expect((await fetch(new URL(path, origin), { method: "POST" })).status).not.toBe(201);
   }
 });

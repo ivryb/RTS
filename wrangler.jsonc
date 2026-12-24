@@ -2,7 +2,7 @@
 // the old dune77.ivrybn.workers.dev address. The game and its internal tool pages are one static Vite
 // build in dist/; only /api/ runs server/worker.ts, with one Durable Object per room.
 // GitHub Actions deploys every push to main (.github/workflows/deploy.yml), which interrupts the
-// real-time matches being played.
+// real-time matches being played. Turn-based ones resume where they were.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dune77",
@@ -12,7 +12,16 @@
   "workers_dev": true,
   "routes": [{ "pattern": "rts.ivryb.com", "custom_domain": true }],
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "durable_objects": { "bindings": [{ "name": "DUNE77_ROOM", "class_name": "Dune77Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Dune77Room"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DUNE77_ROOM", "class_name": "Dune77Room" },
+      { "name": "HEX_ROOM", "class_name": "HexRoom" }
+    ]
+  },
+  // Only ever add to these: a rollback cannot cross one, and a deploy without an applied one may be refused.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Dune77Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["HexRoom"] }
+  ],
   "observability": { "logs": { "enabled": true, "invocation_logs": false } }
 }

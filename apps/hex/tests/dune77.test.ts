@@ -496,12 +496,12 @@ describe("AI", () => {
     const session = new LocalTurnSession({
       definition: hexSkirmish, setup: { seed: 77 }, seats: [0], agents: new Map([[1, chooseAction]]),
     });
-    const actions = new Set<string>();
-    session.subscribe(({ action }) => actions.add(action.type));
+    const seen = new Set<string>();
+    session.subscribe(({ events }) => events.forEach(({ type }) => seen.add(type)));
     for (let turn = 0; turn < 4; turn += 1) expect(await session.dispatch(endTurn)).toEqual({ ok: true });
     const { state } = session.getSnapshot();
     expect([state.active, state.turn]).toEqual([0, 5]);
-    expect([...actions].sort()).toEqual(expect.arrayContaining(["end-turn", "mine", "move", "train"]));
+    expect([...seen]).toEqual(expect.arrayContaining(["turn-started", "mining", "moved", "trained"]));
     expect(incomeOf(state, 1)).toBeGreaterThan(ECONOMY.commandCenterIncome);
   });
 

@@ -129,10 +129,10 @@ describe("LocalTurnSession", () => {
     const session = new LocalTurnSession({
       definition: nim, setup: { stones: 5 }, seats: [0], agents: new Map([[1, () => 1]]),
     });
-    const seen: [number, number, readonly string[]][] = [];
-    session.subscribe(({ action, events, snapshot }) => seen.push([snapshot.version, action, events]));
+    const seen: [number, readonly string[]][] = [];
+    session.subscribe(({ events, snapshot }) => seen.push([snapshot.version, events]));
     expect(await session.dispatch(2)).toEqual({ ok: true });
-    expect(seen).toEqual([[1, 2, ["0 took 2"]], [2, 1, ["1 took 1"]]]);
+    expect(seen).toEqual([[1, ["0 took 2"]], [2, ["1 took 1"]]]);
     expect(session.getSnapshot()).toEqual({ version: 2, state: { left: 2, seat: 0 } });
     expect(session.getLegalActions()).toEqual([1, 2]);
   });
