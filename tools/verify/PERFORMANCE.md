@@ -155,7 +155,7 @@ its two columns is JIT warmup and noise.
 
 | Median frame at 1280 × 720, full quality, llvmpipe, two runs of 30 frames | Before | Fog off | Fog on |
 | --- | ---: | ---: | ---: |
-| Opening view, nearly all in sight | 300, 333 ms | 333, 300 ms | 317, 283 ms |
+| Opening view, nearly all in sight | 317, 333 ms | 333, 317 ms | 317, 317 ms |
 | Middle of the map, unexplored | 183, 200 ms | 183, 200 ms | 67, 83 ms |
 
 In the opening view the difference is smaller than the spread between equal runs, so the read of the
