@@ -28,7 +28,7 @@ html, body {
 
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 button:disabled { cursor: default; }
 h1, h2, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
