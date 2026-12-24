@@ -229,6 +229,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, canvas:focus-visib
   box-shadow: 0 12px 36px #0008;
 }
 
+.help-panel { width: min(470px, calc(100vw - 24px)); }
+
 .help-panel dl {
   display: grid;
   grid-template-columns: auto 1fr;

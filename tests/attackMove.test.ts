@@ -191,13 +191,15 @@ describe("attack-move", () => {
   });
 
   test("a fight on the way through a gap that Behemoths fill does not end the march", () => {
-    const wall = (id: string, z: number): BuildingState => ({
-      ...turret(20, z), id, kind: "command-center", ownerId: "player", radius: 10_000, attackRadius: 10_000,
-    });
+    // A pass 8 m wide and 16 m long through a mountain across the map.
+    const segments = 110;
+    const row = segments + 1;
+    const mountainMask = Float32Array.from({ length: row ** 2 }, (_, index) =>
+      Math.abs(index % row * 2 - 110) <= 8 && Math.abs(Math.floor(index / row) * 2 - 110) > 4 ? 1 : 0);
     const simulation = new LocalUnitSimulation([
-      ...[0, 5, 10].map((back, index) => unit(`behemoth-${index}`, "behemoth", "player", 5 - back)),
-      unit("enemy", "scout-drone", "enemy", 38),
-    ], [wall("north", -14), wall("south", 14)]);
+      ...[0, 4, 8].map((back, index) => unit(`behemoth-${index}`, "behemoth", "player", -30 - back)),
+      unit("enemy", "scout-drone", "enemy", 14, 0, { health: 420, maxHealth: 420 }),
+    ], [], { size: 220, segments, heights: new Float32Array(row ** 2), mountainMask });
     advance(simulation, "player", 60);
     until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"), 90);
     for (const { position } of owned(simulation, "player")) expect(metresFrom({ position }, 60)).toBeLessThan(6);
