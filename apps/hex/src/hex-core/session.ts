@@ -6,9 +6,8 @@ export interface Snapshot<State> {
   readonly state: State;
 }
 
-/** One applied action: what was done, what happened, and the state afterwards. */
-export interface TurnUpdate<State, Action, Event> {
-  readonly action: Action;
+/** One applied action: what happened, and the state afterwards. Without events, missed actions were caught up on. */
+export interface TurnUpdate<State, Event> {
   readonly events: readonly Event[];
   readonly snapshot: Snapshot<State>;
 }
@@ -24,12 +23,14 @@ export type DispatchResult = { readonly ok: true } | { readonly ok: false; reado
 export interface TurnSession<State, Action, Event> {
   /** The seats this client plays: one online or against an AI, both in hotseat. */
   readonly seats: readonly Seat[];
+  /** Whether actions can be dispatched. A lost connection comes back by itself. */
+  readonly isConnected: boolean;
   getSnapshot(): Snapshot<State>;
   /** What this client may do now; empty while another seat moves. */
   getLegalActions(): Action[];
   dispatch(action: Action): Promise<DispatchResult>;
   /** Updates arrive in version order. Returns the unsubscribe function. */
-  subscribe(listener: (update: TurnUpdate<State, Action, Event>) => void): () => void;
+  subscribe(listener: (update: TurnUpdate<State, Event>) => void): () => void;
   dispose(): void;
 }
 
@@ -50,9 +51,10 @@ export interface LocalTurnSessionOptions<Setup, State, Action, Event> {
  */
 export class LocalTurnSession<Setup, State, Action, Event> implements TurnSession<State, Action, Event> {
   readonly seats: readonly Seat[];
+  readonly isConnected = true;
   private readonly definition: TurnGameDefinition<Setup, State, Action, Event>;
   private readonly agents: ReadonlyMap<Seat, TurnAgent<State, Action>>;
-  private readonly listeners = new Set<(update: TurnUpdate<State, Action, Event>) => void>();
+  private readonly listeners = new Set<(update: TurnUpdate<State, Event>) => void>();
   private snapshot: Snapshot<State>;
 
   constructor({ definition, setup, seats, agents = new Map() }: LocalTurnSessionOptions<Setup, State, Action, Event>) {
@@ -78,7 +80,7 @@ export class LocalTurnSession<Setup, State, Action, Event> implements TurnSessio
     return { ok: true };
   }
 
-  subscribe(listener: (update: TurnUpdate<State, Action, Event>) => void) {
+  subscribe(listener: (update: TurnUpdate<State, Event>) => void) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -98,7 +100,7 @@ export class LocalTurnSession<Setup, State, Action, Event> implements TurnSessio
     const result = this.definition.apply(this.snapshot.state, action);
     if (result.ok) {
       this.snapshot = { version: this.snapshot.version + 1, state: result.state };
-      for (const listener of this.listeners) listener({ action, events: result.events, snapshot: this.snapshot });
+      for (const listener of this.listeners) listener({ events: result.events, snapshot: this.snapshot });
     }
     return result;
   }

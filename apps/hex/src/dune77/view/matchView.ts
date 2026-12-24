@@ -5,7 +5,7 @@ import {
 } from "../../hex-render";
 import { opponentOf } from "../rules";
 import type { PieceKind } from "../pieces";
-import type { GameAction, GameEvent, GameState, Hit, Owner, Piece } from "../state";
+import type { GameEvent, GameState, Hit, Owner, Piece } from "../state";
 import { FIGURES } from "./figures";
 import { BOARD_BOTTOM, BOARD_EXTENT, BOARD_LOOK, boardTile, COLORS, HEX_SIZE } from "./look";
 import type { Models } from "./models";
@@ -18,6 +18,8 @@ export interface MatchViewOptions {
   readonly canvas: HTMLCanvasElement;
   readonly models: Models;
   readonly state: GameState;
+  /** Whose base the view opens on. */
+  readonly home: Owner;
   readonly inset: { readonly top: number; readonly bottom: number };
   readonly onClick: (event: PointerEvent) => void;
   /** Text that rises from a point, such as damage dealt. */
@@ -47,7 +49,7 @@ export class MatchView {
   private readonly stage: PieceStage;
   private readonly onFloat: MatchViewOptions["onFloat"];
 
-  constructor({ canvas, models, state, inset, onClick, onFloat }: MatchViewOptions) {
+  constructor({ canvas, models, state, home, inset, onClick, onFloat }: MatchViewOptions) {
     this.canvas = canvas;
     this.onFloat = onFloat;
     this.board = new HexBoard({
@@ -60,7 +62,7 @@ export class MatchView {
     this.stage = { models, surface: this.board.surface, timeline: this.timeline, effects: this.effects };
     this.scene.add(this.board.mesh, this.scenery.group, this.path.group, this.effects.group);
     this.camera = new TacticalCamera(canvas, { extent: BOARD_EXTENT, inset, minDistance: 15, onClick });
-    this.frameHome(state, 0);
+    this.frameHome(state, home);
     this.camera.snap();
     this.sync(state);
   }
@@ -79,7 +81,7 @@ export class MatchView {
   }
 
   /** Plays what happened, then settles on the resulting state. */
-  async play({ events, snapshot: { state } }: TurnUpdate<GameState, GameAction, GameEvent>, before: GameState) {
+  async play({ events, snapshot: { state } }: TurnUpdate<GameState, GameEvent>, before: GameState) {
     const known = (id: number) => state.pieces.find((piece) => piece.id === id) ?? before.pieces.find((piece) => piece.id === id)!;
     for (const event of events) await this.playEvent(event, state, known);
     this.sync(state);

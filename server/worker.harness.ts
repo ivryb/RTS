@@ -19,8 +19,13 @@ const harness = createTestHarness({
       main: "worker.ts",
       compatibility_date: "2026-08-04",
       assets: { directory: website, binding: "ASSETS", run_worker_first: ["/api/*"] },
-      durable_objects: { bindings: [{ name: "DUNE77_ROOM", class_name: "Dune77Room" }] },
-      migrations: [{ tag: "v1", new_sqlite_classes: ["Dune77Room"] }],
+      durable_objects: {
+        bindings: [
+          { name: "DUNE77_ROOM", class_name: "Dune77Room" },
+          { name: "HEX_ROOM", class_name: "HexRoom" },
+        ],
+      },
+      migrations: [{ tag: "v1", new_sqlite_classes: ["Dune77Room", "HexRoom"] }],
     },
   }],
 });
