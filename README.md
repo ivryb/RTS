@@ -41,13 +41,18 @@ With a mouse or trackpad:
 | `G`, then the ground | Shell that spot with Behemoths. |
 | `Z` `X` `C` `V` | With a Command Center selected, train a Scout Drone, Ghostrunner, Hornet or Behemoth. |
 | `Ctrl`+`1`–`9`, `1`–`9` | Set a control group, select it. Press the number twice to centre the camera on it. |
-| Arrow keys, screen edge, middle drag | Pan. |
+| Arrow keys, screen edge, middle drag | Pan. **Settings → Scroll speed** sets how fast the arrow keys and the edge go. |
 | Wheel | Zoom toward the cursor. |
-| Trackpad | Two fingers pan, a pinch zooms. **Settings → Scrolling** overrides the choice if a mouse is mistaken for a trackpad. |
+| Trackpad | Two fingers pan, a pinch zooms. **Settings → Wheel and trackpad** overrides the choice if a mouse is mistaken for a trackpad. |
 | `Esc` | Cancel the order, close a menu, or deselect. |
 | `P` | Pause and resume, like the Pause button in the top bar. |
 | `N` | Mute and unmute; the volume is in Settings. |
 | `R` | Restart. In the middle of a match it asks first. |
+| `F` | Enter and leave full screen, like the button at the right end of the top bar. |
+
+Edge scrolling works best in full screen, where the mouse cannot leave the game. In a window the view scrolls near each edge, and once the mouse slips out through the left, right or bottom edge it glides to a stop within a second; through the top, where the browser's toolbar is, it stops at once.
+
+In full screen `Esc` still cancels orders, and holding it leaves full screen. That needs Chrome, Edge, Safari 26.4 or Firefox 151, or newer; in older versions of Safari and Firefox a single press leaves full screen, so cancel with the **Cancel** button there. iPhones have no full screen for web pages, so the button is not shown.
 
 On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm; Attack on the ground advances and fights on the way. An armed order also takes a tap on the minimap.
 

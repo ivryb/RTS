@@ -10,18 +10,30 @@ const WHEEL_GESTURE_GAP_MS = 200;
 /** `WheelEvent.DOM_DELTA_PIXEL`, which does not exist outside a browser. */
 const PIXEL_MODE = 0;
 
-/** The arrow keys' speed, and the screen edge's at full push, in metres a second at zoom 1. */
-const PAN_SPEED = 34;
-/** How close to the edge of the map view a mouse pans it, in CSS pixels. */
-const EDGE_BAND = 24;
-/** Over the HUD only the very edge of the window pans, so reaching for a button never does. */
+/** The arrow keys' speed, and the screen edge's at full push, in metres a second at zoom 1 and 100 %. */
+const PAN_SPEED = 75;
+/** How close to the edge of the map view a mouse pans it, in CSS pixels, */
+const EDGE_BAND = 32;
+/** and how close it pans at full speed: in a window nothing stops the mouse at the edge itself. */
+const EDGE_FULL = 8;
+/** Over the HUD only the very edge of the window pans. */
 const HUD_EDGE_BAND = 2;
-/** The bar across the top covers that edge, so the band starts below it. */
+/** The bar across the top covers that edge, so there the band starts below it. */
 const TOP_BAR_HEIGHT = 46;
+/** A mouse on its way to a button crosses the edge in less time than this, so it does not move the view. */
+const EDGE_DELAY_MS = 150;
+const EDGE_RAMP_MS = 150;
+/** How long the push takes to fade once the mouse has slipped out of the window. */
+const EDGE_COAST_MS = 800;
 
-/** How hard the screen edge pushes the view, eased from 0 at the band's inner side to 1 at the edge. */
+/** How hard the screen edge pushes the view, eased from 0 at the band's inner side to 1 near the edge. */
 export const edgePush = (distance: number, band: number) =>
-  1 - THREE.MathUtils.smoothstep(distance, 0, band);
+  1 - THREE.MathUtils.smoothstep(distance, Math.min(EDGE_FULL, band / 2), band);
+
+/** How much of that push counts, `held` ms after it began and `outside` ms after the mouse left the window. */
+export const edgeStrength = (held: number, outside: number) =>
+  THREE.MathUtils.smoothstep(held, EDGE_DELAY_MS, EDGE_DELAY_MS + EDGE_RAMP_MS)
+  * (1 - THREE.MathUtils.smoothstep(outside, 0, EDGE_COAST_MS));
 
 /** What an unmodified wheel event does. `auto` zooms with a mouse wheel and pans with a trackpad. */
 export const SCROLL_MODES = ["auto", "zoom", "pan"] as const;
@@ -52,6 +64,8 @@ export const isMouseWheel = (
 export class MapCamera {
   readonly camera = new THREE.OrthographicCamera();
   scrollMode: ScrollMode = "auto";
+  /** In percent of `PAN_SPEED`, for the arrow keys and the screen's edge. */
+  scrollSpeed = 100;
   /** Whether one finger pans the map right now. Two fingers always pan and zoom. */
   oneFingerPans = () => true;
 
@@ -66,6 +80,11 @@ export class MapCamera {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   /** Where a mouse at the screen's edge pushes the view, right and up the screen. */
   private readonly edge = new THREE.Vector2();
+  /** When that push began, and when the mouse left the window with it, if it did. */
+  private edgeSince = 0;
+  private edgeLeft = Infinity;
+  /** The mouse is over the page with no button held, so leaving the window means scrolling past its edge. */
+  private mouseFree = false;
   private terrain?: TerrainSurface;
   private wheelIsMouse = true;
   private lastWheel = -Infinity;
@@ -84,10 +103,12 @@ export class MapCamera {
 
   update(deltaSeconds: number) {
     const held = (code: string) => Number(this.keys.has(code));
-    const right = THREE.MathUtils.clamp(held("ArrowRight") - held("ArrowLeft") + this.edge.x, -1, 1);
-    const up = THREE.MathUtils.clamp(held("ArrowUp") - held("ArrowDown") + this.edge.y, -1, 1);
+    const now = performance.now();
+    const edge = edgeStrength(now - this.edgeSince, now - this.edgeLeft);
+    const right = THREE.MathUtils.clamp(held("ArrowRight") - held("ArrowLeft") + this.edge.x * edge, -1, 1);
+    const up = THREE.MathUtils.clamp(held("ArrowUp") - held("ArrowDown") + this.edge.y * edge, -1, 1);
     if (!right && !up) return;
-    const distance = (PAN_SPEED / this.camera.zoom) * deltaSeconds;
+    const distance = (PAN_SPEED * this.scrollSpeed / 100 / this.camera.zoom) * deltaSeconds;
     this.pan(right * distance, up * distance);
   }
 
@@ -186,12 +207,17 @@ export class MapCamera {
     }
     const letGo = () => {
       this.keys.clear();
-      this.edge.set(0, 0);
+      this.mouseFree = false;
+      this.push(0, 0);
     };
     window.addEventListener("blur", letGo);
     document.addEventListener("visibilitychange", letGo);
-    document.documentElement.addEventListener("pointerleave", () => this.edge.set(0, 0));
-    window.addEventListener("resize", this.resize);
+    document.documentElement.addEventListener("pointerleave", this.leaveWindow);
+    window.addEventListener("resize", () => {
+      this.resize();
+      // Leaving full screen moves the edge away from under the mouse, which may now be outside.
+      this.push(0, 0);
+    });
   }
 
   private onPointerMove = (event: PointerEvent) => {
@@ -208,18 +234,45 @@ export class MapCamera {
   };
 
   private pushAtEdge = (event: PointerEvent) => {
-    this.edge.set(0, 0);
-    // A held button is a drag, whose start must stay where it is on the screen.
-    if (event.pointerType !== "mouse" || event.buttons
-      || !(event.target instanceof Element) || event.target.closest("dialog")) return;
     const { clientX: x, clientY: y } = event;
-    const overMap = event.target === this.canvas;
-    const band = overMap ? EDGE_BAND : HUD_EDGE_BAND;
-    this.edge.set(
-      edgePush(window.innerWidth - 1 - x, band) - edgePush(x, band),
-      edgePush(overMap ? y - TOP_BAR_HEIGHT : y, band) - edgePush(window.innerHeight - 1 - y, band),
-    );
+    // A held button is a drag, whose start must stay where it is on the screen; a drag that ends outside
+    // the window is none of the edge's business either. Over a window in the background the mouse is on
+    // its way through.
+    this.mouseFree = event.pointerType === "mouse" && !event.buttons && document.hasFocus()
+      && x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight
+      && !document.querySelector("dialog[open]");
+    if (!this.mouseFree) return this.push(0, 0);
+    if (event.target === this.canvas) this.pushFrom(x, y, EDGE_BAND, TOP_BAR_HEIGHT);
+    else this.pushFrom(x, y, HUD_EDGE_BAND);
   };
+
+  /**
+   * In a window the mouse slips out while it scrolls, or crosses the whole band between two events. The
+   * push then fades out instead of stopping dead. Above a window is the browser's toolbar, where the
+   * player is going on purpose; above a full screen there is at most the menu bar of macOS.
+   */
+  private leaveWindow = (event: PointerEvent) => {
+    const { clientX: x, clientY: y } = event;
+    const scrolling = this.mouseFree && (y > 0 || document.fullscreenElement);
+    this.mouseFree = false;
+    if (!scrolling) return this.push(0, 0);
+    // Leaving inside the page, for a list the browser opened over it, is not near any edge and pushes nothing.
+    this.pushFrom(x, y, HUD_EDGE_BAND);
+    this.edgeLeft = performance.now();
+  };
+
+  private pushFrom(x: number, y: number, band: number, top = 0) {
+    this.push(
+      edgePush(window.innerWidth - 1 - x, band) - edgePush(x, band),
+      edgePush(y - top, band) - edgePush(window.innerHeight - 1 - y, band),
+    );
+  }
+
+  private push(right: number, up: number) {
+    if (!this.edge.lengthSq()) this.edgeSince = performance.now();
+    this.edge.set(right, up);
+    this.edgeLeft = Infinity;
+  }
 
   /** The middle of the held pointers and how far apart the first two are; 0 for a single one. */
   private pointerSpan() {

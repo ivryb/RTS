@@ -216,6 +216,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, canvas:focus-visib
   display: none;
 }
 
+.bar-button[data-fullscreen] svg { display: block; }
+
 .settings-panel, .help-panel {
   position: absolute;
   top: calc(100% + 12px);
@@ -265,11 +267,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible, canvas:focus-visib
 
 .sound-setting #mute-sound[aria-pressed=true] { color: var(--attack-color); }
 .sound-setting svg { width: 20px; height: 20px; }
-.sound-setting output { width: 5ch; color: #b5b5b5; font-variant-numeric: tabular-nums; text-align: right; }
+.setting output { width: 5ch; color: #b5b5b5; font-variant-numeric: tabular-nums; text-align: right; }
 .sound-setting:has([aria-pressed=true]) #sound-volume { opacity: .45; }
 
 /* The track is drawn 4 px tall in the middle of a control tall enough to grab. */
-#sound-volume {
+.setting input[type=range] {
   appearance: none;
   flex: 0 1 118px;
   min-width: 0;
@@ -281,8 +283,14 @@ button:focus-visible, a:focus-visible, summary:focus-visible, canvas:focus-visib
   touch-action: none;
 }
 
-#sound-volume::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
-#sound-volume::-moz-range-thumb { width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
+.setting input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
+.setting input[type=range]::-moz-range-thumb { width: 12px; height: 20px; background: #e3e3df; border: 0; border-radius: 1px; }
+
+#scroll-speed { margin-left: auto; }
+
+/* The narrowest phones have no room for it in the bar. */
+.narrow-fullscreen { display: none; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-bottom: 14px; }
+.narrow-fullscreen svg { width: 20px; height: 20px; }
 
 .settings-actions {
   display: grid;
@@ -910,6 +918,20 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
   font-size: 13px;
 }
 
+.multiplayer .corner-fullscreen {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: #bbb;
+}
+
+.multiplayer .corner-fullscreen svg { width: 20px; height: 20px; }
 .multiplayer::backdrop { background: #0008; }
 .multiplayer h2 { margin: 0; font-size: 24px; font-weight: 500; }
 .multiplayer h2 + p { margin: 6px 0 0; color: #bbb; line-height: 1.5; }
@@ -1025,7 +1047,7 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
     min-height: 44px;
   }
   .sound-setting #mute-sound { width: 44px; height: 44px; }
-  #sound-volume { height: 44px; }
+  .setting input[type=range] { height: 44px; }
 }
 
 @media (pointer: coarse) {
@@ -1047,6 +1069,14 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
   .action-grid [data-deselect] { display: none; }
 }
 
+/* Too narrow for a word beside every icon in the bar. */
+@media (max-width: 820px) {
+  .match-bar summary span, .bar-button span, .titanium-label, .force-count {
+    display: none;
+  }
+  .match-status { gap: 6px; }
+}
+
 @media (max-width: 700px) {
   :root {
     --map-size: 152px;
@@ -1055,10 +1085,6 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
     font-size: 14px;
     letter-spacing: .08em;
   }
-  .match-bar summary span, .bar-button span, .titanium-label, .force-count {
-    display: none;
-  }
-  .match-status { gap: 6px; }
   .match-bar details { position: static; }
   .settings-panel, .help-panel {
     top: 54px;
@@ -1130,9 +1156,14 @@ body[data-match=multiplayer] .skirmish-only, body:not([data-match=multiplayer]) 
 }
 
 /* Too narrow for the name beside every button of a skirmish. */
-@media (max-width: 430px) {
+@media (max-width: 520px) {
   body:not([data-match=multiplayer]) .wordmark { display: none; }
   body:not([data-match=multiplayer]) #open-multiplayer { border-left: 0; margin-left: -8px; }
+}
+
+@media (max-width: 430px) {
+  .bar-button[data-fullscreen] { display: none; }
+  .narrow-fullscreen { display: flex; }
 }
 
 /* A phone on its side: the bar and the panels are all the height there is. */

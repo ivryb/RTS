@@ -104,6 +104,8 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 - Move, attack-move and rally orders also work on the minimap.
 - `A`, `B`, `M`, and `S` select attack, build, move, and stop actions; `Z`, `X`, `C`, and `V` train units.
 - Arrow keys, the screen edge, a middle drag, and two fingers move the view. No letter does, so letters are free for orders.
+- One Scroll speed setting covers the arrow keys and the screen edge. At 100 % the default view crosses the 381-metre skirmish map in 6.6 seconds.
+- `F` and a button in the top bar enter and leave full screen. `Esc` keeps cancelling orders there; holding it leaves full screen.
 - `P` pauses.
 - Selection rings, range boundaries, health bars, projectiles, and animations present authoritative state without deciding outcomes.
 

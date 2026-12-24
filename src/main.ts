@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sound } from "./audio";
 import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
+import { bindFullscreen } from "./fullscreen";
 import { hudIcon } from "./hudIcons";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
 import { showMatchOutcome, type ShownOutcome } from "./matchOutcome";
@@ -46,6 +47,8 @@ const restartConfirm = document.querySelector<HTMLDialogElement>("#restart-confi
 const menus = [...document.querySelectorAll<HTMLDetailsElement>(".match-bar details")];
 const helpMenu = document.querySelector<HTMLDetailsElement>(".help")!;
 const scrollMode = document.querySelector<HTMLSelectElement>("#scroll-mode")!;
+const scrollSpeed = document.querySelector<HTMLInputElement>("#scroll-speed")!;
+const scrollSpeedLevel = document.querySelector<HTMLOutputElement>("#scroll-speed-level")!;
 const muteButton = document.querySelector<HTMLButtonElement>("#mute-sound")!;
 const soundVolume = document.querySelector<HTMLInputElement>("#sound-volume")!;
 const soundLevel = document.querySelector<HTMLOutputElement>("#sound-level")!;
@@ -325,16 +328,36 @@ document.querySelector(".help summary")!.prepend(hudIcon("help"));
 document.querySelector(".settings summary")!.prepend(hudIcon("settings"));
 
 // The browser may refuse storage, in private windows for example; the choice then lasts for the visit.
+const recall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* See above. */ } };
+
 const SCROLL_MODE_KEY = "dune77.scroll-mode";
 const setScrollMode = (value: string | null) => {
   mapCamera.scrollMode = SCROLL_MODES.find((mode) => mode === value) ?? "auto";
   scrollMode.value = mapCamera.scrollMode;
 };
-try { setScrollMode(localStorage.getItem(SCROLL_MODE_KEY)); } catch { setScrollMode(null); }
+setScrollMode(recall(SCROLL_MODE_KEY));
 scrollMode.addEventListener("change", () => {
   setScrollMode(scrollMode.value);
-  try { localStorage.setItem(SCROLL_MODE_KEY, scrollMode.value); } catch { /* See above. */ }
+  remember(SCROLL_MODE_KEY, scrollMode.value);
 });
+
+const SCROLL_SPEED_KEY = "dune77.scroll-speed";
+const applyScrollSpeed = () => {
+  const { min, max, valueAsNumber: percent } = scrollSpeed;
+  mapCamera.scrollSpeed = percent;
+  scrollSpeed.style.setProperty("--level", `${(percent - +min) / (+max - +min) * 100}%`);
+  scrollSpeedLevel.value = `${percent}%`;
+};
+// The slider holds the default, and keeps whatever was stored within its range.
+scrollSpeed.value = recall(SCROLL_SPEED_KEY) ?? scrollSpeed.defaultValue;
+applyScrollSpeed();
+scrollSpeed.addEventListener("input", () => {
+  applyScrollSpeed();
+  remember(SCROLL_SPEED_KEY, scrollSpeed.value);
+});
+
+const toggleFullscreen = bindFullscreen();
 
 // A finger only counts as a gesture once it lifts, a mouse as soon as it presses.
 for (const gesture of ["pointerdown", "pointerup", "keydown"] as const) {
@@ -391,6 +414,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "?") helpMenu.open = !helpMenu.open;
   if (event.code === "KeyP") togglePause();
   if (event.code === "KeyN") toggleMute();
+  if (event.code === "KeyF") toggleFullscreen();
   if (event.code === "KeyR" && !pauseMenu.open) requestRestart();
   // The browser closes the open dialog itself.
   if (event.code === "Escape" && !document.querySelector("dialog[open]") && !closeMenus()) unitInput.deselect();

@@ -6,6 +6,7 @@ import { UnitSystem } from "../../src/unitSystem";
 import { UNIT_CATALOG } from "../../src/unitCatalog";
 import { generateMap } from "../../src/map";
 import { MapCamera } from "../../src/camera";
+import { bindFullscreen } from "../../src/fullscreen";
 import { showMatchOutcome } from "../../src/matchOutcome";
 import { TacticalMap } from "../../src/tacticalMap";
 import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "../../src/uiColors";
@@ -21,6 +22,7 @@ document.documentElement.style.setProperty("--attack-color", cssColor(UI_ATTACK_
 document.documentElement.style.setProperty("--ore-color", cssColor(UI_ORE_COLOR));
 // The background is intentionally cheap; production HUD markup and styles are unchanged.
 document.head.insertAdjacentHTML("beforeend", `<style>body{background:#91623a}#game{background:radial-gradient(ellipse at 65% 25%,#d5a16350,transparent 70%),repeating-linear-gradient(165deg,#ffffff03 0 2px,transparent 2px 7px)}.review-note{position:fixed;top:110px;left:22px;color:#fff9;font:12px system-ui;pointer-events:none}</style>`);
+bindFullscreen();
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const world = new THREE.Group();
 const map = generateMap(77);
