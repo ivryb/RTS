@@ -217,6 +217,22 @@ describe("what a player remembers", () => {
     expect(simulation.viewOf("me").buildings).toEqual([]);
   });
 
+  test("attackers already on their way when it is destroyed go there too", () => {
+    const { simulation, order, run, unit: find } = match(
+      [unit("soldier", "ghostrunner", "me", 0, 0), unit("rogue", "ghostrunner", "third", 6, 100), unit("rogue-2", "ghostrunner", "third", 9, 100)],
+      [turret("wall", "foe", 0, 15, 30)],
+    );
+    order({ type: "move", unitIds: ["soldier"], target: toSimPoint(0, -110) });
+    run(15);
+    order({ type: "attack-move", unitIds: ["rogue", "rogue-2"], target: toSimPoint(6, 19) }, "third");
+    run(9);
+    expect(order({ type: "attack", unitIds: ["soldier"], targetId: "wall" })).toBe(true);
+    while (simulation.buildingSnapshot().length && simulation.currentTick < 1_000) simulation.step();
+    expect(simulation.viewOf("me").buildings).toMatchObject([{ id: "wall" }]);
+    run(1);
+    expect(find("soldier")).toMatchObject({ order: "attack-move", moving: true });
+  });
+
   test("ore is known once found, with the amount it had then", () => {
     const { simulation, order, run } = match(
       [
@@ -294,6 +310,14 @@ describe("the computer opponent in the fog", () => {
     const nearBase = simulation.snapshot().filter(({ ownerId, position }) => ownerId === ENEMY_PLAYER_ID
       && Math.hypot(position.x - base.position.x, position.z - base.position.z) < 60_000);
     expect(nearBase.map(({ kind }) => kind)).toEqual(["scout-drone"]);
+    // Its army does not run to the explorer's help. A new player gets time to build up before the first wave.
+    const soldiers = () => simulation.snapshot().filter(({ ownerId, attackDamage }) => ownerId === ENEMY_PLAYER_ID && attackDamage);
+    while (simulation.currentTick < 200 * 10) {
+      simulation.step();
+      if (simulation.currentTick % 50) continue;
+      expect(Math.min(...soldiers().map(({ position }) =>
+        Math.hypot(position.x - base.position.x, position.z - base.position.z)))).toBeGreaterThan(90_000);
+    }
     while (!simulation.matchResult && simulation.currentTick < 12 * 600) simulation.step();
     expect(simulation.matchResult).toMatchObject({ winnerId: ENEMY_PLAYER_ID });
   }, 60_000);
