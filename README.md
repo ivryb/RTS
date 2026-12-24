@@ -34,8 +34,11 @@ With a mouse or trackpad:
 | --- | --- |
 | Click, drag | Select, box-select. Hold Shift to add to the selection. |
 | Double-click a unit | Select every friendly unit of its kind in view. |
-| Right-click | Move, attack, mine ore with Scouts or resume construction. With a Command Center selected, set its rally point. |
-| `A` `M` `S` `B` | Attack, Move, Stop, Build (then `T` Turret or `C` Command Center). |
+| Right-click | Move, attack, mine ore with Scouts or resume construction. With a Command Center selected, set its rally point; on ore, new Scouts start mining it on their own. Works on the minimap too, except on an enemy. |
+| `A`, then the ground | Advance there and fight every enemy on the way. On the minimap too. |
+| `A`, then an enemy | Attack that enemy only. |
+| `M` `S` `B` | Move, Stop, Build (then `T` Turret or `C` Command Center). |
+| `G`, then the ground | Shell that spot with Behemoths. |
 | `Z` `X` `C` `V` | With a Command Center selected, train a Scout Drone, Ghostrunner, Hornet or Behemoth. |
 | `Ctrl`+`1`–`9`, `1`–`9` | Set a control group, select it. Press the number twice to centre the camera on it. |
 | Arrow keys, screen edge, middle drag | Pan. |
@@ -46,7 +49,7 @@ With a mouse or trackpad:
 | `N` | Mute and unmute; the volume is in Settings. |
 | `R` | Restart. In the middle of a match it asks first. |
 
-On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm.
+On a tablet or phone, tap to select. With units selected, tap the ground to move, an enemy to attack, a Titanium Deposit to mine, or an unfinished building to resume it. One finger drags the map and two fingers pan and zoom; **Box select** makes one finger draw a selection box instead. After Build, Move, Attack or Set rally point, touch the map to aim and lift to confirm; Attack on the ground advances and fights on the way. An armed order also takes a tap on the minimap.
 
 Select the starting Scout and right-click a Titanium Deposit to begin harvesting; the minimap marks every deposit with a triangle. Loaded Scouts automatically deliver to the nearest reachable completed friendly Command Center. Build another Command Center near fresh ore to shorten later trips. The Titanium counter in the top bar is what you can spend.
 

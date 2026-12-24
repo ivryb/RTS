@@ -119,6 +119,7 @@ describe("commands from the network", () => {
   const target = { x: 1, z: -2 };
   const valid: PlayerCommand[] = [
     { type: "move", unitIds, target },
+    { type: "attack-move", unitIds, target },
     { type: "attack", unitIds, targetId: "b" },
     { type: "attack-ground", unitIds, target },
     { type: "stop", unitIds },
@@ -128,6 +129,7 @@ describe("commands from the network", () => {
     { type: "train", buildingId: "b", kind: "behemoth" },
     { type: "cancel-training", buildingId: "b", itemId: "i" },
     { type: "set-rally-point", buildingId: "b", target },
+    { type: "set-rally-point", buildingId: "b", target: { depositId: "d" } },
   ];
 
   test.each(valid.map((command) => [command.type, command] as const))("%s is accepted", (_, command) => {
@@ -155,6 +157,7 @@ describe("commands from the network", () => {
     ["unit ids that are not text", { type: "stop", unitIds: ["a", 2] }],
     ["too many units", { type: "stop", unitIds: Array.from({ length: 401 }, (_, index) => `u${index}`) }],
     ["a huge id", { type: "attack", unitIds, targetId: "x".repeat(65) }],
+    ["a rally onto a deposit whose id is no text", { type: "set-rally-point", buildingId: "b", target: { depositId: 2 } }],
     ["an unknown unit kind", { type: "train", buildingId: "b", kind: "toString" }],
     ["an unknown building kind", { type: "build", unitIds, kind: "wall", target, rotation: 0 }],
   ])("%s is refused", (_, input) => {
@@ -231,6 +234,44 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   const attacking = () => soldiers.find((id) => match.view(0).units[id]?.attacking);
   for (let tick = 0; tick < 600 && !attacking(); tick += 1) match.step();
   expect(match.view(1).units[attacking()!]).toMatchObject({ target: match.view(0).units[attacking()!]!.target });
+  match.dispose();
+}, 30_000);
+
+test("both seats attack-move and rally onto ore, and neither sees where the other is headed", async () => {
+  const match = await startMatch(1);
+  const [ana, bo] = [match.view(0), match.view(1)];
+  const base = ana.buildings["player-1-command-center"]!;
+  const ore = Object.values(ana.titaniumDeposits).sort((a, b) =>
+    Math.hypot(a.position.x - base.position.x, a.position.z - base.position.z)
+    - Math.hypot(b.position.x - base.position.x, b.position.z - base.position.z))[0]!;
+  const armies = [unitIdsOf(ana, "player-1").slice(1), unitIdsOf(bo, "player-2").slice(1)];
+  const meeting = { x: 0, z: 0 };
+  for (const seat of [0, 1] as const) {
+    expect(match.apply(seat, { type: "attack-move", unitIds: armies[seat]!, target: meeting }, "advance")).toEqual({ ok: true });
+  }
+  expect(match.apply(0, { type: "set-rally-point", buildingId: base.id, target: { depositId: ore.id } }, "rally")).toEqual({ ok: true });
+  expect(match.apply(0, { type: "train", buildingId: base.id, kind: "scout-drone" }, "train")).toEqual({ ok: true });
+  match.step();
+  const soldier = armies[0]![0]!;
+  expect(match.view(0).units[soldier]).toMatchObject({ order: "attack-move", attackMoveTarget: expect.any(Object) });
+  expect(match.view(0).buildings[base.id]!.rallyPoint).toEqual({ ...ore.position, depositId: ore.id });
+  expect(match.view(1).units[soldier]).toMatchObject({ order: "attack-move", moving: true });
+  expect(match.view(1).units[soldier]).not.toHaveProperty("attackMoveTarget");
+  expect(JSON.stringify(match.view(1).buildings[base.id])).not.toContain(ore.id);
+
+  const fights = new Set<string>();
+  const recruit = () => Object.values(match.view(0).units).find(({ id, kind }) =>
+    kind === "scout-drone" && !ana.units[id] && id.startsWith("player-1"));
+  let mined = false;
+  for (let tick = 0; tick < 900 && !(mined && fights.size === 2); tick += 1) {
+    match.step();
+    for (const { event } of match.drainEvents()) {
+      if (event.type === "damage" && event.target === "unit") fights.add(event.attackerId.slice(0, 8));
+    }
+    mined ||= recruit()?.harvest?.phase === "extracting";
+  }
+  expect([...fights].sort()).toEqual(["player-1", "player-2"]);
+  expect(recruit()?.harvest).toMatchObject({ depositId: ore.id });
   match.dispose();
 }, 30_000);
 

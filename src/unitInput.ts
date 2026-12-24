@@ -16,8 +16,9 @@ import { MAX_SCOUT_DRONES, TRAINING_SECONDS, type TrainingBlocker } from "./sim/
 import { UNIT_DEFINITIONS } from "./sim/unitDefinitions";
 import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
-type TargetMode = ActionTargetMode | "attack-any" | "rally";
-type AttackTargetMode = Exclude<TargetMode, "move" | "rally">;
+type TargetMode = ActionTargetMode | "rally";
+type AttackTargetMode = Exclude<ActionTargetMode, "move">;
+type GroundPoint = { x: number; z: number };
 /** What one finger dragging over the map does. */
 type TouchDrag = "pan" | "box-select";
 const DEFAULT_TOUCH_DRAG: TouchDrag = "pan";
@@ -29,22 +30,27 @@ const CLICK_SLOP = { mouse: 5, touch: 12 };
 
 interface ScreenBox { left: number; right: number; top: number; bottom: number }
 
-type AttackCommander = Pick<UnitSystem, "attackSelected" | "attackGroundSelected">;
+type AttackCommander = Pick<UnitSystem, "attackSelected" | "attackMoveSelected" | "attackGroundSelected">;
 
+/**
+ * Attack on an enemy goes for that enemy, with Behemoths shelling the ground it stands on. Attack on
+ * the ground is an attack-move. Attack ground shells the spot itself, whatever stands there.
+ */
 export function resolveAttackTarget(
   system: AttackCommander,
   mode: AttackTargetMode,
-  buildingId?: string,
-  point?: { x: number; z: number },
+  targetId?: string,
+  point?: GroundPoint,
 ) {
-  let issued = false;
-  if ((mode === "attack" || mode === "attack-any") && buildingId) {
-    issued = system.attackSelected(buildingId) || issued;
+  if (mode === "attack" && targetId) {
+    const attacked = system.attackSelected(targetId);
+    const shelled = point ? system.attackGroundSelected(point.x, point.z) : false;
+    return attacked || shelled;
   }
-  if ((mode === "attack-ground" || mode === "attack-any") && point) {
-    issued = system.attackGroundSelected(point.x, point.z) || issued;
-  }
-  return issued;
+  if (!point) return false;
+  return mode === "attack"
+    ? system.attackMoveSelected(point.x, point.z)
+    : system.attackGroundSelected(point.x, point.z);
 }
 
 /** Tells the player what a unit or building waits for. */
@@ -164,7 +170,7 @@ export class UnitInput {
     };
     this.rallyButton = panel.querySelector("[data-set-rally]")!;
     this.rallyButton.prepend(hudIcon("rally"));
-    this.rallyButton.title = "Set rally point · Right-click the ground";
+    this.rallyButton.title = "Set rally point · Right-click the ground, or ore to mine it";
     this.cancelButton = panel.querySelector("[data-cancel]")!;
     this.cancelButton.prepend(hudIcon("cancel"));
     this.cancelButton.addEventListener("click", () => this.cancelOrder());
@@ -410,7 +416,7 @@ export class UnitInput {
     if (this.targetMode && (this.targetMode === "rally" ? !commandCenter : !commandable.length)) {
       this.setTargetMode();
     }
-    this.buttons.attack.hidden = !attacks.has("direct");
+    this.buttons.attack.hidden = !attacks.has("direct") && !attacks.has("ground");
     this.buttons["attack-ground"].hidden = !attacks.has("ground");
     this.buttons.move.hidden = commandable.length === 0;
     this.buttons.stop.hidden = commandable.length === 0;
@@ -492,8 +498,10 @@ export class UnitInput {
       ? this.targetMode === "move"
         ? "Choose a destination"
         : this.targetMode === "rally"
-          ? "Choose a terrain rally point"
-          : "Choose a target"
+          ? "Choose a rally point or ore"
+          : this.targetMode === "attack"
+            ? "Choose an enemy, or ground to advance to"
+            : "Choose ground to shell"
       : units.length && !commandable.length
         ? "Enemy units"
       : attacking
@@ -562,11 +570,12 @@ export class UnitInput {
     }
     if (this.buildMenuOpen && event.code === "KeyT") this.setPlacementKind("turret");
     if (this.buildMenuOpen && event.code === "KeyC") this.setPlacementKind("command-center");
-    if (event.code === UNIT_ACTIONS.attack.hotkey) {
-      const attacks = new Set(system.selectedCommandableUnits().map((unit) => UNIT_CATALOG[unit.kind].attack));
-      if (attacks.has("direct") && attacks.has("ground")) this.setTargetMode("attack-any");
-      else if (attacks.has("direct")) this.setTargetMode("attack");
-      else if (attacks.has("ground")) this.setTargetMode("attack-ground");
+    const attacks = new Set(system.selectedCommandableUnits().map((unit) => UNIT_CATALOG[unit.kind].attack));
+    if (event.code === UNIT_ACTIONS.attack.hotkey && (attacks.has("direct") || attacks.has("ground"))) {
+      this.setTargetMode("attack");
+    }
+    if (event.code === UNIT_ACTIONS["attack-ground"].hotkey && attacks.has("ground")) {
+      this.setTargetMode("attack-ground");
     }
   };
 
@@ -687,7 +696,7 @@ export class UnitInput {
     if (!system) return;
     const { clientX, clientY } = event;
     if (system.selectedCommandCenter()) {
-      const point = this.groundPoint(clientX, clientY);
+      const point = this.destination(system, clientX, clientY);
       if (point) system.setRallyPointSelected(point.x, point.z);
     } else if (system.selectedCommandableUnits().length) {
       const id = selectableEntityId(this.pick(system.selectables, clientX, clientY)?.object);
@@ -704,12 +713,38 @@ export class UnitInput {
     const target = this.pickAttackTarget(system, clientX, clientY);
     // A tapped friendly unit is selected, even when an enemy stands behind it.
     if (!target || this.touching && target.id !== id) return false;
-    return resolveAttackTarget(system, "attack-any", target.id, this.groundPoint(clientX, clientY));
+    return resolveAttackTarget(system, "attack", target.id, this.groundPoint(clientX, clientY));
   }
 
   private moveTo(clientX: number, clientY: number) {
-    const point = this.groundPoint(clientX, clientY);
-    return Boolean(point && this.unitSystem()?.moveSelected(point.x, point.z));
+    const system = this.unitSystem();
+    const point = system && this.destination(system, clientX, clientY);
+    return Boolean(point && system.moveSelected(point.x, point.z));
+  }
+
+  /** Where an order to go somewhere points: at the ore under the pointer, or else at the ground there. */
+  private destination(system: UnitSystem, clientX: number, clientY: number): GroundPoint | undefined {
+    const id = selectableEntityId(this.pick(system.selectables, clientX, clientY)?.object);
+    return id && system.depositCentre(id) || this.groundPoint(clientX, clientY);
+  }
+
+  /** Gives the order a right click on this point of the map would, without a view of what stands there. */
+  orderAt({ x, z }: GroundPoint) {
+    if (this.matchResolved()) return;
+    this.cancelOrder();
+    const system = this.unitSystem();
+    if (!system) return;
+    const deposit = system.depositAt(x, z);
+    if (system.selectedCommandCenter()) system.setRallyPointSelected(x, z);
+    else if (!deposit || !system.gatherSelected(deposit.id)) system.moveSelected(x, z);
+    this.update();
+  }
+
+  /** Gives the armed order at this point of the map; false when no order waits for a target. */
+  issueAt(point: GroundPoint) {
+    if (this.matchResolved() || !this.targetMode) return false;
+    this.issue(this.targetMode, point);
+    return true;
   }
 
   private train(kind: UnitKind) {
@@ -797,14 +832,22 @@ export class UnitInput {
     const system = this.unitSystem();
     const mode = this.targetMode;
     if (!system || !mode) return;
-    const building = this.pickAttackTarget(system, clientX, clientY);
-    // Ground attacks always use terrain, even when the ray also hits an enemy.
-    const point = this.groundPoint(clientX, clientY);
-    if (mode === "move" && point) system.moveSelected(point.x, point.z);
-    if (mode === "rally" && point) system.setRallyPointSelected(point.x, point.z);
-    if (mode !== "move" && mode !== "rally") {
-      resolveAttackTarget(system, mode, building?.id, point);
-    }
+    const target = mode === "attack" ? this.pickAttackTarget(system, clientX, clientY) : undefined;
+    // Shells always aim at the terrain, even when the ray also hits an enemy or ore.
+    const point = target || mode === "attack-ground"
+      ? this.groundPoint(clientX, clientY)
+      : this.destination(system, clientX, clientY);
+    this.issue(mode, point, target?.id);
+  }
+
+  private issue(mode: TargetMode, point?: GroundPoint, targetId?: string) {
+    const system = this.unitSystem();
+    if (!system) return;
+    if (mode === "move") {
+      if (point) system.moveSelected(point.x, point.z);
+    } else if (mode === "rally") {
+      if (point) system.setRallyPointSelected(point.x, point.z);
+    } else resolveAttackTarget(system, mode, targetId, point);
     this.setTargetMode();
     this.update();
   }
@@ -893,8 +936,7 @@ export class UnitInput {
     this.canvas.classList.toggle("is-attacking", Boolean(mode?.startsWith("attack")));
     this.canvas.classList.toggle("is-targeting", Boolean(mode));
     this.buttons && Object.entries(this.buttons).forEach(([action, button]) => {
-      const active = mode === action || mode === "attack-any" && action.includes("attack");
-      button.setAttribute("aria-pressed", String(active));
+      button.setAttribute("aria-pressed", String(mode === action));
     });
     this.rallyButton?.setAttribute("aria-pressed", String(mode === "rally"));
     this.showAttackGroundPreview();
@@ -907,8 +949,7 @@ export class UnitInput {
   }
 
   private showAttackGroundPreview() {
-    if (!this.pointerInside
-      || this.targetMode !== "attack-ground" && this.targetMode !== "attack-any") return;
+    if (!this.pointerInside || this.targetMode !== "attack-ground") return;
     const point = this.groundPoint(this.lastPointerX, this.lastPointerY);
     if (point) this.unitSystem()?.previewAttackGround(point.x, point.z);
     else this.unitSystem()?.hideAttackGroundPreview();

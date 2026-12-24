@@ -10,7 +10,7 @@ export const UNIT_ACTIONS: Record<UnitActionId, {
   move: { hotkey: "KeyM", target: "move" },
   stop: { hotkey: "KeyS" },
   attack: { hotkey: "KeyA", target: "attack" },
-  "attack-ground": { hotkey: "KeyA", target: "attack-ground" },
+  "attack-ground": { hotkey: "KeyG", target: "attack-ground" },
   build: { hotkey: "KeyB" },
 };
 

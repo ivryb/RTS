@@ -59,6 +59,7 @@ const parseUnitCommand = (input: Fields): PlayerCommand | undefined => {
   const target = parsePoint(input.target);
   switch (input.type) {
     case "move":
+    case "attack-move":
     case "attack-ground":
       return target && { type: input.type, unitIds, target };
     case "attack":
@@ -96,7 +97,9 @@ const parseCommand = (input: unknown): PlayerCommand | undefined => {
         ? { type: "cancel-training", buildingId, itemId: input.itemId }
         : undefined;
     case "set-rally-point": {
-      const target = parsePoint(input.target);
+      const target = isFields(input.target) && isId(input.target.depositId)
+        ? { depositId: input.target.depositId }
+        : parsePoint(input.target);
       return isId(buildingId) && target ? { type: "set-rally-point", buildingId, target } : undefined;
     }
     default:
@@ -114,8 +117,10 @@ const byId = <Entity extends { id: string }>(entities: readonly Entity[]): Recor
 const ownUnit = ({ path: _path, formationPosition: _formationPosition, ...unit }: UnitState): Dune77UnitView => unit;
 
 const opponentUnit = (unit: UnitState): Dune77UnitView => {
-  const { target, attackTargetId: _targetId, attackGroundTarget: _groundTarget, harvest, constructionTargetId, ...seen } =
-    ownUnit(unit);
+  const {
+    target, attackTargetId: _targetId, attackGroundTarget: _groundTarget, attackMoveTarget: _destination,
+    harvest, constructionTargetId, ...seen
+  } = ownUnit(unit);
   return {
     ...seen,
     ...(unit.attacking && { target }),

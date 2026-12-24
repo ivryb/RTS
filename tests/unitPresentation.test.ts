@@ -269,6 +269,93 @@ test("gather orders affect only owned selected Scouts and reject exhausted ore",
   system.dispose();
 });
 
+describe("where an order goes", () => {
+  const deposit = { id: "ore-1", position: toSimPoint(20, 0), radius: 3000, amount: 200, initialAmount: 200 };
+  const home = activeBuilding("home", "command-center", { ownerId: "local-player" });
+  const scene = async () => {
+    const soldier = { ...unit("hornet"), order: "idle" as const, attacking: false, attackTargetId: undefined };
+    const scout = { ...soldier, id: "scout-drone-1", kind: "scout-drone" as const, attackDamage: undefined };
+    const world = new THREE.Group();
+    const session = new TestSession({ ...frame(1, [soldier, scout], home), titaniumDeposits: [deposit] });
+    const system = new UnitSystem(world, { ...map, titaniumDeposits: [deposit] } as GeneratedMap, [], [], session,
+      undefined, undefined, boxRock);
+    await kitLoaded();
+    system.attachHornet(soldier.id, new THREE.Group(), new THREE.Group(), options);
+    system.attachScoutDrone(scout.id, new THREE.Group(), new THREE.Group(), options);
+    system.attachBuilding(home.id, new THREE.Group());
+    system.update(0);
+    const flag = world.getObjectByName("Destination flag")!;
+    const rally = world.getObjectByName("Rally point")!;
+    const oreMarked = () => system.selectables.some((root) => root.userData.resourceId === deposit.id
+      && root.children.some((child) => child.userData.selectionOverlay && child.visible));
+    const next = (version: number, changes: Partial<UnitState>, building = home) => {
+      session.frames.push({
+        ...frame(version, [{ ...soldier, ...changes }, scout], building), titaniumDeposits: [deposit],
+      });
+      system.update(0.8);
+    };
+    return { system, session, soldier, scout, flag, rally, oreMarked, next };
+  };
+
+  test("a flag stands on open ground until the units arrive", async () => {
+    const { system, soldier, flag, oreMarked, next } = await scene();
+    system.select([soldier.id]);
+    system.moveSelected(-10, 5);
+    expect(flag.visible).toBe(true);
+    expect([flag.position.x, flag.position.z]).toEqual([-10, 5]);
+    expect(oreMarked()).toBe(false);
+    next(2, { order: "move", moving: true });
+    expect(flag.visible).toBe(true);
+    next(3, { order: "idle", moving: false });
+    expect(flag.visible).toBe(false);
+  });
+
+  test("an order onto ore, or right beside it, marks the deposit and stands no flag in it", async () => {
+    for (const x of [20, 23.5]) {
+      const { system, soldier, flag, oreMarked } = await scene();
+      system.select([soldier.id]);
+      system.moveSelected(x, 0);
+      expect(flag.visible).toBe(false);
+      expect(oreMarked()).toBe(true);
+      system.moveSelected(-10, 0);
+      expect(flag.visible).toBe(true);
+      expect(oreMarked()).toBe(false);
+    }
+  });
+
+  test("an attack-move goes to the armed units alone, and its flag outlasts the fights on the way", async () => {
+    const { system, session, soldier, scout, flag, next } = await scene();
+    system.select([scout.id]);
+    expect(system.attackMoveSelected(-10, 0)).toBe(false);
+    system.select([soldier.id, scout.id]);
+    expect(system.attackMoveSelected(-10, 0)).toBe(true);
+    expect(session.commands).toEqual([
+      { type: "attack-move", unitIds: [soldier.id], target: toSimPoint(-10, 0) },
+    ]);
+    next(2, { order: "attack", attacking: true, attackMoveTarget: toSimPoint(-10, 0) });
+    expect(flag.visible).toBe(true);
+    next(3, { order: "idle" });
+    expect(flag.visible).toBe(false);
+  });
+
+  test("a rally onto ore names the deposit, and marks it while the Command Center is selected", async () => {
+    const { system, session, rally, oreMarked, next } = await scene();
+    system.select([home.id]);
+    void system.setRallyPointSelected(21, 1);
+    expect(session.commands).toEqual([
+      { type: "set-rally-point", buildingId: home.id, target: { depositId: deposit.id } },
+    ]);
+    next(2, {}, { ...home, rallyPoint: { ...deposit.position, depositId: deposit.id } });
+    expect(oreMarked()).toBe(true);
+    expect(rally.visible).toBe(false);
+    next(3, {}, { ...home, rallyPoint: toSimPoint(-5, 5) });
+    expect(oreMarked()).toBe(false);
+    expect(rally.visible).toBe(true);
+    system.select([]);
+    expect(rally.visible).toBe(false);
+  });
+});
+
 // A box of rock scaled to the deposit's 3 m footprint: flat faces 2.12 m from its centre, 1.65 m tall.
 const boxRock: OreModelLoader = async () => {
   const box = () => new THREE.Group().add(

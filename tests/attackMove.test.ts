@@ -1,0 +1,199 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { initializeNavigation } from "../src/sim/navigation";
+import { createTrainedUnitState } from "../src/sim/production";
+import type { UnitKind } from "../src/sim/unitDefinitions";
+import { LocalUnitSimulation, toSimPoint, type BuildingState, type UnitState } from "../src/sim/units";
+
+beforeAll(() => initializeNavigation());
+
+const unit = (id: string, kind: UnitKind, ownerId: string, x: number, z = 0, changes: Partial<UnitState> = {}) => ({
+  ...createTrainedUnitState({ id, kind, ownerId, position: toSimPoint(x, z), facing: 0 }), ...changes,
+});
+
+/** `count` units in ranks, `x` metres from the middle for the first rank and farther out behind it. */
+const crowd = (ownerId: string, kind: UnitKind, count: number, x: number, gap = 1.3) => {
+  const files = Math.ceil(Math.sqrt(count));
+  return Array.from({ length: count }, (_, index) => unit(
+    `${ownerId}-${kind}-${index}`, kind, ownerId,
+    x + Math.sign(x) * Math.floor(index / files) * gap, (index % files - (files - 1) / 2) * gap,
+  ));
+};
+
+const advance = (simulation: LocalUnitSimulation, ownerId: string, x: number, z = 0) => simulation.dispatch(ownerId, {
+  type: "attack-move",
+  unitIds: simulation.snapshot().filter((unit) => unit.ownerId === ownerId).map(({ id }) => id),
+  target: toSimPoint(x, z),
+}).accepted;
+
+const until = (simulation: LocalUnitSimulation, condition: () => boolean, seconds = 60) => {
+  for (let tick = 0; tick < seconds * 10 && !condition(); tick += 1) simulation.step();
+  expect(condition()).toBe(true);
+};
+const find = (simulation: LocalUnitSimulation, id: string) => simulation.snapshot().find((unit) => unit.id === id);
+const owned = (simulation: LocalUnitSimulation, ownerId: string) =>
+  simulation.snapshot().filter((unit) => unit.ownerId === ownerId);
+const metresFrom = ({ position }: Pick<UnitState, "position">, x: number, z = 0) =>
+  Math.hypot(position.x / 1000 - x, position.z / 1000 - z);
+
+const turret = (x: number, z = 0): BuildingState => ({
+  id: "turret", kind: "turret", ownerId: "enemy", lifecycle: "active", constructionProgress: 1,
+  position: toSimPoint(x, z), radius: 1_800, attackRadius: 1_800, rotation: 0, health: 300, maxHealth: 600,
+});
+
+describe("attack-move", () => {
+  test("advances, fights what it meets, resumes and arrives", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("runner", "ghostrunner", "player", -30),
+      unit("first", "scout-drone", "enemy", -5, 6),
+      unit("second", "scout-drone", "enemy", 20, -6),
+    ]);
+    expect(advance(simulation, "player", 40)).toBe(true);
+    expect(find(simulation, "runner")).toMatchObject({ order: "attack-move", moving: true });
+    for (const enemy of ["first", "second"]) {
+      until(simulation, () => find(simulation, "runner")!.attackTargetId === enemy);
+      until(simulation, () => !find(simulation, enemy));
+      until(simulation, () => find(simulation, "runner")!.order === "attack-move", 1);
+    }
+    until(simulation, () => find(simulation, "runner")!.order === "idle");
+    expect(metresFrom(find(simulation, "runner")!, 40)).toBeLessThan(0.5);
+    expect(find(simulation, "runner")!.attackMoveTarget).toBeUndefined();
+  });
+
+  test("a plain move and an attack on one enemy still ignore everyone else", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("mover", "ghostrunner", "player", -10),
+      unit("hunter", "ghostrunner", "player", -10, 4),
+      unit("near", "scout-drone", "enemy", 0, 2),
+      unit("prey", "scout-drone", "enemy", 30, 4),
+    ]);
+    simulation.dispatch("player", { type: "move", unitIds: ["mover"], target: toSimPoint(30, -4) });
+    simulation.dispatch("player", { type: "attack", unitIds: ["hunter"], targetId: "prey" });
+    until(simulation, () => !find(simulation, "prey"));
+    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"));
+    expect(find(simulation, "near")!.health).toBe(find(simulation, "near")!.maxHealth);
+  });
+
+  test("a later order replaces it, in the middle of a fight too", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("runner", "ghostrunner", "player", -10),
+      unit("wall", "scout-drone", "enemy", 0, 0, { health: 9_000, maxHealth: 9_000 }),
+    ]);
+    advance(simulation, "player", 30);
+    until(simulation, () => find(simulation, "runner")!.attacking);
+    simulation.dispatch("player", { type: "stop", unitIds: ["runner"] });
+    for (let tick = 0; tick < 20; tick += 1) simulation.step();
+    expect(find(simulation, "runner")).toMatchObject({ order: "idle", moving: false });
+  });
+
+  test("goes for what shoots back before what does not", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("runner", "ghostrunner", "player", -20),
+      unit("drone", "scout-drone", "enemy", -8),
+      unit("soldier", "ghostrunner", "enemy", -4, 3),
+    ]);
+    advance(simulation, "player", 30);
+    until(simulation, () => find(simulation, "runner")!.order === "attack");
+    expect(find(simulation, "runner")!.attackTargetId).toBe("soldier");
+  });
+
+  test("takes down a Turret on the way", () => {
+    const simulation = new LocalUnitSimulation(crowd("player", "ghostrunner", 9, -30), [turret(0)]);
+    advance(simulation, "player", 30);
+    until(simulation, () => simulation.buildingSnapshot().length === 0);
+    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"));
+    for (const survivor of owned(simulation, "player")) expect(metresFrom(survivor, 30)).toBeLessThan(5);
+  });
+
+  test("gives up on an enemy it cannot catch", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("runner", "ghostrunner", "player", -20),
+      unit("drone", "scout-drone", "enemy", -5, 0, { speed: 14_000 }),
+    ]);
+    simulation.dispatch("enemy", { type: "move", unitIds: ["drone"], target: toSimPoint(-5, 80) });
+    advance(simulation, "player", 30);
+    until(simulation, () => find(simulation, "runner")!.order === "idle");
+    expect(metresFrom(find(simulation, "runner")!, 30)).toBeLessThan(0.5);
+  });
+
+  test("a crowd spreads over a crowd, and the ranks behind join in", () => {
+    const simulation = new LocalUnitSimulation([
+      ...crowd("player", "ghostrunner", 30, -20), ...crowd("enemy", "ghostrunner", 30, 20),
+    ]);
+    advance(simulation, "player", 40);
+    advance(simulation, "enemy", -40);
+    const struck = new Set<string>();
+    const attackers = new Set<string>();
+    let mostOnOne = 0;
+    // Before anyone has died, so nobody joins in merely because the front has fallen.
+    while (simulation.snapshot().length === 60) {
+      simulation.step();
+      for (const event of simulation.drainEvents()) {
+        if (event.type !== "damage" || !event.attackerId.startsWith("player")) continue;
+        struck.add(event.targetId);
+        attackers.add(event.attackerId);
+      }
+      const targets = new Map<string, number>();
+      for (const { attackTargetId } of owned(simulation, "player")) {
+        if (attackTargetId) targets.set(attackTargetId, (targets.get(attackTargetId) ?? 0) + 1);
+      }
+      mostOnOne = Math.max(mostOnOne, ...targets.values());
+    }
+    expect(struck.size).toBeGreaterThanOrEqual(15);
+    expect(attackers.size).toBeGreaterThanOrEqual(24);
+    expect(mostOnOne).toBeLessThanOrEqual(4);
+  });
+
+  test("a mixed army fights with every weapon, without a shell on its own side, and leaves Scouts behind", () => {
+    const simulation = new LocalUnitSimulation([
+      ...crowd("player", "ghostrunner", 12, -22), ...crowd("player", "hornet", 4, -30, 3.2),
+      ...crowd("player", "behemoth", 2, -11, 4), unit("player-drone", "scout-drone", "player", -40),
+      ...crowd("enemy", "ghostrunner", 12, 10), unit("enemy-drone", "scout-drone", "enemy", 32),
+    ], [turret(24)]);
+    advance(simulation, "player", 50);
+    expect(find(simulation, "player-drone")).toMatchObject({ order: "idle", moving: false });
+    const weapons = new Set<string>();
+    until(simulation, () => {
+      for (const event of simulation.drainEvents()) {
+        if (event.type !== "damage" || !event.attackerId.startsWith("player")) continue;
+        weapons.add(event.attackerId.split("-")[1]!);
+        expect(event.targetId.startsWith("player")).toBe(false);
+      }
+      return !owned(simulation, "enemy").length && !simulation.buildingSnapshot().length;
+    });
+    expect([...weapons].sort()).toEqual(["behemoth", "ghostrunner", "hornet"]);
+    until(simulation, () => owned(simulation, "player").every(({ order }) => order === "idle"));
+    for (const { kind, position } of owned(simulation, "player")) {
+      if (kind !== "scout-drone") expect(metresFrom({ position }, 50)).toBeLessThan(12);
+    }
+  });
+
+  test("turns on an enemy that shells it from out of its sight", () => {
+    const simulation = new LocalUnitSimulation([
+      unit("runner", "ghostrunner", "player", 0, 0, { health: 900, maxHealth: 900, speed: 1_000 }),
+      unit("behemoth", "behemoth", "enemy", 0, 21),
+    ]);
+    simulation.dispatch("enemy", { type: "attack-ground", unitIds: ["behemoth"], target: toSimPoint(1, 0) });
+    advance(simulation, "player", 24);
+    until(simulation, () => find(simulation, "runner")!.health < 900);
+    until(simulation, () => find(simulation, "runner")!.attackTargetId === "behemoth", 1);
+  });
+
+  test("units without a weapon cannot be sent on one", () => {
+    const simulation = new LocalUnitSimulation([unit("drone", "scout-drone", "player", 0)]);
+    expect(advance(simulation, "player", 20)).toBe(false);
+  });
+
+  test("replays identically", () => {
+    const play = () => {
+      const simulation = new LocalUnitSimulation([
+        ...crowd("player", "ghostrunner", 10, -20), ...crowd("player", "behemoth", 1, -30),
+        ...crowd("enemy", "hornet", 6, 20, 3.2),
+      ]);
+      advance(simulation, "player", 30);
+      advance(simulation, "enemy", -30);
+      for (let tick = 0; tick < 300; tick += 1) simulation.step();
+      return simulation.stateHash();
+    };
+    expect(play()).toBe(play());
+  });
+});

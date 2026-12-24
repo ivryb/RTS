@@ -71,10 +71,13 @@ export interface BuildingState {
   maxHealth: number;
   weapon?: BuildingWeaponState;
   productionQueue?: TrainingQueueItem[];
-  rallyPoint?: SimPoint;
+  rallyPoint?: RallyPoint;
 }
 
-export type UnitOrder = "idle" | "move" | "attack" | "attack-ground" | "build" | "gather";
+/** Where trained units go. With a deposit it is that deposit's middle: Scouts mine it, others stand clear of it. */
+export type RallyPoint = SimPoint & { depositId?: string };
+
+export type UnitOrder = "idle" | "move" | "attack-move" | "attack" | "attack-ground" | "build" | "gather";
 
 export interface UnitState {
   id: string;
@@ -100,6 +103,11 @@ export interface UnitState {
   attacking: boolean;
   attackTargetId?: string;
   attackGroundTarget?: SimPoint;
+  /**
+   * Where a unit on attack-move is going. It stays set while the unit fights on the way, with its
+   * order then "attack" or "attack-ground", until it arrives or is told something else.
+   */
+  attackMoveTarget?: SimPoint;
   constructionTargetId?: string;
   formationPosition?: SimPoint;
   guardMode?: "hold-position";
@@ -109,6 +117,14 @@ export interface UnitState {
 
 export interface MoveCommand {
   type: "move";
+  commandId?: string;
+  unitIds: string[];
+  target: SimPoint;
+}
+
+/** Go there and fight every enemy met on the way. Unarmed units ignore it. */
+export interface AttackMoveCommand {
+  type: "attack-move";
   commandId?: string;
   unitIds: string[];
   target: SimPoint;
@@ -175,10 +191,10 @@ export interface SetRallyPointCommand {
   type: "set-rally-point";
   commandId?: string;
   buildingId: string;
-  target: SimPoint;
+  target: SimPoint | { depositId: string };
 }
 
-export type PlayerCommand = MoveCommand | AttackCommand | AttackGroundCommand | StopCommand
+export type PlayerCommand = MoveCommand | AttackMoveCommand | AttackCommand | AttackGroundCommand | StopCommand
   | BuildCommand | ResumeConstructionCommand | TrainCommand | CancelTrainingCommand
   | SetRallyPointCommand | GatherCommand;
 
@@ -292,6 +308,18 @@ const ATTACK_RETRY_TICKS = 5;
 const ATTACK_STALL_TICKS = 5;
 const PRODUCTION_RETRY_TICKS = 10;
 const ATTACK_WAIT_TICKS = 20;
+/** How far a unit on attack-move looks for a fight: as far as a Turret shoots. */
+const ENGAGE_RANGE = 18 * POSITION_SCALE;
+/** How far away its enemy may get before it gives up on it. More than a Behemoth's range, so one that shells it is answered. */
+const PURSUIT_RANGE = 26 * POSITION_SCALE;
+/** An enemy that takes a longer walk than this is behind a mountain, and none of its business. */
+const MAX_ENGAGE_ROUTE = 2 * ENGAGE_RANGE;
+/** How much farther an enemy may be for each friend already on it, so that a crowd spreads over a crowd. */
+const CROWDED_TARGET_COST = 1.5 * POSITION_SCALE;
+/** How many enemies a unit looks for a way to before it walks on. */
+const MAX_ENGAGE_CANDIDATES = 3;
+/** Between the edge of a rallied deposit and the units that do not mine it, so that Scouts keep their way in and out. */
+const RALLY_CLEARANCE = 5 * POSITION_SCALE;
 const COLLISION_PASSES = 4;
 const MAX_COMMAND_HISTORY = 4_096;
 /** Buildings beyond this are refused. A tuning choice: navigation has room for a few hundred across all players. */
@@ -325,13 +353,17 @@ interface PendingDirectImpact {
 }
 type RangedFormation = { angle: number; columns: number; size: number };
 interface UnitOrderPlan {
-  command: MoveCommand | AttackCommand | AttackGroundCommand;
+  command: MoveCommand | AttackMoveCommand | AttackCommand | AttackGroundCommand;
   units: readonly UnitState[];
   destinations: readonly SimPoint[];
   sharedPaths: readonly (SimPoint[] | undefined)[];
   rangedFormation?: RangedFormation;
 }
 const isUnitTarget = (target: DirectAttackTarget): target is UnitState => "pushable" in target;
+/** Enemies that fight back come first. */
+const isArmed = (target: DirectAttackTarget) => isUnitTarget(target)
+  ? Boolean(target.attackDamage)
+  : Boolean(target.weapon) && target.lifecycle === "active";
 const compareIds = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 const directMaximumRange = (unit: UnitState, target: DirectAttackTarget) => {
   const targetRadius = isUnitTarget(target) ? target.radius : target.attackRadius ?? target.radius;
@@ -1137,15 +1169,20 @@ export class LocalUnitSimulation implements GameSimulation {
     const commandCenter = this.buildings.get(command.buildingId);
     if (!commandCenter || commandCenter.ownerId !== playerId
       || commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
-      || commandCenter.health <= 0 || !Number.isFinite(command.target.x)
-      || !Number.isFinite(command.target.z)) return false;
+      || commandCenter.health <= 0) return false;
+    const { target } = command;
+    if ("depositId" in target) {
+      const deposit = this.deposits.get(target.depositId);
+      if (!deposit) return false;
+      commandCenter.rallyPoint = { ...deposit.position, depositId: deposit.id };
+      return true;
+    }
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.z)) return false;
     if (this.terrain) {
       const halfSize = this.terrain.size * POSITION_SCALE / 2;
-      if (Math.abs(command.target.x) > halfSize || Math.abs(command.target.z) > halfSize) {
-        return false;
-      }
+      if (Math.abs(target.x) > halfSize || Math.abs(target.z) > halfSize) return false;
     }
-    commandCenter.rallyPoint = { ...command.target };
+    commandCenter.rallyPoint = { x: target.x, z: target.z };
     return true;
   }
 
@@ -1408,7 +1445,9 @@ export class LocalUnitSimulation implements GameSimulation {
     });
     const units = command.type === "attack-ground"
       ? ownedUnits.filter((unit) => unit.attackGroundRadius)
-      : ownedUnits;
+      : command.type === "attack-move"
+        ? ownedUnits.filter((unit) => unit.attackDamage)
+        : ownedUnits;
     if (command.type === "stop") {
       for (const unit of units) this.stop(unit);
       return finish(units.length > 0);
@@ -1417,11 +1456,12 @@ export class LocalUnitSimulation implements GameSimulation {
     const buildings = this.pathingBuildings();
     this.setNavigationObstacles(buildings);
     const obstacles = this.pathingObstacles(commandedIds, buildings);
-    const destinations = command.type === "move" ? formationTargets(command.target, units) : [];
+    const marches = command.type === "move" || command.type === "attack-move";
+    const destinations = marches ? formationTargets(command.target, units) : [];
     const sharedNavigation = units.length > 0 && units.every((unit) =>
       UNIT_DEFINITIONS[unit.kind].movement === UNIT_DEFINITIONS[units[0]!.kind].movement
     ) ? this.groundNavigation : undefined;
-    const sharedPaths = command.type === "move"
+    const sharedPaths = marches
       && sharedNavigation
       ? formationPaths(command.target, units, destinations, obstacles, sharedNavigation)
       : [];
@@ -1439,6 +1479,7 @@ export class LocalUnitSimulation implements GameSimulation {
       unit.order = "idle";
       unit.attackTargetId = undefined;
       unit.attackGroundTarget = undefined;
+      unit.attackMoveTarget = undefined;
       unit.constructionTargetId = undefined;
       unit.formationPosition = undefined;
     }
@@ -1461,6 +1502,7 @@ export class LocalUnitSimulation implements GameSimulation {
   /** Routes the units still waiting on this order until their player's budget is spent. */
   private routeOrder(order: UnitOrderPlan) {
     const { command, units, destinations, sharedPaths, rangedFormation } = order;
+    const marches = command.type === "move" || command.type === "attack-move";
     const attackTarget = command.type === "attack" ? this.directTarget(command.targetId) : undefined;
     const buildings = this.pathingBuildings();
     this.setNavigationObstacles(buildings);
@@ -1488,10 +1530,10 @@ export class LocalUnitSimulation implements GameSimulation {
         continue;
       }
       let waiting = false;
-      let destination = command.type === "move"
+      let destination = marches
         ? destinations[index]
         : undefined;
-      let path = command.type === "move"
+      let path = marches
         ? sharedPaths[index] ?? plannerFor(unit).plan(unit.position, destination!)
         : command.type === "attack"
           ? this.planAttackPath(
@@ -1502,7 +1544,7 @@ export class LocalUnitSimulation implements GameSimulation {
               unit.attackRange ? rangedFormation : undefined,
             )
           : this.planAttackGroundPath(unit, command.target, plannerFor(unit), units.length > 1);
-      if (!path && command.type === "move") {
+      if (!path && marches) {
         destination = command.target;
         path = plannerFor(unit).plan(unit.position, destination);
       }
@@ -1546,6 +1588,7 @@ export class LocalUnitSimulation implements GameSimulation {
       unit.order = command.type;
       unit.attackTargetId = command.type === "attack" ? command.targetId : undefined;
       unit.attackGroundTarget = command.type === "attack-ground" ? { ...command.target } : undefined;
+      unit.attackMoveTarget = command.type === "attack-move" ? { ...destination! } : undefined;
       unit.formationPosition = command.type === "attack" || command.type === "attack-ground"
         ? { ...(path.at(-1) ?? unit.position) }
         : undefined;
@@ -1554,7 +1597,7 @@ export class LocalUnitSimulation implements GameSimulation {
         && !unit.moving && !waiting;
       unit.target = unit.moving
         ? { ...path[0] }
-        : command.type === "move"
+        : marches
           ? { ...destination! }
           : command.type === "attack"
             ? { ...attackTarget!.position }
@@ -1595,6 +1638,7 @@ export class LocalUnitSimulation implements GameSimulation {
       if (unit.attackCooldownTicks > 0) unit.attackCooldownTicks -= 1;
       this.updateStationaryGuard(unit);
       this.stepHarvesting(unit);
+      this.stepAttackMove(unit);
       if (unit.moving) {
         let remaining = Math.round(unit.speed * SIMULATION_TICK_SECONDS);
 
@@ -1618,6 +1662,7 @@ export class LocalUnitSimulation implements GameSimulation {
         if (!unit.path.length) {
           unit.moving = false;
           if (unit.order === "move") unit.order = "idle";
+          if (unit.order === "attack-move" && !this.engage(unit)) this.stop(unit);
           unit.attacking = unit.order === "attack" || unit.order === "attack-ground";
           const directTarget = unit.attackTargetId && this.directTarget(unit.attackTargetId);
           if (directTarget) unit.target = { ...directTarget.position };
@@ -1820,6 +1865,119 @@ export class LocalUnitSimulation implements GameSimulation {
     }
   }
 
+  /** Now and then a unit on attack-move looks for a fight, or for a better one, and walks on when there is none. */
+  private stepAttackMove(unit: UnitState) {
+    if (!unit.attackMoveTarget || this.tick % ATTACK_RETRY_TICKS !== retrySlot(unit.id)
+      || this.planningBudgetSpent) return;
+    if (this.engage(unit)) return;
+    if (unit.order !== "attack-move" || !unit.moving) this.advance(unit);
+  }
+
+  /** Walks on to where the attack-move leads. */
+  private advance(unit: UnitState) {
+    const destination = unit.attackMoveTarget!;
+    this.halt(unit);
+    unit.order = "attack-move";
+    // It stands for a moment, and `stepAttackMove` sends it off.
+    if (this.planningBudgetSpent) return;
+    const path = this.createPathPlanner(unit).plan(unit.position, destination);
+    if (!path?.length) {
+      this.stop(unit);
+      return;
+    }
+    unit.path = path;
+    unit.moving = true;
+    unit.target = { ...path[0]! };
+  }
+
+  /** Fights an enemy near a unit on attack-move; false when there is none for it to fight. */
+  private engage(unit: UnitState) {
+    if (unit.attackGroundRadius) return this.shellNearby(unit);
+    const target = this.nearbyTarget(unit);
+    if (!target) return false;
+    if (unit.order === "attack" && unit.attackTargetId === target.id) return true;
+    this.halt(unit);
+    unit.order = "attack";
+    unit.attackTargetId = target.id;
+    // `stepDirectAttack` closes in from here if it is out of reach.
+    unit.attacking = true;
+    unit.target = { ...target.position };
+    return true;
+  }
+
+  private hostilesNear(unit: UnitState, within: (target: DirectAttackTarget) => boolean) {
+    return [...this.units.values(), ...this.buildings.values()].filter((target) =>
+      target.ownerId !== unit.ownerId && target.health > 0 && within(target));
+  }
+
+  private nearbyTarget(unit: UnitState): DirectAttackTarget | undefined {
+    const current = unit.order === "attack" && unit.attackTargetId
+      ? this.directTarget(unit.attackTargetId) : undefined;
+    const attackers = new Map<string, number>();
+    for (const friend of this.units.values()) {
+      if (friend.id === unit.id || friend.ownerId !== unit.ownerId || !friend.attackTargetId) continue;
+      attackers.set(friend.attackTargetId, (attackers.get(friend.attackTargetId) ?? 0) + 1);
+    }
+    const candidates = this.hostilesNear(unit, (target) => distance(unit.position, target.position)
+      <= target.radius + (target === current ? PURSUIT_RANGE : ENGAGE_RANGE))
+      .map((target) => ({
+        target,
+        armed: isArmed(target),
+        cost: distance(unit.position, target.position) - target.radius
+          + CROWDED_TARGET_COST * ((attackers.get(target.id) ?? 0) - Number(target === current)),
+      }))
+      .sort((first, second) => Number(second.armed) - Number(first.armed)
+        || first.cost - second.cost || compareIds(first.target, second.target));
+    // A blow in progress is not broken off for an enemy that is merely closer.
+    if (current && unit.attacking) {
+      const kept = candidates.find(({ target }) => target === current);
+      if (kept && kept.armed === candidates[0]!.armed) return current;
+    }
+    let planner: PathPlanner | undefined;
+    return candidates.slice(0, MAX_ENGAGE_CANDIDATES).find(({ target }) => {
+      if (target === current && unit.moving
+        || distance(unit.position, target.position) <= directMaximumRange(unit, target)) return true;
+      planner ??= this.createPathPlanner(unit);
+      const route = planner.plan(unit.position, target.position);
+      return route && pathLength(unit.position, route) <= MAX_ENGAGE_ROUTE;
+    })?.target;
+  }
+
+  /**
+   * Artillery stands and shells what is in range, but never where its blast would catch a friend:
+   * it waits until the ones in the way are done. It cannot hit what is too close, so it ignores that.
+   */
+  private shellNearby(unit: UnitState) {
+    const hostiles = this.hostilesNear(unit, ({ position }) => {
+      const away = distance(unit.position, position);
+      return away >= (unit.attackMinRange ?? 0) && away <= (unit.attackRange ?? 0);
+    });
+    if (!hostiles.length) return false;
+    const blast = unit.attackGroundRadius! + POSITION_SCALE;
+    const friends: CircularObstacle[] = [
+      ...[...this.units.values()].filter(({ ownerId }) => ownerId === unit.ownerId).flatMap((friend) => [
+        { position: friend.position, radius: friend.radius },
+        // Where it will stand by the time the rockets land.
+        { position: reservedPosition(friend), radius: friend.radius },
+      ]),
+      ...[...this.buildings.values()].filter(({ ownerId }) => ownerId === unit.ownerId),
+    ];
+    const isSafe = (aim: SimPoint) => friends.every(({ position, radius }) => distance(position, aim) > blast + radius);
+    const aimed = unit.attackGroundTarget;
+    const keepsAim = aimed && isSafe(aimed)
+      && hostiles.some(({ position }) => distance(position, aimed) <= unit.attackGroundRadius! / 2);
+    const aim = keepsAim ? aimed : hostiles.filter(({ position }) => isSafe(position)).sort((first, second) =>
+      Number(isArmed(second)) - Number(isArmed(first))
+      || distance(unit.position, first.position) - distance(unit.position, second.position)
+      || compareIds(first, second))[0]?.position;
+    this.halt(unit);
+    unit.order = aim ? "attack-ground" : "attack-move";
+    unit.attackGroundTarget = aim && { ...aim };
+    unit.attacking = Boolean(aim);
+    unit.target = { ...(aim ?? unit.position) };
+    return true;
+  }
+
   private updateStationaryGuard(guard: UnitState) {
     if (guard.guardMode !== "hold-position" || !guard.attackDamage) return;
     const target = selectHostileUnit(
@@ -1853,7 +2011,11 @@ export class LocalUnitSimulation implements GameSimulation {
       facing,
     });
     if (!unit.pushable && !this.hasObstacleRoom) return undefined;
-    const exit = this.findProductionExit(commandCenter, unit, rallyPoint, facing);
+    const deposit = rallyPoint?.depositId === undefined ? undefined : this.deposits.get(rallyPoint.depositId);
+    // Nobody has work at an exhausted deposit, so Scouts too wait beside it.
+    const mines = kind === "scout-drone" && Boolean(deposit?.amount);
+    const goal = deposit && !mines ? this.standClearOf(deposit, commandCenter, unit) : rallyPoint;
+    const exit = this.findProductionExit(commandCenter, unit, goal, facing);
     if (!exit) return undefined;
     unit.position = exit.position;
     unit.target = exit.path[0] ? { ...exit.path[0] } : { ...exit.position };
@@ -1864,7 +2026,34 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     this.units.set(id, unit);
     this.unitSequence = sequence;
+    if (deposit && mines) this.routeToDeposit(unit, deposit);
     return unit;
+  }
+
+  /** A spot beside a rallied deposit, off the line its Scouts haul along. */
+  private standClearOf(deposit: TitaniumDepositState, commandCenter: BuildingState, unit: UnitState): SimPoint {
+    const obstacles = [...this.pathingBuildings(), ...this.deposits.values()];
+    const haul = Math.atan2(
+      commandCenter.position.z - deposit.position.z,
+      commandCenter.position.x - deposit.position.x,
+    );
+    const around = (angle: number) => {
+      const reach = deposit.radius + unit.radius + RALLY_CLEARANCE;
+      return {
+        x: Math.round(deposit.position.x + Math.cos(haul + angle) * reach),
+        z: Math.round(deposit.position.z + Math.sin(haul + angle) * reach),
+      };
+    };
+    const planner = this.createPathPlanner(unit);
+    for (const quarters of [1, -1, 1.5, -1.5, 2]) {
+      const spot = around(quarters * Math.PI / 2);
+      if (!positionIsClear(spot, obstacles, unit.radius)) continue;
+      const route = planner.plan(around(0), spot);
+      const end = route?.at(-1);
+      // A spot in the rock is moved to the nearest open ground, which may be up on a plateau.
+      if (end && distance(end, spot) < unit.radius && pathLength(around(0), route!) < MAX_ENGAGE_ROUTE) return spot;
+    }
+    return deposit.position;
   }
 
   private findProductionExit(
@@ -2076,7 +2265,9 @@ export class LocalUnitSimulation implements GameSimulation {
     if (attacker.order !== "attack") return;
     const target = attacker.attackTargetId && this.directTarget(attacker.attackTargetId);
     if (!target || target.health === 0 || target.ownerId === attacker.ownerId) {
-      this.stop(attacker);
+      if (!attacker.attackMoveTarget) this.stop(attacker);
+      else if (this.engage(attacker)) this.stepDirectAttack(attacker);
+      else this.advance(attacker);
       return;
     }
     const waitingUntil = this.attackWaitingUntil.get(attacker.id);
@@ -2212,13 +2403,17 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   /**
-   * An idle unit fights back. One with orders, or told to hold its position, keeps to them, and
-   * artillery waits for the player because its blast also hurts its own side.
+   * An idle unit fights back, and so does one on attack-move that is hit from farther away than it
+   * looks. One with other orders, or told to hold its position, keeps to them, and artillery waits
+   * for the player because its blast also hurts its own side.
    */
   private retaliate(unit: UnitState, attackerId: string) {
     const attacker = this.directTarget(attackerId);
-    if (!attacker || attacker.ownerId === unit.ownerId || unit.order !== "idle" || this.pendingOrders.has(unit.id)
+    if (!attacker || attacker.ownerId === unit.ownerId
+      || unit.order !== "idle" && unit.order !== "attack-move" || this.pendingOrders.has(unit.id)
       || unit.guardMode || !unit.attackDamage || unit.attackGroundRadius) return;
+    unit.path = [];
+    unit.moving = false;
     unit.order = "attack";
     unit.attackTargetId = attacker.id;
   }
@@ -2399,6 +2594,12 @@ export class LocalUnitSimulation implements GameSimulation {
   private stop(unit: UnitState) {
     unit.harvest = undefined;
     this.pendingOrders.delete(unit.id);
+    unit.attackMoveTarget = undefined;
+    this.halt(unit);
+  }
+
+  /** Stands still and idle, but a unit on attack-move still knows where it was going. */
+  private halt(unit: UnitState) {
     this.attackStalls.delete(unit.id);
     this.attackWaitingUntil.delete(unit.id);
     unit.path = [];

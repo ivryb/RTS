@@ -1,24 +1,82 @@
-import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import * as THREE from "three";
+import { createSelectionMarker } from "./groundMarkers";
+import { placeGroundGeometry, prepareGroundOverlay } from "./groundOverlay";
 import { UI_ATTACK_COLOR, UI_SELECTION_COLOR } from "./uiColors";
 
-const PULSE_DURATION = .46;
+const POLE_HEIGHT = 2.1;
+const PENNANT = { length: 0.95, height: 0.72, notch: 0.24 };
+const KEYLINE = 0.05;
+/**
+ * How far from a deposit's footprint a flag must stand: its pennant's length and some air, so the
+ * pennant never cuts into the rock. An order any closer than this marks the deposit instead.
+ */
+export const FLAG_CLEARANCE = PENNANT.length + 0.2;
+/** The brackets around its foot, a little wider than a Ghostrunner's own. */
+const FOOT_RADIUS = 0.7;
+/**
+ * How far the foot's brackets float toward the camera. The camera is orthographic, so they do not
+ * move on screen, but they can be tested against the terrain's depth: a slope no longer cuts them,
+ * while a mountain in front still hides them along with the flag.
+ */
+const FOOT_LIFT = new THREE.Vector3(46, 58, 46).setLength(1.2);
 
-const pulseGeometry = (attack: boolean) => {
-  const geometry = new THREE.RingGeometry(0, 1, 64, 32);
-  geometry.rotateX(-Math.PI / 2);
-  const position = geometry.attributes.position;
-  const colors = new Float32Array(position.count * 4);
-  for (let index = 0; index < position.count; index++) {
-    const radius = Math.hypot(position.getX(index), position.getZ(index));
-    const rim = Math.exp(-(((radius - .82) / (attack ? .085 : .045)) ** 2));
-    const glow = Math.exp(-(((radius - .65) / .21) ** 2)) * .48;
-    const alpha = Math.min(1, rim + glow);
-    colors.set([1, 1, 1, alpha], index * 4);
-  }
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
-  return geometry;
+const flat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false });
+
+/** A swallow-tailed pennant from the pole's top, `grow` metres larger on every side. */
+const pennantGeometry = (grow: number) => {
+  const { length, height, notch } = PENNANT;
+  const top = POLE_HEIGHT + grow;
+  const bottom = POLE_HEIGHT - height - grow;
+  const shape = new THREE.Shape();
+  shape.moveTo(-grow, top);
+  shape.lineTo(length + grow, top);
+  shape.lineTo(length - notch + grow, (top + bottom) / 2);
+  shape.lineTo(length + grow, bottom);
+  shape.lineTo(-grow, bottom);
+  return new THREE.ShapeGeometry(shape);
 };
+
+const poleGeometry = (radius: number) =>
+  new THREE.CylinderGeometry(radius, radius, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
+
+/**
+ * The flag on the ground a unit was sent to, or trained units gather at: off-white for a move and
+ * a rally point, red for an attack-move. It stands still (docs/ground_markers.md).
+ */
+export class DestinationFlag extends THREE.Group {
+  private readonly cloth = flat(UI_SELECTION_COLOR);
+  private readonly brackets = createSelectionMarker("unit", FOOT_RADIUS);
+
+  constructor() {
+    super();
+    this.name = "Destination flag";
+    const edge = flat(0x16130f);
+    const front = new THREE.Mesh(pennantGeometry(0), this.cloth);
+    const back = new THREE.Mesh(pennantGeometry(KEYLINE), edge);
+    // Behind the cloth as the camera sees it, so it only shows as a dark edge.
+    back.position.z = -0.03;
+    const pole = new THREE.Mesh(poleGeometry(0.045), this.cloth);
+    const poleEdge = new THREE.Mesh(poleGeometry(0.045 + KEYLINE), edge);
+    poleEdge.position.set(0, -0.02, -0.12);
+    const flag = new THREE.Group();
+    // Square to the camera, which never turns.
+    flag.rotation.y = Math.PI / 4;
+    flag.add(poleEdge, back, pole, front);
+    for (const mesh of [pole, front]) mesh.castShadow = true;
+    this.brackets.material.depthTest = true;
+    this.brackets.position.copy(FOOT_LIFT);
+    this.brackets.visible = true;
+    this.add(flag, this.brackets);
+    this.visible = false;
+  }
+
+  show(x: number, y: number, z: number, color = UI_SELECTION_COLOR) {
+    this.position.set(x, y, z);
+    this.cloth.color.setHex(color);
+    this.brackets.material.uniforms.color!.value.setHex(color);
+    this.visible = true;
+  }
+}
 
 const targetBrackets = () => {
   const vertices: number[] = [];
@@ -35,109 +93,18 @@ const targetBrackets = () => {
   return geometry;
 };
 
-/** Ground feedback follows the terrain; the upright flag remains vertical. */
-export class OrderMarker extends THREE.Group {
-  private readonly cloth?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
-  private readonly pulse: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  private readonly highlight?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private readonly reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  private elapsed = 0;
-  private radius = 1;
-
-  constructor(
-    kind: "destination" | "attack",
-    private readonly groundHeight?: (x: number, z: number) => number,
-  ) {
-    super();
-    this.name = kind === "destination" ? "Destination flag" : "Attack feedback";
-    const material = new THREE.MeshBasicMaterial({
-      color: kind === "attack" ? UI_ATTACK_COLOR : UI_SELECTION_COLOR,
-      side: THREE.DoubleSide, toneMapped: false,
-      depthWrite: false, depthTest: true, transparent: true,
-    });
-    if (kind === "destination") {
-      const poleMaterial = new THREE.MeshStandardMaterial({ color: 0xdadbd5, metalness: .25, roughness: .5, emissive: 0x92948a, emissiveIntensity: .35 });
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.035, .055, 1.8, 10), poleMaterial);
-      pole.position.y = .9;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(.12, .18, .13, 8), poleMaterial);
-      base.position.y = .065;
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(.065, 8, 6), poleMaterial);
-      cap.position.y = 1.84;
-      const geometry = new THREE.PlaneGeometry(.85, .5, 16, 6);
-      geometry.translate(.425, 1.5, 0);
-      const positions = geometry.attributes.position;
-      const colors: number[] = [];
-      for (let index = 0; index < positions.count; index++) {
-        const x = positions.getX(index);
-        const y = positions.getY(index);
-        // A notched fabric pennant, with a dark hoist stripe and stitched hems.
-        if (x > .7) positions.setX(index, x - (1 - Math.abs(y - 1.5) / .25) * .13);
-        const shade = x < .1 ? .58 : Math.abs(y - 1.5) > .22 ? .84 : 1;
-        colors.push(shade, shade, shade);
-      }
-      geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-      const fabric = new THREE.MeshStandardMaterial({
-        color: 0xfffdf5, emissive: 0xdedbd0, emissiveIntensity: .65,
-        side: THREE.DoubleSide, roughness: .95, vertexColors: true,
-      });
-      this.cloth = new THREE.Mesh(geometry, fabric);
-      this.cloth.rotation.y = Math.PI / 4;
-      this.add(base, pole, cap, this.cloth);
-    } else {
-      const geometry = targetBrackets();
-      this.highlight = new THREE.Mesh(geometry, material);
-      this.highlight.name = "Attack target highlight";
-      this.add(this.highlight);
-    }
-    const pulseMaterial = material.clone();
-    pulseMaterial.vertexColors = true;
-    this.pulse = new THREE.Mesh(pulseGeometry(kind === "attack"), pulseMaterial);
-    if (kind === "destination") material.dispose();
-    this.pulse.name = "Order pulse";
-    this.add(this.pulse);
-    prepareGroundOverlay(this.pulse);
-    if (this.highlight) prepareGroundOverlay(this.highlight);
+/** The red square brackets on the ground around the enemy that was ordered attacked. They follow it. */
+export class AttackTargetMarker extends THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
+  constructor() {
+    super(targetBrackets(), flat(UI_ATTACK_COLOR));
+    this.name = "Attack feedback";
+    prepareGroundOverlay(this);
     this.visible = false;
   }
 
-  show(x: number, y: number, z: number, radius = 1) {
-    this.elapsed = 0;
-    this.radius = radius;
-    this.visible = true;
-    this.place(x, y, z);
-    this.animate(0);
-  }
-
-  place(x: number, y: number, z: number) {
+  show(x: number, y: number, z: number, radius: number) {
+    placeGroundGeometry(this.geometry, 0, radius);
     this.position.set(x, y, z);
-    if (this.highlight) this.conform(this.highlight, this.radius);
-  }
-
-  animate(delta: number) {
-    if (!this.visible) return;
-    this.elapsed += delta;
-    const reduced = this.reducedMotion?.matches ?? false;
-    if (this.cloth) {
-      const positions = this.cloth.geometry.attributes.position;
-      for (let index = 0; index < positions.count; index++) {
-        const x = positions.getX(index);
-        positions.setZ(index, reduced ? 0 : Math.sin(x * 9 - this.elapsed * 7) * .13 * x);
-      }
-      positions.needsUpdate = true;
-      this.cloth.geometry.computeVertexNormals();
-    }
-    const phase = this.elapsed / PULSE_DURATION;
-    // One acknowledgement wave; afterwards only the flag or target highlight remains.
-    this.pulse.visible = !reduced && phase >= 0 && phase < 1;
-    if (this.pulse.visible) {
-      this.pulse.material.opacity = (1 - phase) * (this.highlight ? .95 : .7);
-      // Command feedback has a consistent size; only the brackets fit the target.
-      this.conform(this.pulse, .35 + (1 - (1 - phase) ** 2) * 1.75);
-    }
-  }
-
-  private conform(mesh: THREE.Mesh<THREE.BufferGeometry>, radius: number) {
-    const height = this.groundHeight?.(this.position.x, this.position.z) ?? this.position.y;
-    placeGroundGeometry(mesh.geometry, height - this.position.y, radius);
+    this.visible = true;
   }
 }

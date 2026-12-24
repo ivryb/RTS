@@ -292,8 +292,10 @@
               <dt>Click · Drag</dt><dd>Select · Box select</dd>
               <dt>Double-click</dt><dd>Select all of a kind in view</dd>
               <dt>Shift</dt><dd>Add to the selection</dd>
-              <dt>Right-click</dt><dd>Move, attack, mine, resume building, or set the rally point</dd>
-              <dt>A · M · S · B</dt><dd>Attack · Move · Stop · Build</dd>
+              <dt>Right-click</dt><dd>Move, attack, mine or resume building. With a Command Center selected, set its rally point; on ore, new Scouts mine it</dd>
+              <dt>A, then the ground</dt><dd>Advance and fight every enemy on the way</dd>
+              <dt>A, then an enemy</dt><dd>Attack that enemy</dd>
+              <dt>M · S · B · G</dt><dd>Move · Stop · Build · Shell the ground with Behemoths</dd>
               <dt>Z · X · C · V</dt><dd>Train at a Command Center</dd>
               <dt>Ctrl 1–9 · 1–9</dt><dd>Set · recall a group; press twice to go to it</dd>
               <dt>Arrows · Screen edge · Middle drag</dt><dd>Move the view</dd>
@@ -307,7 +309,7 @@
               <dt>Double-tap</dt><dd>Select all of a kind in view</dd>
               <dt>Drag</dt><dd>Move the view, or select with Box select on</dd>
               <dt>Two fingers</dt><dd>Move the view and zoom</dd>
-              <dt>Build, Move, Attack</dt><dd>Touch the map to aim, lift to confirm</dd>
+              <dt>Build, Move, Attack, Set rally point</dt><dd>Touch the map to aim, lift to confirm. Attack on the ground advances and fights on the way</dd>
             </dl>
           </div>
         </details>
@@ -349,7 +351,7 @@
     <aside class="objective"><span class="objective-mark" aria-hidden="true">◇</span><div><strong>Destroy the enemy Command Center</strong><span>Mine Titanium with Scout Drones. Build and defend your base.</span></div></aside>
     <aside class="minimap-panel" aria-label="Tactical map">
       <div class="minimap-heading"><strong>Battlefield</strong></div>
-      <canvas id="minimap" width="512" height="512" tabindex="0" aria-label="Tactical map. Click or drag to move the camera. Use arrow keys to pan. Right click to send selected units."></canvas>
+      <canvas id="minimap" width="512" height="512" tabindex="0" aria-label="Tactical map. Click or drag to move the camera. Use arrow keys to pan. Right click to send selected units. After Move, Attack or Set rally point, click to choose the place."></canvas>
       <div class="minimap-legend"><span>● Friendly</span><span class="minimap-hostile">◆ Hostile</span><span class="minimap-ore">▲ Titanium</span><output id="zoom-level">1.00×</output></div>
     </aside>
     <div class="command-dock">
@@ -361,7 +363,7 @@
             <kbd>A</kbd><span>Attack</span>
           </button>
           <button type="button" data-action="attack-ground" aria-pressed="false">
-            <kbd>A</kbd><span>Attack ground</span>
+            <kbd>G</kbd><span>Attack ground</span>
           </button>
           <button type="button" data-action="move" aria-pressed="false">
             <kbd>M</kbd><span>Move</span>

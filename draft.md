@@ -37,7 +37,7 @@ The game opens a deterministic 1v1 skirmish against a computer opponent.
 - Command Centers train all four current unit types through independent five-slot queues.
 - Scout Drones construct Turrets and additional Command Centers on valid terrain.
 - Scouts harvest finite Titanium Deposits and haul cargo to completed friendly Command Centers.
-- Units can move, attack, and stop. Command Centers have selectable rally points.
+- Units can move, attack, attack-move, and stop. Command Centers have selectable rally points, on open ground or on a Titanium Deposit.
 - Combat, construction, production, deaths, and match results are authoritative simulation events.
 - Destroying the enemy's final active or unfinished Command Center wins. Simultaneous elimination is a draw.
 - The result shows the match time, Titanium mined, units trained and lost, and enemy units destroyed. The same seeded match can be played again.
@@ -65,6 +65,8 @@ There is one difficulty level.
 | Hornet | Flying ranged attacker | 150 | 20 seconds | 180 | 8.5 | 30 damage every 0.8 seconds, range 14 |
 | Behemoth | Heavy tracked siege unit | 400 | 35 seconds | 900 | 5 | 140 area damage every 2 seconds, range 7 to 22, radius 4 |
 
+On an attack-move, units advance to a point and fight what they meet: anything within a Turret's range (18), what can hurt them first, and otherwise the nearest that is not already crowded by friends. They follow a target up to 26 away, turn on whoever shoots them, and march on when nothing is left near. Behemoths on an attack-move stop to shell what is in their range, but hold fire where the blast would hit their own side, so in a close brawl they mostly wait. Scout Drones ignore the order and keep working.
+
 The Behemoth uses attack-ground and damages friendly units and buildings inside its blast. The Hornet fires directly at units and buildings. The Ghostrunner uses model animations for idle, movement, attack, and death.
 
 A player may have at most three Scout Drones alive or queued.
@@ -86,6 +88,8 @@ This is ground construction. Buildings do not arrive from orbit in the current g
 
 Select a Scout and right-click a Titanium Deposit. The Scout travels to an accessible exposed face, extracts ore, carries it to the nearest reachable completed friendly Command Center, and repeats. The first pass carries 20 Titanium per trip and extracts 4 per second; these are provisional tuning values. The stockpile increases on delivery, not extraction.
 
+A Command Center can rally onto a deposit. Every Scout it trains then starts mining there with no further order, and other units wait beside the ore, off the Scouts' way. When the deposit runs out, the rally point stays and new Scouts wait there too. An online opponent cannot see where a rally point is.
+
 A new Command Center near ore shortens later hauling trips. Unfinished and enemy buildings cannot accept deliveries. A worker without an available drop-off waits with its cargo. Move, stop, or build orders interrupt harvesting without deleting carried ore; a later gather order resumes the work. A destroyed worker loses its cargo. Depletion stops extraction while retaining the rock footprint.
 
 A deposit holds 5,000 Titanium, and a contested one 7,500. Three Scout Drones empty a starting deposit in about ten minutes.
@@ -96,6 +100,8 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 
 - Left click or drag to select. Shift adds to the selection.
 - Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
+- Attack on the ground is an attack-move, and on an enemy an attack on that enemy alone. `G` shells a spot with Behemoths.
+- Move, attack-move and rally orders also work on the minimap.
 - `A`, `B`, `M`, and `S` select attack, build, move, and stop actions; `Z`, `X`, `C`, and `V` train units.
 - Arrow keys, the screen edge, a middle drag, and two fingers move the view. No letter does, so letters are free for orders.
 - `P` pauses.
