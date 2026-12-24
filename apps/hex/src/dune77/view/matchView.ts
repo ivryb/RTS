@@ -80,10 +80,13 @@ export class MatchView {
     }
   }
 
-  /** Plays what happened, then settles on the resulting state. */
-  async play({ events, snapshot: { state } }: TurnUpdate<GameState, GameEvent>, before: GameState) {
+  /**
+   * Plays what happened, then settles on the resulting state. The camera goes to every action it
+   * `follows`, and otherwise only to attacks: what else happens out of view takes no time.
+   */
+  async play({ events, snapshot: { state } }: TurnUpdate<GameState, GameEvent>, before: GameState, follows: boolean) {
     const known = (id: number) => state.pieces.find((piece) => piece.id === id) ?? before.pieces.find((piece) => piece.id === id)!;
-    for (const event of events) await this.playEvent(event, state, known);
+    for (const event of events) await this.playEvent(event, state, known, follows);
     this.sync(state);
   }
 
@@ -170,24 +173,30 @@ export class MatchView {
     this.pieces.delete(id);
   }
 
-  /** Brings a point into view if an action is about to happen off screen. */
-  private async reveal(point: THREE.Vector3) {
-    const { x, y } = this.project(point);
+  isInView(hex: Hex) {
+    const { x, y } = this.project(this.groundPoint(hex));
     const margin = 70;
-    if (x > margin && y > margin && x < this.canvas.clientWidth - margin && y < this.canvas.clientHeight - margin) return;
-    this.camera.focus(point);
-    await this.timeline.wait(0.35);
+    return x > margin && y > margin && x < this.canvas.clientWidth - margin && y < this.canvas.clientHeight - margin;
   }
 
-  private async playEvent(event: GameEvent, state: GameState, known: (id: number) => Piece) {
+  /** Whether an action at a hex can be seen, once the camera has gone there if it `follows`. */
+  private async reveal(hex: Hex, follows: boolean) {
+    if (this.isInView(hex)) return true;
+    if (!follows) return false;
+    this.focus(hex);
+    await this.timeline.wait(0.35);
+    return true;
+  }
+
+  private async playEvent(event: GameEvent, state: GameState, known: (id: number) => Piece, follows: boolean) {
     switch (event.type) {
       case "moved": {
-        await this.reveal(this.groundPoint(event.path.at(-1)!));
+        if (!(await this.reveal(event.path.at(-1)!, follows)) && !this.isInView(event.path[0]!)) return;
         await this.pieces.get(event.piece)?.walk(event.path);
         return;
       }
       case "merged": {
-        await this.reveal(this.groundPoint(event.path.at(-1)!));
+        if (!(await this.reveal(event.path.at(-1)!, follows)) && !this.isInView(event.path[0]!)) return;
         const from = this.pieces.get(event.piece);
         if (from) await this.pieces.get(event.into)?.join(from, event.path, event.count);
         if (!state.pieces.some(({ id }) => id === event.piece)) this.remove(event.piece);
@@ -195,7 +204,7 @@ export class MatchView {
       }
       case "attacked": {
         const [attacker, target] = [known(event.attacker), known(event.target)];
-        await this.reveal(this.groundPoint(target));
+        await this.reveal(target, true);
         await this.exchange(attacker, target, event.hit);
         if (event.counter) await this.exchange(target, attacker, event.counter);
         return;
@@ -213,8 +222,8 @@ export class MatchView {
       case "built":
       case "trained": {
         const piece = known(event.piece);
+        if (!(await this.reveal(piece, follows))) return;
         const site = this.groundPoint(piece);
-        await this.reveal(site);
         if (event.type === "built") {
           await this.pieces.get(event.by)?.turnTo(site);
           void this.effects.dust(site, 1);
@@ -223,10 +232,11 @@ export class MatchView {
         return;
       }
       case "reinforced":
-        await this.reveal(this.groundPoint(known(event.piece)));
+        if (!(await this.reveal(known(event.piece), follows))) return;
         await this.pieces.get(event.piece)?.reinforce();
         return;
       case "mining": {
+        if (!follows && !this.isInView(event.deposit)) return;
         const view = this.pieces.get(event.piece);
         await view?.turnTo(this.groundPoint(event.deposit));
         view?.setMining(event.deposit);

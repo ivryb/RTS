@@ -113,8 +113,9 @@ const start = async () => {
   await play();
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    // After a stall the match resumes where it was instead of jumping ahead.
-    const seconds = Math.min(0.1, (now - last) / 1000);
+    // After a stall the match resumes where it was instead of jumping ahead. A slow computer's frames
+    // are no stall: cut short, they would play the opponent's turn in slow motion.
+    const seconds = Math.min(0.5, (now - last) / 1000);
     last = now;
     match!.update(seconds);
     renderer.render(scene, match!.view.camera.camera);

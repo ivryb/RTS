@@ -3,6 +3,7 @@ import type { Tile } from "../dune77/map";
 import { ECONOMY, pieceRules, SQUAD_MAX, type PieceKind } from "../dune77/pieces";
 import { energyOf, incomeOf, isUnit, maxHpOf, miningIncomeOf, supplyOf } from "../dune77/rules";
 import type { GameState, Owner, Piece } from "../dune77/state";
+import type { Toll } from "../dune77/toll";
 import { terrainRules } from "../dune77/terrain";
 import { icon, type IconName } from "./icons";
 import { PORTRAITS } from "./portraits";
@@ -37,6 +38,8 @@ export interface HudModel {
   /** Whether someone here plays the active side, rather than the AI or a remote player. */
   readonly isOurTurn: boolean;
   readonly readyCount: number;
+  /** Whether End turn ignores presses for a moment, as they may be meant for the turn before. */
+  readonly isPausing: boolean;
   readonly isConnected: boolean;
   /** Whether there are opponent's moves to skip. Online they mostly arrive one at a time. */
   readonly hasPlayback: boolean;
@@ -45,6 +48,8 @@ export interface HudModel {
   /** What a click on the board does right now, when that needs saying. */
   readonly hint?: string;
   readonly inspection?: Inspection;
+  /** What the opponent's last turn cost, while the player takes theirs. */
+  readonly toll?: Toll;
 }
 
 export interface HudHandlers {
@@ -124,6 +129,12 @@ const renderCard = (piece: Piece, { state, mode, viewer, actions, hint }: HudMod
         ${action.makes ? cost(action.makes) : ""}
       </button>`).join("")}</div>
       ${actions.some(({ blocker }) => blocker) ? `<p class="blocker">${blockerText(actions)}</p>` : ""}` : ""}`;
+};
+
+const renderToll = ({ lost }: Toll, { mode, viewer }: HudModel) => {
+  const losses = [...lost].map(([kind, count]) => `${count}&nbsp;${pieceRules(kind).name}${count === 1 ? "" : "s"}`);
+  const attacker = mode === "hotseat" ? `Player ${2 - viewer}` : mode === "online" ? "Your opponent" : "The enemy";
+  return `<h2>${attacker} attacked</h2><p class="card-status">${losses.length > 0 ? `You lost ${losses.join(", ")}.` : "You lost nothing, but took damage."}</p>`;
 };
 
 /** Says once why buttons are off, instead of leaving it to tooltips. */
@@ -240,7 +251,7 @@ export class Hud {
   render(model: HudModel) {
     this.actions = model.actions;
     this.replace(this.status, renderTopBar(model));
-    this.replace(this.card, model.selected ? renderCard(model.selected, model) : "");
+    this.replace(this.card, model.selected ? renderCard(model.selected, model) : model.toll ? renderToll(model.toll, model) : "");
     this.replace(this.inspector, model.inspection ? renderInspection(model.inspection, model) : "");
     this.inspector.classList.toggle("is-combat", model.inspection?.type === "combat");
     for (const button of this.modeButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === model.mode));
@@ -248,7 +259,9 @@ export class Hud {
     document.body.dataset.match = isOnline ? "online" : "local";
     document.body.dataset.viewer = String(isOnline ? model.viewer : 0);
     this.endTurn.disabled = model.state.winner !== undefined || (model.isOurTurn ? !model.isConnected : !model.hasPlayback);
-    this.endTurn.classList.toggle("is-due", model.isOurTurn && model.readyCount === 0);
+    // Not `disabled`, which would hide further presses from the match.
+    this.endTurn.setAttribute("aria-disabled", String(model.isPausing));
+    this.endTurn.classList.toggle("is-due", model.isOurTurn && model.readyCount === 0 && !model.isPausing);
     const [action, detail] = model.state.winner !== undefined ? ["Match over", ""]
       : !model.isConnected ? ["Offline", "reconnecting"]
       : !model.isOurTurn ? (model.hasPlayback ? ["Skip", "playback"] : ["Waiting", "for opponent"])

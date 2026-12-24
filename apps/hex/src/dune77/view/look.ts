@@ -19,6 +19,8 @@ export const COLORS = {
   /** Where something can be made, mined or joined. */
   offer: 0xf0b252,
   path: 0xf4f4ef,
+  /** Where the last turn cost the player something. */
+  struck: 0xff4a26,
 } as const;
 
 export const terrainTexture = (name: string) => new URL(`../../../../../assets/textures/terrain/${name}.webp`, import.meta.url).href;
