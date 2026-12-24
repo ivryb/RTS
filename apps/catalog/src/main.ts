@@ -11,7 +11,7 @@ const MODES: Record<Mode, { label: string; icon: string }> = {
 const gameEntry = ({ title, path, genre, summary, modes, art }: Game, index: number) => {
   const loading = index === 0 ? "eager" : "lazy";
   return `
-  <article class="game ${art.ground ? "on-sand" : "on-rock"}" style="--letters: ${title.length}; --focus: ${art.focus}">
+  <article class="game ${art.ground ? "on-sand" : "on-rock"}" style="--focus: ${art.focus}">
     <div class="scene">
       ${art.ground ? `<img class="ground" src="${art.ground}" alt="" loading="${loading}" />` : ""}
       <h2>${title}</h2>
@@ -27,3 +27,12 @@ const gameEntry = ({ title, path, genre, summary, modes, art }: Game, index: num
 };
 
 document.querySelector("#games")!.innerHTML = GAMES.map(gameEntry).join("");
+
+const fitTitles = () => {
+  for (const title of document.querySelectorAll("h2")) {
+    title.style.setProperty("--ems", String(title.offsetWidth / parseFloat(getComputedStyle(title).fontSize)));
+  }
+};
+fitTitles();
+// Again once the web font has replaced the fallback.
+void document.fonts.ready.then(fitTitles);

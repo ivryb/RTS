@@ -25,7 +25,6 @@
 }
 
 body {
-  overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -85,24 +84,26 @@ h1 {
 
 .cutout {
   transform-origin: 75% 65%;
-  transition: transform 500ms var(--ease-out);
+  transition: transform 280ms var(--ease-out);
 }
 
 h2 {
   position: absolute;
   top: 10%;
+  /* `--ems` is the title's own width, measured in main.ts, so each one fills the page's width. */
   left: var(--gutter);
   margin-left: -0.06em;
   white-space: nowrap;
-  font-size: min(92cqi / var(--letters), 20cqi);
+  text-rendering: geometricPrecision;
+  font-size: min((100cqi - 2 * var(--gutter)) / var(--ems, 6), 15.3cqi);
   font-weight: 850;
   font-stretch: 150%;
   line-height: 0.8;
 }
 
-/* Slightly see-through, so the sand's ripples and shadows show in the letters like paint. */
+/* See-through, so the sand's ripples and shadows show in the letters like paint. */
 .on-sand h2 {
-  top: 31%;
+  top: 33%;
   color: rgb(38 17 6 / 90%);
 }
 
@@ -116,7 +117,7 @@ h2 {
 }
 
 .on-sand .brief {
-  color: #1c0d05;
+  color: #0f0602;
 }
 
 .genre {
@@ -127,6 +128,7 @@ h2 {
 
 .summary {
   margin-top: 8px;
+  font-weight: 500;
   line-height: 1.45;
   text-wrap: pretty;
 }
@@ -138,7 +140,7 @@ h2 {
   margin-top: 14px;
   padding: 0;
   list-style: none;
-  font-size: 0.9em;
+  font-weight: 600;
 }
 
 .modes li {
@@ -194,7 +196,7 @@ h2 {
     background: #ffc65c;
   }
 
-  .game:has(.play:hover) .cutout {
+  .game:hover .cutout {
     transform: scale(1.015);
   }
 }

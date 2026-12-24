@@ -27,7 +27,7 @@ export const GAMES: readonly Game[] = [
     title: "Dune77",
     path: "/rts/",
     genre: "Real-time strategy",
-    summary: "Send Scout Drones for titanium, raise a base, and break the enemy's first.",
+    summary: "Scout for titanium, raise a base, and break the enemy’s before they break yours.",
     modes: ["ai", "online"],
     art: {
       ground: groundUrl,
@@ -44,7 +44,7 @@ export const GAMES: readonly Game[] = [
     modes: ["ai", "hotseat", "online"],
     art: {
       cutout: boardUrl,
-      alt: "Two armies face each other across a board of hexes, split by ridges of red rock.",
+      alt: "Two armies fight across a board of hexes, over ridges of red rock and around a besieged Command Center.",
       focus: "62%",
     },
   },

@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 
-// The game plus each internal tool page; the build serves them at the same paths as the dev server.
+// The game, the games catalog, and each internal tool page; the build serves them at the same paths as the dev server.
 const pages = [
   "index.html",
   "apps/catalog/index.html",

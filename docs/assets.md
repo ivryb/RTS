@@ -64,6 +64,7 @@ The approved New terrain is used by both the main game and terrain hub. Its six 
 - Code and documentation use AGPL-3.0-or-later under the root [`LICENSE`](../LICENSE).
 - Project-created 2D concepts, UI images, textures, 3D models, and model source files use CC BY-SA 4.0 under [`ASSET-LICENSE`](../ASSET-LICENSE), to the extent that copyright applies.
 - Poly Haven source images and their derived runtime textures remain CC0.
+- The games catalog's Anybody typeface is under the SIL Open Font License, kept beside it in `apps/catalog/fonts/OFL.txt`.
 - The robot-dog rigging prototype names its separately licensed animation reference in its own README. The third-party model is not stored in this repository.
 
 Record the source and license before adding any third-party asset to the public tree.
