@@ -3,7 +3,7 @@
 
 Run from any directory with Python and Pillow. Each blade takes its color from the interior of one
 of three scanned leaves, stored on its vertices: at the closest zoom a blade is about four pixels
-wide, so a texture on it could not be seen. A map holds about 1,700 beds, which is why a blade has
+wide, so a texture on it could not be seen. The default map holds about 1,700 beds, which is why a blade has
 five triangles.
 """
 

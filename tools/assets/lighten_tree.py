@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reduce the approved scanned tree to what the game camera can resolve; no Blender.
 
-uv run --with pillow,numpy python tools/assets/lighten_tree.py <meshopt_simplifier.module.js>
+uv run --with pillow,numpy python tools/assets/lighten_tree.py <meshopt_simplifier.module.js of meshoptimizer 0.24.0>
 
 Reads the 66,229-triangle tree that `prepare_terrain_runtime.py` builds and writes `tree-light.glb`
 beside it, for `assets/models/terrain/tree.glb`. The crown is thousands of small cards cut from one

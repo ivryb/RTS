@@ -100,7 +100,11 @@
         },
         {
           "path": "tools/assets/lighten_tree.py",
-          "sha256": "b14410e49574d62e2a834c6b80c97b09b5588a54c50823f2c75139863be0f988"
+          "sha256": "b911cc0cf1a8e24390ac53f513e63d6af44c878a666a3cc02bc5602581b46c37"
+        },
+        {
+          "path": "tools/assets/prepare_terrain_runtime.mjs",
+          "sha256": "57b0c338e875f7537b302ada07f53d33a79ee3e44a1a3555017b6213f3acf76f"
         }
       ],
       "treatment": "The approved scan-derived tree of 66,229 triangles, reduced to 23,567: the 5,000 largest of its 22,553 leaf cards, each grown 1.189 times to keep the crown's cover; trunk and branches simplified by meshoptimizer 0.24.0 with 512 px maps; roughness maps replaced by their means. Leaf color, cut-out and normal maps are unchanged."
@@ -161,7 +165,7 @@
       "recipes": [
         {
           "path": "tools/assets/prepare_oasis_grass.py",
-          "sha256": "f30f744c2497941a0c9da5e9ba1ace985e10a1de8051e5528465910cbe78962b"
+          "sha256": "c46d4a1b5cd9020bb3fe5f3d2d6e6b4b5a9c1df835fc229204700b7b75f4e597"
         }
       ],
       "treatment": "Smooth tapered blades with gentle independent bends, full-circle bearings and varied widths; mostly low blades with occasional taller leaves. Same blades and root spread as the approved v10 bed, with five triangles a blade instead of thirteen, widened 1.13 times to keep their cover. Blade colors are sampled from the photographed leaves onto the vertices, so the model carries no texture."
