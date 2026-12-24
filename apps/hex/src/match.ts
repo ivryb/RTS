@@ -10,6 +10,7 @@ import {
   pieceById, stepCostFor, targetsFrom, trainingBlocker, trainingSites, transferSize,
 } from "./dune77/rules";
 import type { GameAction, GameEvent, GameState, Owner, Piece } from "./dune77/state";
+import { tollOf, type Toll } from "./dune77/toll";
 import { COLORS } from "./dune77/view/look";
 import { MatchView } from "./dune77/view/matchView";
 import type { Models } from "./dune77/view/models";
@@ -33,6 +34,15 @@ type Targeting =
 
 /** The opponent's turn plays faster than the player's own actions. */
 const OPPONENT_SPEED = 1.5;
+/** With many actions waiting, all but attacks play faster still, so that late turns do not drag. */
+const SPEED_PER_WAITING = 0.15;
+const MAX_SPEED = 3;
+/** Shows whose turn it is, also when nothing of it happens in view. */
+const TURN_BEAT = 0.6;
+/** A second press this soon, in milliseconds, belongs to a double click. */
+const DOUBLE_PRESS_MS = 300;
+/** Ending a turn takes this long a pause first, in milliseconds, so presses meant for the opponent's turn cannot end the next one. */
+const END_TURN_PAUSE_MS = 1000;
 
 export interface MatchOptions {
   readonly session: MatchSession;
@@ -55,7 +65,18 @@ export class Match {
   private shown: GameState;
   private readonly queue: TurnUpdate<GameState, GameEvent>[] = [];
   private isPlaying = false;
-  private isSkipping = false;
+  /** How fast the update now on screen plays. */
+  private speed = 1;
+  /** When End turn was last pressed. */
+  private pressedAt = -Infinity;
+  /** When the turn was last ended here, or passed on screen. */
+  private passedAt = -Infinity;
+  /** Whether the interface shows that End turn ignores presses. */
+  private showsPause = false;
+  /** The state in which the turn on screen began. */
+  private turnStart: GameState;
+  /** What the turn before this one cost whoever plays now. */
+  private toll?: Toll;
   private isDisposed = false;
   /** The last order, which a server takes a moment to answer. It is settled once the session has moved past `version`. */
   private order?: { readonly version: number; readonly type: GameAction["type"] };
@@ -73,7 +94,7 @@ export class Match {
     this.session = session;
     this.mode = mode;
     this.hud = hud;
-    this.shown = session.getSnapshot().state;
+    this.shown = this.turnStart = session.getSnapshot().state;
     labels.replaceChildren();
     this.labels = new PieceLabels(labels);
     this.view = new MatchView({
@@ -97,8 +118,9 @@ export class Match {
   }
 
   update(seconds: number) {
-    this.view.update(seconds, this.isOurTurn ? 1 : OPPONENT_SPEED);
+    this.view.update(seconds, this.speed);
     this.labels.update(this.view);
+    if (this.isPausing !== this.showsPause) this.refresh();
     // Once per frame rather than per event: picking tests the ray against the whole board.
     if (this.pointer && !this.view.camera.isDragging) {
       this.hover(this.view.pick(this.pointer, this.shown.pieces));
@@ -108,19 +130,23 @@ export class Match {
 
   /** Ends the turn, or while the opponent's plays, jumps to its end. */
   advance() {
+    const now = performance.now();
+    const { isPausing } = this;
+    this.pressedAt = now;
     const { state } = this.session.getSnapshot();
     // The player's own last move may still be playing, which is no reason to make them wait. A
     // second press finds the session ahead by a turn, and skips instead of ending another one.
     if (this.isOurTurn && state.active === this.shown.active && state.turn === this.shown.turn) {
-      if (this.awaited === "end-turn") return;
-      this.targeting = undefined;
+      if (isPausing || !this.session.isConnected) return;
+      this.passedAt = now;
+      this.targeting = this.toll = undefined;
       this.dispatch({ type: "end-turn" });
-    } else this.skip();
+    } else if (now - this.passedAt > DOUBLE_PRESS_MS) this.skip();
   }
 
   /** Shows the result of everything still waiting to play. */
   skip() {
-    this.isSkipping = this.isPlaying;
+    if (!this.isPlaying) return;
     this.view.timeline.finish();
   }
 
@@ -160,6 +186,12 @@ export class Match {
     return this.shown.winner === undefined && this.session.seats.includes(this.shown.active);
   }
 
+  /** Whether End turn ignores presses: it waits for an answer, or they may still be meant for the opponent's turn. */
+  private get isPausing() {
+    return this.isOurTurn && (this.awaited === "end-turn"
+      || performance.now() - Math.max(this.pressedAt, this.passedAt) < END_TURN_PAUSE_MS);
+  }
+
   private get canAct() {
     return this.isSettled && this.isOurTurn && this.session.isConnected && !this.awaited;
   }
@@ -194,19 +226,35 @@ export class Match {
   private async playQueue() {
     if (this.isPlaying) return;
     this.isPlaying = true;
+    const { timeline } = this.view;
     for (let update = this.queue.shift(); update && !this.isDisposed; update = this.queue.shift()) {
       this.refresh();
-      if (this.isSkipping) this.view.sync(update.snapshot.state);
-      else await this.view.play(update, this.shown);
+      this.speed = this.isOurTurn ? 1
+        : update.events.some(({ type }) => type === "attacked") ? OPPONENT_SPEED
+        : Math.min(MAX_SPEED, OPPONENT_SPEED + this.queue.length * SPEED_PER_WAITING);
+      if (timeline.isFinishing) this.view.sync(update.snapshot.state);
+      else await this.view.play(update, this.shown, this.isOurTurn);
       const passedTurn = this.shown.active !== update.snapshot.state.active;
       this.shown = update.snapshot.state;
-      if (passedTurn && this.mode === "hotseat") {
-        this.selectedId = undefined;
-        // The second player has not seen their own corner yet.
-        if (this.shown.turn === 1) this.view.frameHome(this.shown, this.shown.active);
+      if (!passedTurn) continue;
+      this.passedAt = performance.now();
+      this.toll = tollOf(this.turnStart, this.shown, this.shown.active);
+      this.turnStart = this.shown;
+      if (!this.isOurTurn) {
+        this.refresh();
+        this.speed = OPPONENT_SPEED;
+        await timeline.wait(TURN_BEAT);
+        continue;
       }
+      // The card tells what the turn cost while nothing is selected.
+      if (this.toll || this.mode === "hotseat") this.selectedId = undefined;
+      // The second player has not seen their own corner yet.
+      if (this.mode === "hotseat" && this.shown.turn === 1) this.view.frameHome(this.shown, this.shown.active);
+      // Whoever skipped has not been shown the attacks.
+      if (timeline.isFinishing && this.toll && !this.toll.hexes.some((hex) => this.view.isInView(hex))) this.view.focus(this.toll.hexes[0]!);
     }
-    this.isPlaying = this.isSkipping = false;
+    this.isPlaying = false;
+    timeline.resume();
     if (!this.isDisposed) this.refresh();
   }
 
@@ -315,6 +363,7 @@ export class Match {
   /** Redraws the overlay and interface from the shown state and the player's intent. */
   refresh() {
     const { shown } = this;
+    this.showsPause = this.isPausing;
     const piece = this.selected;
     if (!piece) this.selectedId = undefined;
     const isOurs = this.canAct && piece?.owner === shown.active;
@@ -354,6 +403,8 @@ export class Match {
         path = findPath(piece, this.hovered, stepCostFor(shown, piece))?.path;
       }
     }
+    const toll = this.isOurTurn ? this.toll : undefined;
+    for (const hex of toll?.hexes ?? []) marks.push({ hex, color: COLORS.struck, shape: "rim" });
     if (piece) marks.push({ hex: piece, color: COLORS.sunlit, shape: "rim" });
     if (this.hovered && !(piece && sameHex(piece, this.hovered))) marks.push({ hex: this.hovered, color: COLORS.glow, shape: "glow" });
     this.view.setOverlay({ areas, marks });
@@ -362,9 +413,9 @@ export class Match {
     const ready = new Set(this.isOurTurn ? shown.pieces.filter((other) => isReady(shown, other)).map(({ id }) => id) : []);
     this.labels.render(shown, targets, this.selectedId);
     this.hud.render({
-      state: shown, mode: this.mode, viewer: this.viewer, isOurTurn: this.isOurTurn, readyCount: ready.size,
+      state: shown, mode: this.mode, viewer: this.viewer, isOurTurn: this.isOurTurn, readyCount: ready.size, isPausing: this.showsPause,
       isConnected: this.session.isConnected, hasPlayback: this.mode === "online" ? this.queue.length > 0 : !this.isOurTurn,
-      selected: piece, actions: piece ? this.cardActions(piece) : [], hint, inspection: this.inspection(piece),
+      selected: piece, actions: piece ? this.cardActions(piece) : [], hint, inspection: this.inspection(piece), toll,
     });
   }
 }

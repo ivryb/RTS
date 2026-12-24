@@ -14,9 +14,15 @@ export const linear: Easing = (t) => t;
 export class Timeline {
   /** Playback rate; 2 plays everything twice as fast. */
   speed = 1;
+  /** Between `finish` and `resume`. */
+  isFinishing = false;
   private readonly tweens = new Set<Tween>();
 
   play(duration: number, step: (progress: number) => void, easing: Easing = easeInOut): Promise<void> {
+    if (this.isFinishing) {
+      step(easing(1));
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       step(easing(0));
       this.tweens.add({ elapsed: 0, duration, step: (progress) => step(easing(progress)), done: resolve });
@@ -27,9 +33,17 @@ export class Timeline {
     return this.play(duration, () => {});
   }
 
-  /** Runs every tween to its end now. */
+  /**
+   * Ends every tween now, and every later one as it starts, until `resume`. Playback is a chain in
+   * which each step starts the next, so ending only the running ones would stop at the next step.
+   */
   finish() {
+    this.isFinishing = true;
     this.update(Infinity);
+  }
+
+  resume() {
+    this.isFinishing = false;
   }
 
   update(seconds: number) {

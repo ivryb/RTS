@@ -314,9 +314,10 @@ h2 { font-size: 17px; font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .end-turn.is-due::before { background: linear-gradient(#ffc864, #dd9430); }
 .end-turn.is-due span { color: #5a3e12; }
 .end-turn:disabled b { font-size: 14px; color: var(--dust); }
-.end-turn:active:not(:disabled) { transform: scale(.97); }
+.end-turn[aria-disabled="true"] b { color: var(--dust); }
+.end-turn:active:not(:disabled, [aria-disabled="true"]) { transform: scale(.97); }
 @media (hover: hover) {
-  .end-turn:not(:disabled):hover { background: var(--bone); }
+  .end-turn:not(:disabled, [aria-disabled="true"]):hover { background: var(--bone); }
 }
 
 /* Labels over the board */
@@ -552,7 +553,9 @@ dialog [role="alert"] { color: #ff9c78; }
   .notice { top: 90px; }
   .card { left: 8px; right: 8px; bottom: 8px; width: auto; }
   .corner { right: 8px; bottom: 8px; flex-direction: column; }
-  .card:not(.is-empty) ~ .corner { bottom: 292px; }
+  .card:has(.card-head) ~ .corner { bottom: 292px; }
+  /* What the enemy's turn cost fits beside End turn, which so stays under the thumb. */
+  .card:not(:has(.card-head)) { right: 108px; }
   .end-turn { width: 88px; height: 101px; }
   .end-turn b { font-size: 14px; }
   .next-ready kbd, .actions kbd { display: none; }

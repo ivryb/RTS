@@ -32,6 +32,10 @@ A hex holds one building or one squad: 1 to 6 units of one kind, never a mix. At
 
 `src/hex-render/formations.ts` places the figures of a squad; `src/dune77/view/figures.ts` has their proportions. The board shows only the selected hex, where it can go, and offers such as building sites. Whose squad it is, its size and its health are on its badge alone.
 
+## The opponent's turn
+
+One press of End turn plays the opponent's whole turn. The camera goes only to attacks; other actions play if they are in view and take no time if they are not, and they speed up when many are waiting. One more press jumps to the player's turn. A turn can only be ended after a second without presses, so extra ones never end the next. Until that turn ends, red hexes and the empty card show what the opponent's turn cost (`src/dune77/toll.ts`).
+
 ## Online
 
 `src/match.ts` and everything below it know a match only as a `TurnSession`. `LocalTurnSession` runs the rules in the page; `src/online/session.ts` stands in for a match that `server/hex.ts` runs in a room of [`@dune77/multiplayer`](../../docs/architecture.md#multiplayer), with the same rules.
@@ -52,6 +56,6 @@ box 'bun run dev >/tmp/vite-hex.log 2>&1 & sleep 5; bun run preview:capture:hex 
 box pull art/workbench/renders/hex-track3/
 ```
 
-`tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
+`tools/verify/specs/hex-enemy-turn.spec.ts` covers ending turns and skipping the opponent's. `tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
 
 Both captures fail on console errors and on clicks that do not do what they should. Run them one after the other: Boat draws in software, and two pages at once starve each other.
