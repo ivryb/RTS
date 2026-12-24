@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1a130d" />
+    <title>Dune77 Hex</title>
+  </head>
+  <body>
+    <canvas id="board"></canvas>
+    <div id="labels" class="labels" aria-hidden="true"></div>
+
+    <header class="top-bar">
+      <strong class="wordmark">DUNE<span>77</span></strong>
+      <div id="status" class="status"></div>
+      <nav class="match-controls" aria-label="Match">
+        <div class="modes" role="group" aria-label="Opponent">
+          <button type="button" data-mode="ai">vs AI</button>
+          <button type="button" data-mode="hotseat">Hotseat</button>
+        </div>
+        <button type="button" id="restart">Restart</button>
+        <button type="button" id="new-map">New map</button>
+      </nav>
+    </header>
+
+    <section id="card" class="panel card" aria-label="Selection"></section>
+
+    <div class="corner">
+      <section id="inspector" class="panel inspector" aria-label="Hex under the pointer"></section>
+      <div class="turn-controls">
+        <button type="button" id="next-ready" class="next-ready" title="Next unit waiting for orders (Tab)">Next unit <kbd>Tab</kbd></button>
+        <button type="button" id="end-turn" class="end-turn" title="End turn (Space)"></button>
+      </div>
+    </div>
+
+    <section id="outcome" class="outcome" aria-live="assertive" hidden>
+      <h1></h1>
+      <p></p>
+      <div>
+        <button type="button" id="play-again">Play again</button>
+        <button type="button" id="play-new">New map</button>
+      </div>
+    </section>
+
+    <div id="loading" class="loading" role="status">Surveying the battlefield</div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
