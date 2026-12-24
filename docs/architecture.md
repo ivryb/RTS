@@ -17,7 +17,7 @@ Only then does `UnitSystem.startMatch` start the match clock, so loading never c
 
 `src/audio.ts` plays every sound from the files in `assets/sounds/`, which [`build_sounds.py`](assets.md#sounds) has already balanced against each other. `loadMatch` starts their download after the models' and does not wait for it, so a sound that has not arrived is silent. Callers name what happened, and where for things on the map: `sound.play("hornet-shot", position)`. The module decides whether it is heard, from the player's volume, the distance to the view and how much is already playing. It stays silent until the player's first click or key, and wherever there is no `AudioContext`, as in tests.
 
-A unit answers each order the player at this screen gives: `sound.answer("move", kinds)`. `src/unitVoices.ts` picks who speaks for a group, with which line, and when they stay quiet. Voices and the interface bypass the compressor that holds a battle together, and the battle steps back while a unit speaks.
+A unit answers each order the player at this screen gives: `sound.answer("move", kinds)`. `src/unitVoices.ts` picks who speaks for a group, with which line, and when they stay quiet; [Voices](voices.md) has the rules and the lines. Voices and the interface bypass the compressor that holds a battle together, and the battle steps back while a unit speaks.
 
 ```text
 mouse, keyboard and touch

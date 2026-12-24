@@ -52,7 +52,7 @@ box pull assets/sounds/
 
 It prints each file's level and peak and fails when one is too hot. Without names it builds the whole set.
 
-`assets/source/voices/` holds the recorded unit lines, named by unit and by what they say. The script trims them, matches their loudness and adds a light radio effect; versions without the effect land in `art/workbench/sounds/voices-clean/`. `src/unitVoices.ts` says which orders each line answers. The Hornet and the Behemoth have no recorded lines yet, so their machinery answers instead.
+The same script builds the unit voices from `assets/source/voices/`. [Voices](voices.md) covers the characters, every recorded line and its license, how to add one, and the backlog of lines to record.
 
 ## Procedural building materials
 
@@ -87,7 +87,7 @@ The approved New terrain is used by both the main game and terrain hub. Its envi
 - Project-created 2D concepts, UI images, textures, 3D models, and model source files use CC BY-SA 4.0 under [`ASSET-LICENSE`](../ASSET-LICENSE), to the extent that copyright applies.
 - Poly Haven source images and their derived runtime textures remain CC0.
 - The recordings in `assets/source/sounds/` are CC0, and so are the effects built from them.
-- The Scout Drone's and Ghostrunner's voice lines were generated for Dune77 with ElevenLabs, under its terms.
+- The Scout Drone's and Ghostrunner's voice lines were generated for Dune77 with ElevenLabs, under its terms; [Voices](voices.md#license) says what is still to confirm.
 - The games catalog's Anybody typeface is under the SIL Open Font License, kept beside it in `apps/catalog/fonts/OFL.txt`.
 - The robot-dog rigging prototype names its separately licensed animation reference in its own README. The third-party model is not stored in this repository.
 
