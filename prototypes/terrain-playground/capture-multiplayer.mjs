@@ -137,6 +137,7 @@ const recipes = [
   'tools/assets/grade_terrain_biome_vegetation.py', 'tools/assets/prepare_savanna_vegetation.py',
   'tools/assets/prepare_terrain_runtime.py', 'tools/assets/prepare_terrain_runtime.mjs',
   'tools/assets/prepare_oasis_grass.py', 'tools/assets/oasis_grass.sources.json',
+  'tools/assets/lighten_tree.py', 'tools/assets/tree_light.sources.json',
   'tools/assets/terrain_runtime.sources.json', 'tools/assets/terrain_composite_vegetation.sources.json',
   'tools/assets/terrain_biome_vegetation.sources.json', 'tools/assets/savanna_vegetation.sources.json',
   'art/workbench/terrain-composite/textures/geology-surface-sources.json',

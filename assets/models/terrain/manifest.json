@@ -1,7 +1,7 @@
 {
   "version": 1,
   "approval": "Current New terrain approved for main-game promotion on 2026-10-06. Runtime files copied byte-for-byte; no art conversion during promotion.",
-  "sourcePolicy": "Third-party scans and derived maps retain CC0. The generated oasis-grass geometry follows the project CC BY-SA 4.0 asset license; its photographic maps remain CC0. Runtime GLBs also serve as editable source copies; no duplicate large model archives are added.",
+  "sourcePolicy": "Third-party scans and derived maps retain CC0. The generated oasis-grass geometry follows the project CC BY-SA 4.0 asset license; its vertex colors are sampled from a CC0 photograph. Runtime GLBs also serve as editable source copies; no duplicate large model archives are added.",
   "models": [
     {
       "path": "assets/models/terrain/talus.glb",
@@ -71,15 +71,15 @@
     },
     {
       "path": "assets/models/terrain/tree.glb",
-      "sha256": "c9a6f058b38ff2f6795c4b26f2dc63c4f75ae872e6aff0610a9c46281f8aeff2",
-      "bytes": 6586248,
+      "sha256": "f415119ae1ea7c9f61e096c7e2cdcf1201ea0cabbdfe1316ab59ac7600cd8794",
+      "bytes": 1830360,
       "sourceURL": "https://polyhaven.com/a/tree_small_02",
       "sourceLicense": "CC0-1.0",
       "license": "CC0-1.0",
       "authors": {
         "Rico Cilliers": "All"
       },
-      "approvedCopyOf": "art/workbench/terrain-composite/models/runtime/tree.glb",
+      "approvedCopyOf": "art/workbench/terrain-composite/models/runtime/tree-light.glb",
       "sourcePreservation": "Single editable runtime GLB; see assets/source/polyhaven/terrain/README.md.",
       "sourceInputs": [
         {
@@ -88,7 +88,7 @@
           "bytes": 21686820
         }
       ],
-      "sourceLedger": "tools/assets/terrain_runtime.sources.json",
+      "sourceLedger": "tools/assets/tree_light.sources.json",
       "recipes": [
         {
           "path": "tools/assets/prepare_savanna_vegetation.py",
@@ -97,9 +97,13 @@
         {
           "path": "tools/assets/prepare_terrain_runtime.py",
           "sha256": "93db0013561ba62177b2f85f1a3d679b8025f7b4f10ce88d6e08ac9eed848d4d"
+        },
+        {
+          "path": "tools/assets/lighten_tree.py",
+          "sha256": "b14410e49574d62e2a834c6b80c97b09b5588a54c50823f2c75139863be0f988"
         }
       ],
-      "treatment": "Each leaf island reduced to its six-vertex convex silhouette, preserving all crown islands, original UV samples, branches and trunk; leaf roughness remapped to 0.74 + 0.24 \u00d7 source G; all other geometry/maps preserved."
+      "treatment": "The approved scan-derived tree of 66,229 triangles, reduced to 23,567: the 5,000 largest of its 22,553 leaf cards, each grown 1.189 times to keep the crown's cover; trunk and branches simplified by meshoptimizer 0.24.0 with 512 px maps; roughness maps replaced by their means. Leaf color, cut-out and normal maps are unchanged."
     },
     {
       "path": "assets/models/terrain/sage.glb",
@@ -135,8 +139,8 @@
     },
     {
       "path": "assets/models/terrain/oasis-grass.glb",
-      "sha256": "c6c264daebd1dac399116151baf7901c0c36ea8845bb1ddc033b7a686c4c7bd9",
-      "bytes": 867168,
+      "sha256": "ad904b7e56cfd5dda4feeadc60c9d23c48ee85b33547a4ef04a6dc7e26c4c447",
+      "bytes": 89576,
       "sourceURL": "https://polyhaven.com/a/grass_medium_02",
       "sourceLicense": "CC0-1.0",
       "license": "CC-BY-SA-4.0",
@@ -146,13 +150,7 @@
       "approvedCopyOf": "art/workbench/terrain-composite/models/runtime/oasis-grass.glb",
       "sourcePreservation": "Single editable runtime GLB; see assets/source/polyhaven/terrain/README.md.",
       "geometryLicense": "CC-BY-SA-4.0",
-      "textureLicense": "CC0-1.0",
       "sourceInputs": [
-        {
-          "path": "art/workbench/terrain-composite/models/grass_medium_02/model.glb",
-          "sha256": "40586d919678e48d77b54ec5ec62eaab083fd2daf403e5a4d1a0553ae883b85d",
-          "bytes": 933668
-        },
         {
           "path": "art/workbench/terrain-composite/models/grass_medium_02/savanna.glb",
           "sha256": "8901805bb6d3ebbea9254d57aa75495a3126d28e7b0349b7c24824fc25b3216e",
@@ -163,10 +161,10 @@
       "recipes": [
         {
           "path": "tools/assets/prepare_oasis_grass.py",
-          "sha256": "5c1c48f7ac5b2e51f857551b6f4d44e5fb55848788b8e7f69d8fdbf7ad98bbe9"
+          "sha256": "f30f744c2497941a0c9da5e9ba1ace985e10a1de8051e5528465910cbe78962b"
         }
       ],
-      "treatment": "Smooth tapered blades with planar quads and gentle independent bends, full-circle bearings and varied blade widths. The irregular root spread is retained with fewer, finer blades for open ground cover; mostly low blades are interspersed with occasional taller leaves. UV triangles stay within padded opaque photographic leaf bodies instead of crossing scanned silhouettes. Geometry owns the outline; OPAQUE material prevents alpha cutoff holes at smaller mips. Reuses the existing warm savanna 1K color/alpha map and original 1K normal/packed maps byte-for-byte. A darker, less yellow base-color factor mutes the photographed straw; neutral basal vertex shading, normal strength and matte roughness are unchanged. No raster edits."
+      "treatment": "Smooth tapered blades with gentle independent bends, full-circle bearings and varied widths; mostly low blades with occasional taller leaves. Same blades and root spread as the approved v10 bed, with five triangles a blade instead of thirteen, widened 1.13 times to keep their cover. Blade colors are sampled from the photographed leaves onto the vertices, so the model carries no texture."
     },
     {
       "path": "assets/models/terrain/rooibos.glb",
@@ -200,66 +198,6 @@
         }
       ],
       "treatment": "UV seam vertices rejoined before quadric surface collapse to 10%; material UV loops retained"
-    },
-    {
-      "path": "assets/models/terrain/desert-grass.glb",
-      "sha256": "dc63f79384726c1f0e9105daa4cbc50046f0e59053cd822a201e0181d2637d0b",
-      "bytes": 52392,
-      "license": "CC-BY-SA-4.0",
-      "source": "authored geometry and painted atlas; no scan data",
-      "recipes": [
-        {
-          "path": "tools/assets/build_desert_vegetation.py",
-          "sha256": "2fb75c7558f74c932aa92c44a8e0d238be66618dca19f2981cd5d4b10f85b1db"
-        }
-      ],
-      "meshes": {
-        "straw-bed-1": {
-          "triangles": 216,
-          "height": 0.492,
-          "reach": 1.499
-        },
-        "straw-bed-2": {
-          "triangles": 228,
-          "height": 0.525,
-          "reach": 1.498
-        },
-        "straw-bed-3": {
-          "triangles": 231,
-          "height": 0.533,
-          "reach": 1.561
-        }
-      }
-    },
-    {
-      "path": "assets/models/terrain/desert-trees.glb",
-      "sha256": "b16c4e71a57083082def7a2f66725646d03fdc33cb79815f482ffc2500b3844c",
-      "bytes": 234716,
-      "license": "CC-BY-SA-4.0",
-      "source": "authored geometry and painted atlas; no scan data",
-      "recipes": [
-        {
-          "path": "tools/assets/build_desert_vegetation.py",
-          "sha256": "2fb75c7558f74c932aa92c44a8e0d238be66618dca19f2981cd5d4b10f85b1db"
-        }
-      ],
-      "meshes": {
-        "umbrella": {
-          "triangles": 1180,
-          "height": 0.86,
-          "reach": 0.761
-        },
-        "forked": {
-          "triangles": 1402,
-          "height": 0.871,
-          "reach": 1.13
-        },
-        "weathered": {
-          "triangles": 824,
-          "height": 0.964,
-          "reach": 0.861
-        }
-      }
     }
   ],
   "textures": [

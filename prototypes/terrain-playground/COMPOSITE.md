@@ -25,9 +25,9 @@ Continuous projection weights join the two surfaces and prevent triangle-shaped 
 
 ## Assets
 
-The six approved models live in `assets/models/terrain/` and the nine terrain maps in `assets/textures/terrain/`. The [production manifest](../../assets/models/terrain/manifest.json) records their byte-identical promotion, recipes and provenance. Static asset imports include them in production builds. Work files and rejected assets remain under ignored `art/workbench/terrain-composite/`. The detailed model recipes remain in `tools/assets/terrain_runtime.sources.json` and `tools/assets/oasis_grass.sources.json`.
+The six approved models live in `assets/models/terrain/` and the nine terrain maps in `assets/textures/terrain/`. The [production manifest](../../assets/models/terrain/manifest.json) records their recipes and provenance; the tree and grass have since been reduced for the game camera. Static asset imports include them in production builds. Work files and rejected assets remain under ignored `art/workbench/terrain-composite/`. The detailed model recipes remain in `terrain_runtime.sources.json`, `tree_light.sources.json` and `oasis_grass.sources.json` under `tools/assets/`.
 
-`prepare_oxide_cliff.py`, `prepare_biome_scree.py` and `prepare_biome_ground.py` prepare terrain textures. `prepare_oxide_talus.py`, `fetch_terrain_composite_vegetation.py`, `grade_terrain_biome_vegetation.py`, `prepare_savanna_vegetation.py`, `prepare_terrain_runtime.py` and `prepare_oasis_grass.py` prepare environment models. `prepare-directions.mjs` remains only as a source-fetch recipe required by existing rock and vegetation preparation, not as a runnable demo.
+`prepare_oxide_cliff.py`, `prepare_biome_scree.py` and `prepare_biome_ground.py` prepare terrain textures. `prepare_oxide_talus.py`, `fetch_terrain_composite_vegetation.py`, `grade_terrain_biome_vegetation.py`, `prepare_savanna_vegetation.py`, `prepare_terrain_runtime.py`, `lighten_tree.py` and `prepare_oasis_grass.py` prepare environment models. `prepare-directions.mjs` remains only as a source-fetch recipe required by existing rock and vegetation preparation, not as a runnable demo.
 
 The [source note](../../assets/source/polyhaven/terrain/README.md) records original photographs, licenses and the single-runtime-copy model exceptions. No workbench file is needed to load the production environment.
 

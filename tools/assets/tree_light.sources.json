@@ -1,0 +1,25 @@
+{
+  "recipe": "tools/assets/lighten_tree.py",
+  "source": {
+    "path": "art/workbench/terrain-composite/models/runtime/tree.glb",
+    "sha256": "c9a6f058b38ff2f6795c4b26f2dc63c4f75ae872e6aff0610a9c46281f8aeff2",
+    "bytes": 6586248
+  },
+  "license": "CC0-1.0",
+  "sourceURL": "https://polyhaven.com/a/tree_small_02",
+  "output": {
+    "path": "art/workbench/terrain-composite/models/runtime/tree-light.glb",
+    "sha256": "f415119ae1ea7c9f61e096c7e2cdcf1201ea0cabbdfe1316ab59ac7600cd8794",
+    "bytes": 1830360
+  },
+  "triangles": {
+    "tree_small_02_branches": 1774,
+    "tree_small_02_trunk": 1798,
+    "tree_small_02_leaves": 19995
+  },
+  "leafCards": {
+    "scanned": 22553,
+    "kept": 5000,
+    "grownBy": 1.189
+  }
+}
