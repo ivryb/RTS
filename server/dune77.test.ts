@@ -6,11 +6,15 @@ import { initializeNavigation } from "../src/sim/navigation";
 import { createTrainedUnitState } from "../src/sim/production";
 import { UNIT_DEFINITIONS } from "../src/sim/unitDefinitions";
 import { LocalUnitSimulation, type BuildingState, type PlayerCommand, type SimPoint } from "../src/sim/units";
+import { usedNavigationBytes } from "../tests/navigationMemory";
+import { bakeMap } from "./bakeMaps";
 import { createDune77Game, type Dune77Types } from "./dune77";
+import { decodeMapPool } from "./mapPool";
 import { createMatchSetup } from "./matchSetup";
-import { shared } from "./testing";
+import { mapPool, shared } from "./testing";
 
-const game = createDune77Game();
+const game = createDune77Game(mapPool);
+const maps = decodeMapPool(mapPool);
 const TICK_MS = game.tickMs;
 
 /** Seats ana and then bo, and starts the match. */
@@ -36,8 +40,8 @@ const play = async () => {
 const startMatch = (seed: number) => game.start({ seed, seats: [0, 1], options: {} });
 
 /** The open ground beside a building, on the side facing the middle of the map. */
-const inFrontOf = ({ position: { x, z } }: { position: SimPoint }): SimPoint => {
-  const scale = 1 - 9_000 / Math.hypot(x, z);
+const inFrontOf = ({ position: { x, z } }: { position: SimPoint }, distance = 9_000): SimPoint => {
+  const scale = 1 - distance / Math.hypot(x, z);
   return { x: Math.round(x * scale), z: Math.round(z * scale) };
 };
 
@@ -85,7 +89,6 @@ describe("a match in a room", () => {
   test("malformed commands are refused and leave the match as it was", async () => {
     const { host, ana, command } = await play();
     const unitIds = unitIdsOf(ana.view!, "player-1");
-    const before = ana.view!;
     for (const input of [
       { type: "move", unitIds, target: { x: "1000", z: 0 } },
       { type: "move", target: { x: 0, z: 0 } },
@@ -94,7 +97,10 @@ describe("a match in a room", () => {
     ]) expect(await command(ana, input)).toEqual({ ok: false, reason: "invalid-command" });
     await host.advance(TICK_MS);
     expect(ana.room?.phase).toBe("playing");
-    expect(ana.view).toEqual({ ...before, tick: 1 });
+    const untouched = await startMatch(1);
+    untouched.step();
+    expect(shared(ana.view!)).toEqual(shared(untouched.view(0)));
+    untouched.dispose();
     expect(await command(ana, { type: "stop", unitIds })).toEqual({ ok: true });
   }, 30_000);
 });
@@ -219,8 +225,94 @@ test("an opponent's plans stay out of the view until they can be seen", async ()
   match.dispose();
 }, 30_000);
 
+test("every seed picks a map from the pool, and always the same one", async () => {
+  for (const seed of [0, maps.length + 1, 4_294_967_295]) {
+    const [first, second] = [await startMatch(seed), await startMatch(seed)];
+    expect(maps.map(({ map }) => map.seed)).toContain(first.view(0).seed);
+    expect(second.view(0)).toEqual(first.view(0));
+    first.dispose();
+    second.dispose();
+  }
+});
+
+test("the pool holds what the game generates now", async () => {
+  // Check every pooled map's generated terrain, plus full navigation tiles on the first seed.
+  // A failure here means that `bun run bake:maps` has to run again.
+  for (const stored of maps) {
+    const live = generateMap(stored.map.seed, 2);
+    expect(live).toMatchObject(stored.map);
+  }
+  const [stored] = maps;
+  const { navigationTiles } = await bakeMap(stored!.map.seed);
+  expect(navigationTiles).toEqual(stored!.navigationTiles);
+}, 60_000);
+
+test("a match on a baked map plays exactly like one on the map generated live", () => {
+  const { map: bakedMap, navigationTiles } = maps[3]!;
+  const liveMap = generateMap(bakedMap.seed, 2);
+  const players = ["player-1", "player-2"];
+  const { units, buildings } = createMatchSetup(liveMap, players);
+  expect(createMatchSetup(bakedMap, players)).toEqual({ units, buildings });
+  const options = {
+    commandCenterElimination: players,
+    titaniumDeposits: liveMap.titaniumDeposits,
+    startingTitanium: { "player-1": 1_000 },
+  };
+  const live = new LocalUnitSimulation(units, buildings, liveMap, options);
+  const baked = new LocalUnitSimulation(units, buildings, bakedMap, { ...options, navigationTiles });
+  const both = [live, baked];
+
+  const [home, enemy] = buildings;
+  const soldiersOf = (playerId: string) => units
+    .filter(({ ownerId, kind }) => ownerId === playerId && kind === "ghostrunner").map(({ id }) => id);
+  const scout = "player-1-start-1";
+  const orders: Record<number, [string, PlayerCommand][]> = {
+    0: [
+      ["player-1", { type: "attack", unitIds: soldiersOf("player-1"), targetId: enemy!.id }],
+      ["player-1", { type: "build", unitIds: [scout], kind: "turret", target: inFrontOf(home!, 14_000), rotation: 0 }],
+      ["player-1", { type: "train", buildingId: home!.id, kind: "behemoth" }],
+      ["player-2", { type: "move", unitIds: soldiersOf("player-2"), target: inFrontOf(home!) }],
+      ["player-2", { type: "gather", unitIds: ["player-2-start-1"], depositId: liveMap.titaniumDeposits[0]!.id }],
+    ],
+    // The turret now stands in the way, so both navigation meshes have changed.
+    200: [["player-1", { type: "move", unitIds: [scout], target: { x: -home!.position.x, z: home!.position.z } }]],
+  };
+  let shots = 0;
+  for (let tick = 0; tick < 500; tick += 1) {
+    for (const [playerId, command] of orders[tick] ?? []) {
+      expect(both.map((simulation) => simulation.dispatch(playerId, command).accepted)).toEqual([true, true]);
+    }
+    for (const simulation of both) simulation.step();
+    expect(baked.snapshot()).toEqual(live.snapshot());
+    expect(baked.buildingSnapshot()).toEqual(live.buildingSnapshot());
+    const events = live.drainEvents();
+    expect(baked.drainEvents()).toEqual(events);
+    shots += events.filter(({ type }) => type === "weapon-fired").length;
+  }
+  expect(shots).toBeGreaterThan(0);
+  expect(live.buildingSnapshot()).toHaveLength(3);
+  for (const simulation of both) simulation.dispose();
+}, 30_000);
+
+test("sixty matches give back the navigation memory they took", async () => {
+  const playMatches = async (count: number) => {
+    for (let seed = 0; seed < count; seed += 1) {
+      const match = await startMatch(seed);
+      match.step();
+      match.dispose();
+    }
+  };
+  await playMatches(maps.length);
+  const before = usedNavigationBytes();
+  await playMatches(60);
+  const leaked = (usedNavigationBytes() - before) / 60;
+  console.log(`navigation memory kept per baked match: ${Math.round(leaked / 1_024)} KB`);
+  // Recast itself loses about 17 KB for each match. Building the navigation loses 20 times that.
+  expect(leaked).toBeLessThan(32 * 1_024);
+}, 30_000);
+
 test("every starting unit can reach the enemy base, whatever the map", async () => {
-  for (const seed of [2, 77, 4_294_967_295]) {
+  for (const seed of maps.keys()) {
     const match = await startMatch(seed);
     const [first, second] = Object.values(match.view(0).buildings);
     for (const [seat, owner, enemy] of [[0, first!, second!], [1, second!, first!]] as const) {
@@ -235,7 +327,8 @@ test("every starting unit can reach the enemy base, whatever the map", async () 
 test("sixty units cross the map at once, and take a few ticks to all attack together", async () => {
   await initializeNavigation();
   const players = ["player-1", "player-2"];
-  const { map, units, buildings } = createMatchSetup(1, players);
+  const { map, navigationTiles } = maps[1]!;
+  const { units, buildings } = createMatchSetup(map, players);
   const [home, enemy] = buildings as [BuildingState, BuildingState];
   const door = home.rotation;
   const army = Array.from({ length: 60 }, (_, index) => {
@@ -254,7 +347,7 @@ test("sixty units cross the map at once, and take a few ticks to all attack toge
   const unitIds = army.map(({ id }) => id);
   const simulation = new LocalUnitSimulation(
     [...army, ...units.filter(({ ownerId }) => ownerId === "player-2")], buildings, map,
-    { commandCenterElimination: players, titaniumDeposits: map.titaniumDeposits },
+    { commandCenterElimination: players, titaniumDeposits: map.titaniumDeposits, navigationTiles },
   );
 
   /** How many units have a route at once, after checking that all of them do within 30 ticks. */

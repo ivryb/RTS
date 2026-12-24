@@ -16,6 +16,7 @@ import {
   type SimulationEvent,
   type UnitState,
 } from "../src/sim/units";
+import { decodeMapPool, type BakedMap } from "./mapPool";
 import { createMatchSetup } from "./matchSetup";
 
 /**
@@ -164,14 +165,16 @@ class Dune77Match implements TickedMatch<Dune77Types> {
   /** Every seat's view is made from this, so each state is read out once. */
   private currentState?: ReturnType<Dune77Match["readState"]>;
 
-  constructor(private readonly setup: Setup<Dune77Types>) {
+  constructor(private readonly setup: Setup<Dune77Types>, private readonly baked: BakedMap) {
     this.playerIds = new Map(setup.seats.map((seat) => [seat, `player-${seat + 1}`]));
     const ids = [...this.playerIds.values()];
-    const { map, units, buildings } = createMatchSetup(setup.seed, ids);
+    const { map, navigationTiles } = baked;
+    const { units, buildings } = createMatchSetup(map, ids);
     this.simulation = new LocalUnitSimulation(units, buildings, map, {
       commandCenterElimination: ids,
       titaniumDeposits: map.titaniumDeposits,
       startingTitanium: Object.fromEntries(ids.map((id) => [id, STARTING_TITANIUM])),
+      navigationTiles,
     });
   }
 
@@ -234,7 +237,7 @@ class Dune77Match implements TickedMatch<Dune77Types> {
     const { simulation, playerIds } = this;
     const titanium = simulation.titaniumSnapshot();
     return {
-      seed: this.setup.seed,
+      seed: this.baked.map.seed,
       tick: simulation.currentTick,
       seats: Object.fromEntries(playerIds),
       units: simulation.snapshot().filter((unit) => unit.health > 0),
@@ -245,16 +248,26 @@ class Dune77Match implements TickedMatch<Dune77Types> {
   }
 }
 
-/** `navigationModule` is for platforms where Recast's own WebAssembly loader does not work. */
-export const createDune77Game = (navigationModule?: NavigationModuleFactory): TickedGame<Dune77Types> => ({
-  mode: "ticked",
-  version: 1,
-  seats: { min: 2, max: 2 },
-  tickMs: SIMULATION_TICK_SECONDS * 1_000,
-  parseOptions,
-  parseCommand,
-  async start(setup) {
-    await initializeNavigation(navigationModule);
-    return new Dune77Match(setup);
-  },
-});
+/**
+ * `mapPool` holds the maps that `bun run bake:maps` made, because generating one takes a Worker longer
+ * than it may block the other rooms it hosts. `navigationModule` is for platforms where Recast's own
+ * WebAssembly loader does not work.
+ */
+export const createDune77Game = (
+  mapPool: ArrayBuffer,
+  navigationModule?: NavigationModuleFactory,
+): TickedGame<Dune77Types> => {
+  const maps = decodeMapPool(mapPool);
+  return {
+    mode: "ticked",
+    version: 1,
+    seats: { min: 2, max: 2 },
+    tickMs: SIMULATION_TICK_SECONDS * 1_000,
+    parseOptions,
+    parseCommand,
+    async start(setup) {
+      await initializeNavigation(navigationModule);
+      return new Dune77Match(setup, maps[setup.seed % maps.length]!);
+    },
+  };
+};

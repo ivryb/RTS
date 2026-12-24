@@ -2,7 +2,7 @@ import { UNIT_DEFINITIONS, type UnitKind } from "./unitDefinitions";
 import { behemothImpactDelayTicks, behemothVolleySeed } from "../behemothAttack";
 import { directProjectileImpactDelayTicks } from "../directProjectile";
 import { NAVIGATION_OUTLINE_ERROR } from "../navigationConfig";
-import { MAX_NAVIGATION_OBSTACLES, RecastNavigation } from "./navigation";
+import { MAX_NAVIGATION_OBSTACLES, RecastNavigation, type NavigationTiles } from "./navigation";
 import { POSITION_SCALE, SIMULATION_TICK_SECONDS } from "./simulationConstants";
 import {
   EXTRACTION_INTERVAL_TICKS,
@@ -212,6 +212,8 @@ export interface SimulationOptions {
   startingTitanium?: Readonly<Record<string, number>>;
   /** Players the simulation commands itself, by the same rules as everyone else. */
   aiPlayerIds?: readonly string[];
+  /** Baked from the same terrain, to start without building its navigation. */
+  navigationTiles?: NavigationTiles;
 }
 
 export interface AcceptedCommand {
@@ -958,7 +960,7 @@ export class LocalUnitSimulation implements GameSimulation {
     this.eliminationPlayerIds = [...new Set(options.commandCenterElimination ?? [])];
     this.playerTitanium = new Map(Object.entries(options.startingTitanium ?? {}));
     this.ais = (options.aiPlayerIds ?? []).map((playerId) => new SkirmishAi(playerId));
-    this.groundNavigation = new RecastNavigation(terrain);
+    this.groundNavigation = new RecastNavigation(terrain, options.navigationTiles);
     for (const deposit of options.titaniumDeposits ?? []) {
       this.deposits.set(deposit.id, structuredClone(deposit));
     }

@@ -1,5 +1,7 @@
 import type { Dune77View } from "./dune77";
 
+export const mapPool = await Bun.file(`${import.meta.dir}/maps.bin`).arrayBuffer();
+
 /** What both players see alike. */
 export const shared = ({ units, buildings, ...rest }: Dune77View) => ({
   ...rest,

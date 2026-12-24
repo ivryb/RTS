@@ -118,6 +118,38 @@ test("two players play a match in workerd, through a dropped connection, to a su
   });
 }, 60_000);
 
+/** Opens a room with two players, and returns them with how long they waited for the match to begin. */
+const startRoom = async (name: string) => {
+  const response = await fetch(new URL("/api/rooms", origin), { method: "POST" });
+  const { code } = await response.json() as { code: string };
+  const players = [join(code, `${name}-1`), join(code, `${name}-2`)];
+  for (const player of players) await connected(player);
+  const startedAt = performance.now();
+  for (const player of players) player.setReady(true);
+  await Promise.all(players.map((player) => until(player, ({ view }) => view !== undefined)));
+  return { players, startMs: performance.now() - startedAt };
+};
+
+test("matches start at once, without holding up a match in another room", async () => {
+  const first = await startRoom("first");
+  const ticks: { tick: number; at: number }[] = [];
+  first.players[0]!.subscribe(() => {
+    const { tick } = first.players[0]!.state.view!;
+    if (tick !== ticks.at(-1)?.tick) ticks.push({ tick, at: performance.now() });
+  });
+  await until(first.players[0]!, ({ view }) => view!.tick >= 10);
+  const starts = [first.startMs];
+  for (const name of ["second", "third", "fourth"]) starts.push((await startRoom(name)).startMs);
+  const last = first.players[0]!.state.view!.tick;
+  await until(first.players[0]!, ({ view }) => view!.tick >= last + 10);
+
+  const slowestTick = Math.max(...ticks.slice(1).map(({ at }, index) => at - ticks[index]!.at));
+  console.log(`matches started in ${starts.map((ms) => ms.toFixed(0)).join(", ")} ms; the longest gap between ticks meanwhile was ${slowestTick.toFixed(0)} ms`);
+  // Generous, because a busy machine can hold up either. Generating a map takes seconds.
+  expect(Math.max(...starts)).toBeLessThan(500);
+  expect(slowestTick).toBeLessThan(400);
+}, 60_000);
+
 test("paths outside the room API are not found when no website is bound", async () => {
   expect((await fetch(new URL("/", origin))).status).toBe(404);
 });

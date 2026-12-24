@@ -18,6 +18,7 @@
     "test": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts prototypes/*/*.test.ts tests/mapGenerators/*.test.ts packages/*/src/*.test.ts server/*.test.ts",
     "test:unit": "bun test --parallel --no-isolate --timeout 30000 tests/*.test.ts",
     "test:hex": "bun test apps/hex/tests/",
+    "bake:maps": "bun server/bakeMaps.ts",
     "benchmark:worker-stack": "bun prototypes/cloudflare-worker/benchmark.ts",
     "probe:cloudflare": "bun prototypes/cloudflare-worker/run.ts",
     "ui:review:capture": "playwright test --config tools/ui-review/playwright.config.ts --reporter=line",
