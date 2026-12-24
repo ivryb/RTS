@@ -7,29 +7,34 @@ import { sampleMapField } from './mapGenerators/sampling';
 const modelUrls = [
   new URL('../assets/models/terrain/talus.glb', import.meta.url),
   new URL('../assets/models/terrain/pebbles.glb', import.meta.url),
-  new URL('../assets/models/terrain/desert-trees.glb', import.meta.url),
+  new URL('../assets/models/terrain/tree.glb', import.meta.url),
   new URL('../assets/models/terrain/sage.glb', import.meta.url),
-  new URL('../assets/models/terrain/desert-grass.glb', import.meta.url),
+  new URL('../assets/models/terrain/oasis-grass.glb', import.meta.url),
   new URL('../assets/models/terrain/rooibos.glb', import.meta.url),
 ];
 
-/** A tree's height for its placement's size, which also sets the trunk's blocked radius on the map. */
-const TREE_HEIGHT = .56;
-
 /**
- * Lights blades and leaves by the normals their generator gave them, which lean up so that a plant
- * is lit as one body. The renderer flips the normal of a face seen from behind, and half of a
- * grass bed then turned away from the sun and went black.
+ * Lights every blade as the ground it stands on. The blades point their normals sideways, and the
+ * renderer flips the normal of a face seen from behind, so half of a bed faced away from the sun
+ * and turned black.
  */
-function keepAuthoredNormals(plants: THREE.Object3D) {
-  plants.traverse(child => {
+function lightAsGroundCover(grass: THREE.Object3D) {
+  grass.traverse(child => {
     if (!(child instanceof THREE.Mesh)) return;
+    const normals = child.geometry.getAttribute('normal');
+    const up = new THREE.Vector3().copy(THREE.Object3D.DEFAULT_UP)
+      .applyQuaternion(child.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const normal = new THREE.Vector3();
+    for (let index = 0; index < normals.count; index++) {
+      normal.fromBufferAttribute(normals, index).lerp(up, .8).normalize();
+      normals.setXYZ(index, normal.x, normal.y, normal.z);
+    }
     const material: THREE.Material = child.material;
     material.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
         THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
     };
-    material.customProgramCacheKey = () => 'authored-normals';
+    material.customProgramCacheKey = () => 'ground-cover';
   });
 }
 
@@ -46,20 +51,19 @@ export function createEnvironmentProps(environment: ReturnType<typeof createTerr
   const sources: THREE.Object3D[] = [];
 
   function scatter(source: THREE.Object3D, parent: THREE.Group, placements: BiomePlacement[], options: {
-    /** `height` makes a placement's size the model's height; `none` keeps the model as built. */
-    fit?: 'width' | 'height' | 'none'; castShadow?: boolean; alignToGround?: boolean;
-    scale?: (point: BiomePlacement) => number; verticalScale?: (point: BiomePlacement) => number;
+    normalizeByHeight?: boolean; castShadow?: boolean; alignToGround?: boolean;
+    verticalScale?: (point: BiomePlacement) => number;
   } = {}) {
     if (!placements.length) return;
-    const { fit = 'width', castShadow = true, alignToGround = false, scale: scaleOf = p => p.size, verticalScale } = options;
+    const { normalizeByHeight: height = false, castShadow = true, alignToGround = false, verticalScale } = options;
     const template = source.clone(true);
     template.position.set(0, 0, 0);
     template.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(template), extent = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
     // Plant origins mark their roots. Centering an asymmetric crown instead
     // shifts the trunk away from the soil height and rock clearance we sampled.
-    const normalization = new THREE.Matrix4().makeTranslation(fit==='width' ? -center.x : 0, fit==='none' ? 0 : -box.min.y, fit==='width' ? -center.z : 0);
-    const dimension = fit==='none' ? 1 : fit==='height' ? extent.y : Math.max(extent.x, extent.z);
+    const normalization = new THREE.Matrix4().makeTranslation(height ? 0 : -center.x, -box.min.y, height ? 0 : -center.z);
+    const dimension = height ? extent.y : Math.max(extent.x, extent.z);
     // Local batches let the renderer cull distant groves without thinning their crowns.
     const patches = new Map<string, BiomePlacement[]>();
     for(const placement of placements){
@@ -87,7 +91,7 @@ export function createEnvironmentProps(environment: ReturnType<typeof createTerr
           groundRotation.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, groundNormal);
           rotation.premultiply(groundRotation);
         }
-        scale.setScalar(scaleOf(p) / dimension);
+        scale.setScalar(p.size / dimension);
         scale.y *= verticalScale?.(p) ?? 1;
         position.set(p.x, heightAt(p.x, p.z) - p.burial, p.z);
         matrix.compose(position, rotation, scale).multiply(local);
@@ -128,27 +132,22 @@ export function createEnvironmentProps(environment: ReturnType<typeof createTerr
     sources.push(scene);
     if (disposed) releaseSources();
     return scene;
-  })).then(([rubble, pebbles, trees, shrub, grass, rooibos]) => {
+  })).then(([rubble, pebbles, tree, shrub, grass, rooibos]) => {
     if (disposed) return;
-    const sources = { rubble, pebbles, trees, shrub, grass, rooibos };
+    const sources = { rubble, pebbles, tree, shrub, grass, rooibos };
     variants(sources.pebbles).forEach((mesh,index,all)=>scatter(mesh,group,features.rubble.filter((p,i)=>p.size<=1.2&&i%all.length===index),{castShadow:false}));
     const rubbleVariants=variants(sources.rubble);
     rubbleVariants.forEach((mesh,index)=>scatter(mesh,group,features.rubble.filter((p,i)=>p.size>1.2&&(p.size>2?index===1:i%rubbleVariants.length===index))));
-    keepAuthoredNormals(sources.trees);
-    // Trunks are authored with their roots below zero, so the model's own origin is the ground.
-    variants(sources.trees).forEach((mesh, index, all) => scatter(mesh, vegetation, features.trees.filter((_, i) => i % all.length === index), {
-      fit:'none', scale:p=>p.size*TREE_HEIGHT,
-    }));
+    scatter(sources.tree, vegetation, features.trees, {normalizeByHeight:true});
     const shrubs=[...variants(sources.rooibos),...variants(sources.shrub)];
-    shrubs.forEach((mesh, index, all) => scatter(mesh, vegetation, features.shrubs.filter((_, i) => i % all.length === index), {fit:'height',castShadow:false}));
-    keepAuthoredNormals(sources.grass);
+    shrubs.forEach((mesh, index, all) => scatter(mesh, vegetation, features.shrubs.filter((_, i) => i % all.length === index), {normalizeByHeight:true,castShadow:false}));
+    lightAsGroundCover(sources.grass);
     variants(sources.grass).forEach((mesh, index, all) => scatter(mesh, vegetation, features.grass.filter((_, i) => i % all.length === index), {
       // Blades this low only speckle each other with shadow, for a second draw of every bed.
-      fit:'none', alignToGround:true, castShadow:false,
-      // Beds are authored in metres for a placement of middling size. Straw thins to stubble where the ground dries out,
-      // but keeps its root spread: shrinking entire beds reopens gaps and separates them into tufts.
-      scale:p=>p.size/1.85,
-      verticalScale:p=>.6+.55*THREE.MathUtils.smoothstep(sampleMapField(layout,features.oasisMoisture,p.x,p.z),.10,.28),
+      normalizeByHeight:true, alignToGround:true, castShadow:false,
+      // Low grass should read as walkable cover. Keep the full root spread:
+      // shrinking entire patches reopens gaps and separates them into tufts.
+      verticalScale:p=>.6*(.45+.55*THREE.MathUtils.smoothstep(sampleMapField(layout,features.oasisMoisture,p.x,p.z),.10,.28)),
     }));
   }).catch(error => {
     dispose();
