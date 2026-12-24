@@ -53,7 +53,9 @@ const cuttableSocket = () => {
   return { WebSocket: CuttableSocket, cut: () => wire!.terminate() };
 };
 
-const until = <T extends GameTypes>(client: RoomClient<T>, ready: (state: ClientState<T>) => boolean | undefined) =>
+const until = <T extends GameTypes>(
+  client: RoomClient<T>, ready: (state: ClientState<T>) => boolean | undefined, limitMs = 20_000,
+) =>
   new Promise<ClientState<T>>((resolve, reject) => {
     const check = () => {
       if (!ready(client.state)) return;
@@ -65,7 +67,7 @@ const until = <T extends GameTypes>(client: RoomClient<T>, ready: (state: Client
       stop();
       const { view: _view, ...state } = client.state;
       reject(new Error(`Timed out in ${JSON.stringify(state)}`));
-    }, 20_000);
+    }, limitMs);
     const stop = client.subscribe(check);
     check();
   });
@@ -123,7 +125,8 @@ test("two players play a match in workerd, through a dropped connection, to a su
   });
   const met = () => [...seen[0]!.values()].find(({ tick, units, buildings }) =>
     units["player-2-start-1"] && buildings["player-2-command-center"] && seen[1]!.get(tick)?.units[scout]);
-  await until(bo, () => met() !== undefined);
+  // The flight takes up to 23 seconds, depending on the map that the room draws.
+  await until(bo, () => met() !== undefined, 40_000);
   const { tick } = met()!;
   expect(tick).toBeGreaterThan(pausedAt);
   const [mine, bos] = seen.map((views) => shared(views.get(tick)!));
@@ -147,7 +150,7 @@ test("two players play a match in workerd, through a dropped connection, to a su
     winnerId: "player-2", defeatedPlayerIds: ["player-1"], stats: { "player-2": { unitsLost: 0 } },
   });
   expect(session.forfeited).toBe(true);
-}, 60_000);
+}, 90_000);
 
 /** Opens a room with two players, and returns them with how long they waited for the match to begin. */
 const startRoom = async (name: string) => {
