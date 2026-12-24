@@ -65,7 +65,7 @@ There is one difficulty level.
 | Hornet | Flying ranged attacker | 150 | 20 seconds | 180 | 8.5 | 30 damage every 0.8 seconds, range 14 |
 | Behemoth | Heavy tracked siege unit | 400 | 35 seconds | 900 | 5 | 140 area damage every 2 seconds, range 7 to 22, radius 4 |
 
-On an attack-move, units advance to a point and fight what they meet: anything within a Turret's range (18), what can hurt them first, and otherwise the nearest that is not already crowded by friends. They follow a target up to 26 away, turn on whoever shoots them, and march on when nothing is left near. Behemoths on an attack-move stop to shell what is in their range, but hold fire where the blast would hit their own side, so in a close brawl they mostly wait. Scout Drones ignore the order and keep working.
+On an attack-move, units advance to a point and fight what they meet: anything within a Turret's range (18), what can hurt them first, and otherwise the nearest that is not already crowded by friends. They follow a target up to 26 away, turn on whoever shoots them, and march on when nothing is left near. Behemoths on an attack-move stop to shell what is in their range, but hold fire where a friend stands or could run to before the rockets land, so beside an army on the move or in a close brawl they mostly wait. Scout Drones ignore the order and keep working.
 
 The Behemoth uses attack-ground and damages friendly units and buildings inside its blast. The Hornet fires directly at units and buildings. The Ghostrunner uses model animations for idle, movement, attack, and death.
 
@@ -88,7 +88,7 @@ This is ground construction. Buildings do not arrive from orbit in the current g
 
 Select a Scout and right-click a Titanium Deposit. The Scout travels to an accessible exposed face, extracts ore, carries it to the nearest reachable completed friendly Command Center, and repeats. The first pass carries 20 Titanium per trip and extracts 4 per second; these are provisional tuning values. The stockpile increases on delivery, not extraction.
 
-A Command Center can rally onto a deposit. Every Scout it trains then starts mining there with no further order, and other units wait beside the ore, off the Scouts' way. When the deposit runs out, the rally point stays and new Scouts wait there too. An online opponent cannot see where a rally point is.
+A Command Center can rally onto a deposit. Every Scout it trains then starts mining there with no further order, and other units wait beside the ore, off the Scouts' way, or at the Command Center if they cannot get there. A new Command Center that opens onto ore starts with its rally point on it. When the deposit runs out, the rally point stays and new Scouts wait there too. An online opponent cannot see where a rally point is.
 
 A new Command Center near ore shortens later hauling trips. Unfinished and enemy buildings cannot accept deliveries. A worker without an available drop-off waits with its cargo. Move, stop, or build orders interrupt harvesting without deleting carried ore; a later gather order resumes the work. A destroyed worker loses its cargo. Depletion stops extraction while retaining the rock footprint.
 
