@@ -14,12 +14,12 @@ import { COLORS } from "./dune77/view/look";
 import { MatchView } from "./dune77/view/matchView";
 import type { Models } from "./dune77/view/models";
 import type { OverlayArea, OverlayMark } from "./hex-render";
-import type { CardAction, Hud, Inspection, MatchMode } from "./ui/hud";
+import type { CardAction, Hud, Inspection, LocalMode, MatchMode } from "./ui/hud";
 import { PieceLabels } from "./ui/labels";
 
 export type MatchSession = TurnSession<GameState, GameAction, GameEvent>;
 
-export const createLocalSession = (seed: number, mode: MatchMode): MatchSession => new LocalTurnSession({
+export const createLocalSession = (seed: number, mode: LocalMode): MatchSession => new LocalTurnSession({
   definition: hexSkirmish,
   setup: { seed },
   seats: mode === "hotseat" ? [0, 1] : [0],
@@ -53,10 +53,12 @@ export class Match {
   readonly session: MatchSession;
   /** The state on screen, which trails the session while updates play. */
   private shown: GameState;
-  private readonly queue: TurnUpdate<GameState, GameAction, GameEvent>[] = [];
+  private readonly queue: TurnUpdate<GameState, GameEvent>[] = [];
   private isPlaying = false;
   private isSkipping = false;
   private isDisposed = false;
+  /** The last order, which a server takes a moment to answer. It is settled once the session has moved past `version`. */
+  private order?: { readonly version: number; readonly type: GameAction["type"] };
   private selectedId?: number;
   private targeting?: Targeting;
   private hovered?: Hex;
@@ -75,7 +77,7 @@ export class Match {
     labels.replaceChildren();
     this.labels = new PieceLabels(labels);
     this.view = new MatchView({
-      canvas, models, state: this.shown, inset: { top: 84, bottom: 26 },
+      canvas, models, state: this.shown, home: this.viewer, inset: { top: 84, bottom: 26 },
       onClick: (event) => this.click(this.view.pick(event, this.shown.pieces)),
       onFloat: (text, at, tone) => this.labels.float(text, at, tone),
     });
@@ -110,6 +112,7 @@ export class Match {
     // The player's own last move may still be playing, which is no reason to make them wait. A
     // second press finds the session ahead by a turn, and skips instead of ending another one.
     if (this.isOurTurn && state.active === this.shown.active && state.turn === this.shown.turn) {
+      if (this.awaited === "end-turn") return;
       this.targeting = undefined;
       this.dispatch({ type: "end-turn" });
     } else this.skip();
@@ -158,7 +161,18 @@ export class Match {
   }
 
   private get canAct() {
-    return this.isSettled && this.isOurTurn;
+    return this.isSettled && this.isOurTurn && this.session.isConnected && !this.awaited;
+  }
+
+  /** The order still waiting for an answer. */
+  private get awaited() {
+    return this.order?.version === this.session.getSnapshot().version ? this.order.type : undefined;
+  }
+
+  /** Whose side of the match the interface takes. */
+  private get viewer(): Owner {
+    const [seat, other] = this.session.seats;
+    return other !== undefined ? this.shown.active : seat === 1 ? 1 : 0;
   }
 
   private get selected() {
@@ -166,9 +180,14 @@ export class Match {
   }
 
   private dispatch(action: GameAction) {
+    const order = { version: this.session.getSnapshot().version, type: action.type };
+    this.order = order;
     void this.session.dispatch(action).then((result) => {
-      // The interface offers only legal actions, so a refusal is a bug worth seeing.
-      if (!result.ok) console.error(`Refused ${action.type}: ${result.reason}`);
+      if (result.ok) return;
+      if (this.order === order) this.order = undefined;
+      // The interface offers only legal actions, so a refusal is a bug worth seeing. A dropped connection is not.
+      if (this.session.isConnected) console.error(`Refused ${action.type}: ${result.reason}`);
+      if (!this.isDisposed) this.refresh();
     });
   }
 
@@ -294,7 +313,7 @@ export class Match {
   }
 
   /** Redraws the overlay and interface from the shown state and the player's intent. */
-  private refresh() {
+  refresh() {
     const { shown } = this;
     const piece = this.selected;
     if (!piece) this.selectedId = undefined;
@@ -342,9 +361,9 @@ export class Match {
 
     const ready = new Set(this.isOurTurn ? shown.pieces.filter((other) => isReady(shown, other)).map(({ id }) => id) : []);
     this.labels.render(shown, targets, this.selectedId);
-    const viewer: Owner = this.session.seats.length === 1 ? (this.session.seats[0] === 1 ? 1 : 0) : shown.active;
     this.hud.render({
-      state: shown, mode: this.mode, viewer, isOurTurn: this.isOurTurn, readyCount: ready.size,
+      state: shown, mode: this.mode, viewer: this.viewer, isOurTurn: this.isOurTurn, readyCount: ready.size,
+      isConnected: this.session.isConnected, hasPlayback: this.mode === "online" ? this.queue.length > 0 : !this.isOurTurn,
       selected: piece, actions: piece ? this.cardActions(piece) : [], hint, inspection: this.inspection(piece),
     });
   }

@@ -13,15 +13,25 @@
     <header class="top-bar">
       <strong class="wordmark">DUNE<span>77</span></strong>
       <div id="status" class="status"></div>
-      <nav class="match-controls" aria-label="Match">
+      <nav class="match-controls local-only" aria-label="Match">
         <div class="modes" role="group" aria-label="Opponent">
           <button type="button" data-mode="ai">vs AI</button>
           <button type="button" data-mode="hotseat">Hotseat</button>
+          <button type="button" id="play-online">Online</button>
         </div>
         <button type="button" id="restart">Restart</button>
         <button type="button" id="new-map">New map</button>
       </nav>
+      <div class="match-controls online-only">
+        <p>Online vs <b id="opponent-name"></b></p>
+        <button type="button" id="leave-match">Leave match</button>
+      </div>
     </header>
+
+    <div id="notice" class="panel notice" role="status" hidden>
+      <p><b id="notice-title"></b><span id="notice-detail"></span></p>
+      <output id="notice-countdown"></output>
+    </div>
 
     <section id="card" class="panel card" aria-label="Selection"></section>
 
@@ -36,11 +46,53 @@
     <section id="outcome" class="outcome" aria-live="assertive" hidden>
       <h1></h1>
       <p></p>
-      <div>
+      <div class="local-only">
         <button type="button" id="play-again">Play again</button>
         <button type="button" id="play-new">New map</button>
       </div>
+      <p id="rematch-status" class="online-only" role="status"></p>
+      <div class="online-only">
+        <button type="button" id="rematch">Rematch</button>
+        <button type="button" id="leave-room">Leave</button>
+      </div>
     </section>
+
+    <dialog id="online" class="panel" aria-labelledby="online-title">
+      <form id="join-form">
+        <div>
+          <h2 id="online-title">Play online</h2>
+          <p id="online-intro"></p>
+        </div>
+        <label>Your name <input id="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" /></label>
+        <button type="button" id="create-match" class="is-primary">Create match</button>
+        <span id="join-divider" class="divider">or join one</span>
+        <div class="field">
+          <label>Match code <input id="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" /></label>
+          <button type="submit" id="join-match">Join</button>
+        </div>
+        <p id="online-error" role="alert" hidden></p>
+        <button type="button" id="close-online" class="is-text">Back to the board</button>
+      </form>
+      <section id="waiting-room" aria-label="Match" hidden>
+        <h2>Match code</h2>
+        <div id="match-code"></div>
+        <div class="field">
+          <label>Invite link <input id="invite-link" type="text" readonly /></label>
+          <button type="button" id="copy-invite" class="is-primary">Copy link</button>
+        </div>
+        <p id="waiting-status" role="status"></p>
+        <button type="button" id="leave-waiting">Cancel</button>
+      </section>
+    </dialog>
+
+    <dialog id="leave-confirm" class="panel" aria-labelledby="leave-title">
+      <h2 id="leave-title">Leave this match?</h2>
+      <p>Your opponent wins.</p>
+      <div>
+        <button type="button" id="keep-playing">Keep playing</button>
+        <button type="button" id="confirm-leave" class="is-danger">Leave match</button>
+      </div>
+    </dialog>
 
     <div id="loading" class="loading" role="status">Surveying the battlefield</div>
     <script type="module" src="./src/main.ts"></script>

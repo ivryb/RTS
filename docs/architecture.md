@@ -74,11 +74,11 @@ multiplayer/lobby.ts ---> joinRoom <--- WebSocket ---> Dune77Room, one Durable O
 - `src/multiplayer/protocol.ts` is what both sides share: the view, the result, the version and the path of the rooms.
 - `src/multiplayer/lobby.ts` owns the lobby and what the HUD shows of the room. It hands `main.ts` a `RemoteMatchSession` for each match; the room outlasts them, for rematches.
 
-Each game's rooms have a path of their own, `/api/mp/rts/rooms` here, which `routeRooms` and `joinRoom` take as `prefix`. Another game adds its room class, binding, migration and one `routeRooms` line; the comment in `server/worker.ts` shows where. Clients call these paths from the root, so they work wherever the page is served.
+Each game's rooms have a path of their own, which `routeRooms` and `joinRoom` take as `prefix`: `/api/mp/rts/rooms` here, and `/api/mp/hex/rooms` for the hex game, whose `HexRoom` runs `server/hex.ts` ([online play](../apps/hex/README.md#online)). Another game adds its room class, binding, migration and one `routeRooms` line; the comment in `server/worker.ts` shows where. Clients call these paths from the root, so they work wherever the page is served.
 
 The skirmish against the AI stays the default and never contacts the server. `?room=CODE` opens that room instead, also after a reload in the middle of a match. The match starts as soon as both players are ready, so each loads the map while it is running, and the presentation then skips to the present.
 
-To play locally, run `bun run build` once, then `bunx wrangler dev` beside `bun run dev`, which passes `/api` on to port 8787 or to `MP_WORKER_URL`. A deploy restarts the rooms: players keep their seats, but a match being played is interrupted.
+To play locally, run `bun run build` once, then `bunx wrangler dev` beside `bun run dev`, which passes `/api` on to port 8787 or to `MP_WORKER_URL`. A deploy restarts the rooms: players keep their seats, but an RTS match being played is interrupted.
 
 The server never generates a map: that blocks a Worker, and every other room it hosts, for seconds. Matches are played on the 16 maps in `server/maps.bin`, each with its terrain, Titanium Deposits and ready-made navigation tiles, which is bundled with the Worker. A room's seed only picks one of them. After any change to map generation, `src/sim/navigation.ts` or unit radii, run `bun run bake:maps` on Boat, pull `server/maps.bin` back and commit it; a test in `server/` fails until then.
 

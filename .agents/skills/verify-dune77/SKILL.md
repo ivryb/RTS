@@ -33,7 +33,7 @@ No env vars, auth, or seed data are required. Match setup is deterministic per
 seed via the URL: `/?seed=77`. Seed 77 is the reference seed used by the unit
 tests and feature proofs.
 
-Multiplayer (`specs/multiplayer.spec.ts`) also needs the Worker, whose website folder must exist:
+Multiplayer (`specs/multiplayer.spec.ts`, and `specs/hex-multiplayer.spec.ts` for the hex game) also needs the Worker, whose website folder must exist:
 
 ```sh
 box 'bun run build && (bunx wrangler dev >/tmp/worker.log 2>&1 & bun run dev >/tmp/vite.log 2>&1 &

@@ -1,27 +1,23 @@
 import * as THREE from "three";
-import { loadModels } from "./dune77/view/models";
+import { loadModels, type Models } from "./dune77/view/models";
 import { createStage } from "./dune77/view/stage";
 import { createLocalSession, Match } from "./match";
-import { Hud, type MatchMode } from "./ui/hud";
+import { createLobby } from "./online/lobby";
+import type { OnlineSession } from "./online/session";
+import { Hud, requireElement, type LocalMode } from "./ui/hud";
 import { PORTRAITS } from "./ui/portraits";
 import "./ui/hud.css";
-
-const requireElement = <T extends HTMLElement>(selector: string) => {
-  const element = document.querySelector<T>(selector);
-  if (!element) throw new Error(`Missing ${selector}`);
-  return element;
-};
 
 const canvas = requireElement<HTMLCanvasElement>("#board");
 const loading = requireElement("#loading");
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get("seed")) || 77;
-let mode: MatchMode = params.get("mode") === "hotseat" ? "hotseat" : "ai";
+let mode: LocalMode = params.get("mode") === "hotseat" ? "hotseat" : "ai";
 
 const { renderer, scene } = createStage(canvas);
 
 /** The Solar Array has no painted portrait, so its model poses for one in the others' framing. */
-const photographSolarArray = (models: Awaited<ReturnType<typeof loadModels>>) => {
+const photographSolarArray = (models: Models) => {
   const size = 384;
   const studio = new THREE.Scene();
   studio.background = new THREE.Color(0x141414);
@@ -39,27 +35,41 @@ const photographSolarArray = (models: Awaited<ReturnType<typeof loadModels>>) =>
 };
 
 const start = async () => {
-  const models = await loadModels();
-  photographSolarArray(models);
   let match: Match | undefined;
+  /** The match to show instead of the local one. */
+  let online: OnlineSession | undefined;
 
-  const resize = () => {
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    match?.view.camera.resize();
+  const showAddress = () => {
+    const query: Record<string, string> = lobby.code ? { room: lobby.code } : { seed: String(seed), mode };
+    history.replaceState(null, "", `?${new URLSearchParams(query)}`);
   };
-  resize();
-  window.addEventListener("resize", resize);
-
+  const lobby = createLobby({
+    play: (session) => {
+      online = session;
+      void play();
+    },
+    changed: () => match?.refresh(),
+    roomChanged: () => {
+      showAddress();
+      if (lobby.code || !online) return;
+      online = undefined;
+      void play();
+    },
+  });
   const play = async () => {
+    // A player who returns to a match is in it before the models have loaded.
+    if (!models) return;
     loading.hidden = false;
-    history.replaceState(null, "", `?${new URLSearchParams({ seed: String(seed), mode })}`);
+    // Behind an open invitation the address keeps its code, for a reload.
+    if (match || !invitation) showAddress();
     match?.dispose();
-    match = new Match({
-      session: createLocalSession(seed, mode), mode, canvas, labels: requireElement("#labels"), models, hud,
+    const current = match = new Match({
+      session: online ?? createLocalSession(seed, mode), mode: online ? "online" : mode,
+      canvas, labels: requireElement("#labels"), models, hud,
     });
-    scene.add(match.view.scene);
-    await match.view.ready;
-    loading.hidden = true;
+    scene.add(current.view.scene);
+    await current.view.ready;
+    if (match === current) loading.hidden = true;
   };
   const hud = new Hud({
     advance: () => match?.advance(),
@@ -69,6 +79,7 @@ const start = async () => {
       mode = next;
       void play();
     },
+    playOnline: () => lobby.open(),
     newMap: () => {
       // Seeds stay short enough to read out to someone else.
       seed = 1 + Math.floor(Math.random() * 9999);
@@ -76,9 +87,21 @@ const start = async () => {
     },
     restart: () => void play(),
   });
+  let models: Models | undefined;
+  const invitation = params.get("room");
+  if (invitation) lobby.open(invitation);
+  models = await loadModels();
+  photographSolarArray(models);
+
+  const resize = () => {
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    match?.view.camera.resize();
+  };
+  resize();
+  window.addEventListener("resize", resize);
 
   window.addEventListener("keydown", (event) => {
-    if (!match || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!match || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
     if (event.code === "Space" || event.code === "Enter") { if (!event.repeat) match.advance(); }
     else if (event.code === "Tab") match.nextReady();
     else if (event.code === "Escape") match.cancel();

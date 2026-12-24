@@ -53,8 +53,8 @@ export class OnlineSession implements TurnSession<GameState, GameAction, GameEve
 
   private receive() {
     const { view } = this.client.state;
-    // The room announces more than actions, and starts a rematch from 0 while this match is still on screen.
-    if (!view || view.version <= this.snapshot.version) return;
+    // The room announces more than actions, and once this match is decided any later view belongs to a rematch.
+    if (!view || this.snapshot.state.winner !== undefined || view.version <= this.snapshot.version) return;
     // After a lost connection the actions in between are gone, so only their result can be shown.
     const events = view.version === this.snapshot.version + 1 ? view.events : [];
     this.snapshot = this.toSnapshot(view);
