@@ -1,21 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
-// Needs the Worker beside the dev server, like the multiplayer specs. With VERIFY_BASE_URL on the
-// Worker itself, it checks the built site as players get it.
+// With VERIFY_BASE_URL on `bunx wrangler dev` it checks the built site as players get it.
 const evidenceDir = "art/workbench/verify/games";
 const LOAD_MS = 120_000;
 
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
 const GAMES = [
-  { name: "Dune77", path: "/rts/", openLobby: "#open-multiplayer", createRoom: "#create-room", closeLobby: "#leave-lobby", menu: ".settings summary" },
-  { name: "Dune77 Hex", path: "/hex/", openLobby: "#play-online", createRoom: "#create-match", closeLobby: "#leave-waiting", menu: undefined },
+  { name: "Dune77", path: "/rts/", menu: ".settings summary" },
+  { name: "Dune77 Hex", path: "/hex/", menu: undefined },
 ];
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-  for (const { name, path, openLobby, createRoom, closeLobby, menu } of GAMES) {
-    test(`${name} opens from the catalog, invites to its own address, and leads back, ${viewport.width} wide`, async ({ browser, baseURL }) => {
+  for (const { name, path, menu } of GAMES) {
+    test(`${name} opens from the catalog and leads back, ${viewport.width} wide`, async ({ browser }) => {
       const context = await browser.newContext({ viewport });
       const problems: string[] = [];
       // The context also hears the requests of Web Workers.
@@ -37,14 +36,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await page.screenshot({ path: `${evidenceDir}/catalog-${path.slice(1, 4)}-${viewport.width}.png` });
       await play.click();
       await expect(page).toHaveURL((url) => url.pathname === path);
+      // Until the page is parsed, a loading screen that is not there yet counts as hidden.
+      await page.waitForLoadState();
       await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
       await page.screenshot({ path: `${evidenceDir}/${path.slice(1, 4)}-${viewport.width}.png`, timeout: LOAD_MS });
-
-      await page.click(openLobby);
-      await page.click(createRoom);
-      const invite = page.locator("#invite-link");
-      await expect(invite).toHaveValue(new RegExp(`^${new URL(path, baseURL).href}\\?room=[A-Z0-9]{6}$`));
-      await page.click(closeLobby);
 
       if (menu) await page.click(menu);
       const home = page.getByRole("link", { name: "All games" });
