@@ -23,15 +23,15 @@ const enter = async () => {
 
 /**
  * The browser paints what entered last on top, so a page going full screen hides a dialog that was
- * already open, which still takes every click. Moving the dialog takes it off the pile without
- * closing it, which would resume the match or leave the room, and showing it puts it back on top.
+ * already open, which still takes every click. Opened again it is back in front. Nobody closed it,
+ * so the page must not hear that it did: it would resume the match or leave the room.
  */
 const raiseDialog = () => {
   const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
   if (!dialog) return;
   const focused = document.activeElement;
-  document.body.append(dialog);
-  dialog.open = false;
+  dialog.addEventListener("close", (event) => event.stopImmediatePropagation(), { once: true, capture: true });
+  dialog.close();
   dialog.showModal();
   if (focused instanceof HTMLElement) focused.focus();
 };
