@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FOG_CELLS, FOG_SPAN, type FogOfWar } from "./sim/fogOfWar";
+import { FOG_CELLS, FOG_SPAN, UNEXPLORED, VISIBLE, type FogOfWar } from "./sim/fogOfWar";
 
 /** The unexplored map, as the screen shows it. The ground around the map has the same color, so its border stays hidden too. */
 export const SHROUD_COLOR = 0x0b0806;
@@ -13,8 +13,15 @@ class SharedTexture extends THREE.DataTexture {
   }
 }
 
-/** Sight per cell, blurred: 0 unexplored, about a half explored, 1 visible. */
-const texture = new SharedTexture(new Uint8Array(FOG_CELLS * FOG_CELLS), FOG_CELLS, FOG_CELLS, THREE.RedFormat);
+/** Bytes per cell: how far it is explored, and how far it is in sight, both blurred. */
+const CHANNELS = 2;
+const BYTES = FOG_CELLS * FOG_CELLS * CHANNELS;
+const ROW = FOG_CELLS * CHANNELS;
+/**
+ * Two channels, because one that runs from unexplored through explored to in sight would draw a
+ * band of explored ground around everything in sight.
+ */
+const texture = new SharedTexture(new Uint8Array(BYTES), FOG_CELLS, FOG_CELLS, THREE.RGFormat);
 texture.minFilter = texture.magFilter = THREE.LinearFilter;
 
 /**
@@ -38,14 +45,14 @@ const chunks: Partial<typeof THREE.ShaderChunk> = {
       uniform sampler2D fogOfWarMap;
       uniform vec3 fogColor;
       varying vec2 vFogOfWarUv;
-      float fogOfWarSight;
+      vec2 fogOfWarSight;
     #endif`,
   // The first chunk in every main(): ground nobody has explored skips its textures and lights.
   clipping_planes_fragment: /* glsl */ `
     #ifdef USE_FOG
-      fogOfWarSight = texture2D(fogOfWarMap, vFogOfWarUv).r;
+      fogOfWarSight = texture2D(fogOfWarMap, vFogOfWarUv).rg;
       #if defined(OPAQUE) && !defined(USE_ALPHATEST)
-        if (fogOfWarSight < 0.004) {
+        if (fogOfWarSight.r < 0.004) {
           gl_FragColor = vec4(fogColor, 1.0);
           return;
         }
@@ -55,8 +62,8 @@ const chunks: Partial<typeof THREE.ShaderChunk> = {
   fog_fragment: /* glsl */ `
     #ifdef USE_FOG
       {
-        float explored = smoothstep(0.0, 0.46, fogOfWarSight);
-        float lit = smoothstep(0.52, 0.94, fogOfWarSight);
+        float explored = smoothstep(0.0, 0.9, fogOfWarSight.r);
+        float lit = smoothstep(0.1, 0.9, fogOfWarSight.g);
         // Remembered ground keeps its shapes but loses the sun: dim, faded and a warm umber.
         float light = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
         vec3 dusk = mix(vec3(light), gl_FragColor.rgb, 0.45) * vec3(0.48, 0.405, 0.35);
@@ -80,14 +87,15 @@ export class FogOfWarLayer {
   private revision = -1;
   private settled = true;
   /** What the texture fades towards. */
-  private readonly target = new Uint8Array(FOG_CELLS * FOG_CELLS);
-  private readonly rows = new Uint8Array(FOG_CELLS * FOG_CELLS);
+  private readonly target = new Uint8Array(BYTES);
+  private readonly seen = new Uint8Array(BYTES);
+  private readonly rows = new Uint8Array(BYTES);
 
   constructor(private readonly scene: THREE.Scene) {
     installShaders();
   }
 
-  /** Call it on every frame. It works only while what the player sees changes, and then uploads 36 KB. */
+  /** Call it on every frame. It works only while what the player sees changes, and then uploads 72 KB. */
   update(source: FogOfWar | undefined, deltaSeconds: number) {
     const replaced = source !== this.source;
     if (replaced) {
@@ -108,17 +116,20 @@ export class FogOfWarLayer {
 
   /** One pass along each axis, with weights 1, 4, 6, 4 and 1. It melts the steps between cells into a soft, round edge. */
   private blur(cells: Uint8Array) {
-    const { rows, target } = this;
-    const last = cells.length - 1;
-    // Reads past the ends give nothing, and rows running into each other do not matter: no map reaches the outermost cells.
-    for (let index = 0; index <= last; index += 1) {
-      rows[index] = (cells[index - 2] ?? 0) + (cells[index + 2] ?? 0)
-        + 4 * ((cells[index - 1] ?? 0) + (cells[index + 1] ?? 0)) + 6 * cells[index]!;
+    const { seen, rows, target } = this;
+    for (let index = 0; index < cells.length; index += 1) {
+      seen[index * CHANNELS] = cells[index] === UNEXPLORED ? 0 : 1;
+      seen[index * CHANNELS + 1] = cells[index] === VISIBLE ? 1 : 0;
     }
-    for (let index = 0; index <= last; index += 1) {
-      // Up to 512, for a visible cell among visible cells.
-      target[index] = ((rows[index - 2 * FOG_CELLS] ?? 0) + (rows[index + 2 * FOG_CELLS] ?? 0)
-        + 4 * ((rows[index - FOG_CELLS] ?? 0) + (rows[index + FOG_CELLS] ?? 0)) + 6 * rows[index]!) * 255 / 512;
+    // Reads past the ends give nothing, and rows running into each other do not matter: no map reaches the outermost cells.
+    for (let index = 0; index < BYTES; index += 1) {
+      rows[index] = (seen[index - 2 * CHANNELS] ?? 0) + (seen[index + 2 * CHANNELS] ?? 0)
+        + 4 * ((seen[index - CHANNELS] ?? 0) + (seen[index + CHANNELS] ?? 0)) + 6 * seen[index]!;
+    }
+    for (let index = 0; index < BYTES; index += 1) {
+      // The weights of both passes add up to 256.
+      target[index] = ((rows[index - 2 * ROW] ?? 0) + (rows[index + 2 * ROW] ?? 0)
+        + 4 * ((rows[index - ROW] ?? 0) + (rows[index + ROW] ?? 0)) + 6 * rows[index]!) * 255 / 256;
     }
   }
 

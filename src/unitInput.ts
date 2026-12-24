@@ -25,7 +25,7 @@ const DEFAULT_TOUCH_DRAG: TouchDrag = "pan";
 
 const DOUBLE_PRESS_MS = 350;
 const NOTICE_MS = 2_500;
-const UNSEEN_SITE = "Fog of war: a unit must see the ground first";
+const UNSEEN_SITE = "Out of sight: send a unit closer first";
 /** How far a press may wander and still count as a click; a fingertip rolls more than a mouse. */
 const CLICK_SLOP = { mouse: 5, touch: 12 };
 
