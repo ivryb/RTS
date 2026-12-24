@@ -338,6 +338,16 @@ describe("where an order goes", () => {
     expect(flag.visible).toBe(false);
   });
 
+  test("the flag of an attack-move does not wait for a Scout that was not sent", async () => {
+    const { system, session, soldier, scout, flag } = await scene();
+    system.select([soldier.id, scout.id]);
+    system.attackMoveSelected(-10, 0);
+    const mining = { depositId: deposit.id, phase: "extracting" } as UnitState["harvest"];
+    session.frames.push({ ...frame(2, [soldier, { ...scout, order: "gather", harvest: mining }], home), titaniumDeposits: [deposit] });
+    system.update(0.8);
+    expect(flag.visible).toBe(false);
+  });
+
   test("a rally onto ore names the deposit, and marks it while the Command Center is selected", async () => {
     const { system, session, rally, oreMarked, next } = await scene();
     system.select([home.id]);

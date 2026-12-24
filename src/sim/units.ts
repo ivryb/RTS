@@ -318,8 +318,12 @@ const MAX_ENGAGE_ROUTE = 2 * ENGAGE_RANGE;
 const CROWDED_TARGET_COST = 1.5 * POSITION_SCALE;
 /** How many enemies a unit looks for a way to before it walks on. */
 const MAX_ENGAGE_CANDIDATES = 3;
+/** From when a Behemoth on attack-move picks its aim until its rockets land there, at the most. */
+const SHELLING_SECONDS = 1.5;
 /** Between the edge of a rallied deposit and the units that do not mine it, so that Scouts keep their way in and out. */
 const RALLY_CLEARANCE = 5 * POSITION_SCALE;
+/** A spot beside the deposit that is a longer walk than this from its front is behind a mountain. */
+const MAX_RALLY_DETOUR = 36 * POSITION_SCALE;
 const COLLISION_PASSES = 4;
 const MAX_COMMAND_HISTORY = 4_096;
 /** Buildings beyond this are refused. A tuning choice: navigation has room for a few hundred across all players. */
@@ -1051,13 +1055,16 @@ export class LocalUnitSimulation implements GameSimulation {
     }
     if (building.kind === "command-center") {
       building.productionQueue ??= [];
-      building.rallyPoint ??= defaultRallyPoint(
-        building.position,
-        building.radius,
-        building.rotation,
-        this.terrain?.size,
-      );
+      building.rallyPoint ??= this.initialRallyPoint(building);
     }
+  }
+
+  /** In front of the Command Center. If ore stands there, or too close for a flag beside it, that ore. */
+  private initialRallyPoint({ position, radius, rotation }: BuildingState): RallyPoint {
+    const point = defaultRallyPoint(position, radius, rotation, this.terrain?.size);
+    const deposit = [...this.deposits.values()].find((deposit) =>
+      distance(deposit.position, point) < deposit.radius + 1.5 * POSITION_SCALE);
+    return deposit ? { ...deposit.position, depositId: deposit.id } : point;
   }
 
   private titaniumOf(playerId: string) {
@@ -1518,6 +1525,7 @@ export class LocalUnitSimulation implements GameSimulation {
       }
       return planner;
     };
+    const advancing: UnitState[] = [];
     for (const [index, unit] of units.entries()) {
       if (this.pendingOrders.get(unit.id) !== order) continue;
       if (!sharedPaths[index] && this.planningBudgetSpent) {
@@ -1602,6 +1610,12 @@ export class LocalUnitSimulation implements GameSimulation {
           : command.type === "attack"
             ? { ...attackTarget!.position }
             : { ...command.target };
+      if (command.type === "attack-move") advancing.push(unit);
+    }
+    // At once, or a player who repeats the order in a fight keeps pulling the units out of it.
+    for (const unit of advancing) {
+      if (this.planningBudgetSpent) break;
+      this.engage(unit);
     }
   }
 
@@ -1881,7 +1895,9 @@ export class LocalUnitSimulation implements GameSimulation {
     // It stands for a moment, and `stepAttackMove` sends it off.
     if (this.planningBudgetSpent) return;
     const path = this.createPathPlanner(unit).plan(unit.position, destination);
-    if (!path?.length) {
+    // Its own group's Behemoths may fill a pass for now: `stepAttackMove` tries again.
+    if (!path) return;
+    if (!path.length) {
       this.stop(unit);
       return;
     }
@@ -1954,10 +1970,15 @@ export class LocalUnitSimulation implements GameSimulation {
     });
     if (!hostiles.length) return false;
     const blast = unit.attackGroundRadius! + POSITION_SCALE;
+    // One on the move may turn on an enemy, and one with an enemy to reach is about to move.
+    const staysPut = (friend: UnitState) => {
+      const target = friend.attackTargetId === undefined ? undefined : this.directTarget(friend.attackTargetId);
+      return !friend.moving
+        && (!target || distance(friend.position, target.position) <= directMaximumRange(friend, target));
+    };
     const friends: CircularObstacle[] = [
       ...[...this.units.values()].filter(({ ownerId }) => ownerId === unit.ownerId).flatMap((friend) => [
-        { position: friend.position, radius: friend.radius },
-        // Where it will stand by the time the rockets land.
+        { position: friend.position, radius: friend.radius + (staysPut(friend) ? 0 : friend.speed * SHELLING_SECONDS) },
         { position: reservedPosition(friend), radius: friend.radius },
       ]),
       ...[...this.buildings.values()].filter(({ ownerId }) => ownerId === unit.ownerId),
@@ -2015,7 +2036,9 @@ export class LocalUnitSimulation implements GameSimulation {
     // Nobody has work at an exhausted deposit, so Scouts too wait beside it.
     const mines = kind === "scout-drone" && Boolean(deposit?.amount);
     const goal = deposit && !mines ? this.standClearOf(deposit, commandCenter, unit) : rallyPoint;
-    const exit = this.findProductionExit(commandCenter, unit, goal, facing);
+    // Some ore is out of reach for a wide unit. It then stays here, or it would hold up the queue.
+    const exit = this.findProductionExit(commandCenter, unit, goal, facing)
+      ?? (deposit && this.findProductionExit(commandCenter, unit, undefined, facing));
     if (!exit) return undefined;
     unit.position = exit.position;
     unit.target = exit.path[0] ? { ...exit.path[0] } : { ...exit.position };
@@ -2030,8 +2053,8 @@ export class LocalUnitSimulation implements GameSimulation {
     return unit;
   }
 
-  /** A spot beside a rallied deposit, off the line its Scouts haul along. */
-  private standClearOf(deposit: TitaniumDepositState, commandCenter: BuildingState, unit: UnitState): SimPoint {
+  /** A spot beside a rallied deposit, off the line its Scouts haul along, if there is one. */
+  private standClearOf(deposit: TitaniumDepositState, commandCenter: BuildingState, unit: UnitState) {
     const obstacles = [...this.pathingBuildings(), ...this.deposits.values()];
     const haul = Math.atan2(
       commandCenter.position.z - deposit.position.z,
@@ -2051,9 +2074,9 @@ export class LocalUnitSimulation implements GameSimulation {
       const route = planner.plan(around(0), spot);
       const end = route?.at(-1);
       // A spot in the rock is moved to the nearest open ground, which may be up on a plateau.
-      if (end && distance(end, spot) < unit.radius && pathLength(around(0), route!) < MAX_ENGAGE_ROUTE) return spot;
+      if (end && distance(end, spot) < unit.radius && pathLength(around(0), route!) < MAX_RALLY_DETOUR) return spot;
     }
-    return deposit.position;
+    return undefined;
   }
 
   private findProductionExit(
@@ -2182,7 +2205,10 @@ export class LocalUnitSimulation implements GameSimulation {
       approachRadius,
       unit.radius * 2 + ATTACK_SEPARATION_GAP,
     )) return undefined;
-    return planApproachRing(unit, meetingPoint(unit, target), approachRadius, reservations, planner);
+    // Recast can end a route a few millimetres short of a building, where a melee unit never strikes.
+    // A unit is not held to that: it moves on by the time its attacker is there.
+    return planApproachRing(unit, meetingPoint(unit, target), approachRadius, reservations, planner,
+      isUnitTarget(target) ? Infinity : maximumRange);
   }
 
   private planAttackGroundPath(
@@ -2412,6 +2438,9 @@ export class LocalUnitSimulation implements GameSimulation {
     if (!attacker || attacker.ownerId === unit.ownerId
       || unit.order !== "idle" && unit.order !== "attack-move" || this.pendingOrders.has(unit.id)
       || unit.guardMode || !unit.attackDamage || unit.attackGroundRadius) return;
+    // On attack-move it has seen this one already, and left it if there is no short way to it.
+    if (unit.order === "attack-move"
+      && distance(unit.position, attacker.position) <= ENGAGE_RANGE + attacker.radius) return;
     unit.path = [];
     unit.moving = false;
     unit.order = "attack";

@@ -740,10 +740,13 @@ export class UnitInput {
     this.update();
   }
 
-  /** Gives the armed order at this point of the map; false when no order waits for a target. */
-  issueAt(point: GroundPoint) {
+  /**
+   * Gives the armed order at this point of the map; false when no order waits for a target. An order
+   * to go somewhere leads to `destination`, the ore the click meant, and shells to the point itself.
+   */
+  issueAt(point: GroundPoint, destination: GroundPoint) {
     if (this.matchResolved() || !this.targetMode) return false;
-    this.issue(this.targetMode, point);
+    this.issue(this.targetMode, this.targetMode === "attack-ground" ? point : destination);
     return true;
   }
 

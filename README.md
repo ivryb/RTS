@@ -34,7 +34,7 @@ With a mouse or trackpad:
 | --- | --- |
 | Click, drag | Select, box-select. Hold Shift to add to the selection. |
 | Double-click a unit | Select every friendly unit of its kind in view. |
-| Right-click | Move, attack, mine ore with Scouts or resume construction. With a Command Center selected, set its rally point; on ore, new Scouts start mining it on their own. Works on the minimap too, except on an enemy. |
+| Right-click | Move, attack, mine ore with Scouts or resume construction. With a Command Center selected, set its rally point; on ore, new Scouts start mining it on their own. On the minimap it moves, mines and sets the rally point. |
 | `A`, then the ground | Advance there and fight every enemy on the way. On the minimap too. |
 | `A`, then an enemy | Attack that enemy only. |
 | `M` `S` `B` | Move, Stop, Build (then `T` Turret or `C` Command Center). |
