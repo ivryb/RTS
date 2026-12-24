@@ -2136,9 +2136,7 @@ export class LocalUnitSimulation implements GameSimulation {
     const path = this.createPathPlanner(unit).plan(unit.position, destination);
     if (!path) {
       // `stepAttackMove` tries again, but not for good: that would use up the player's planning.
-      const giveUp = this.blockedUntil.get(unit.id) ?? this.tick + BLOCKED_WAIT_TICKS;
-      this.blockedUntil.set(unit.id, giveUp);
-      if (this.tick < giveUp) return;
+      if (!this.blockedTooLong(unit)) return;
     }
     if (!path?.length) {
       this.finishOrder(unit);
@@ -2148,6 +2146,18 @@ export class LocalUnitSimulation implements GameSimulation {
     unit.path = path;
     unit.moving = true;
     unit.target = { ...path[0]! };
+  }
+
+  /** Whether a unit that finds no way on has been trying for long enough. */
+  private blockedTooLong(unit: UnitState) {
+    const giveUp = this.blockedUntil.get(unit.id) ?? this.tick + BLOCKED_WAIT_TICKS;
+    this.blockedUntil.set(unit.id, giveUp);
+    return this.tick >= giveUp;
+  }
+
+  /** An attack that finds no way to its target keeps trying, unless something else is queued. */
+  private awaitWay(attacker: UnitState) {
+    if (attacker.queuedOrders && !attacker.attackMoveTarget && this.blockedTooLong(attacker)) this.finishOrder(attacker);
   }
 
   /** Fights an enemy near a unit on attack-move; false when there is none for it to fight. */
@@ -2599,7 +2609,8 @@ export class LocalUnitSimulation implements GameSimulation {
         false,
         this.rangedAttackFormation(attacker, target),
       );
-      if (!path) return;
+      if (!path) return this.awaitWay(attacker);
+      this.blockedUntil.delete(attacker.id);
       if (path.length) {
         this.followAttackPath(attacker, target, path);
         return;
@@ -2723,7 +2734,8 @@ export class LocalUnitSimulation implements GameSimulation {
       if (this.tick % ATTACK_RETRY_TICKS !== retrySlot(attacker.id) || this.planningBudgetSpent) return;
       const planner = this.createPathPlanner(attacker);
       const path = this.planAttackGroundPath(attacker, target, planner);
-      if (!path) return;
+      if (!path) return this.awaitWay(attacker);
+      this.blockedUntil.delete(attacker.id);
       if (path.length) {
         attacker.path = path;
         attacker.formationPosition = { ...path.at(-1)! };

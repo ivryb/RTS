@@ -181,6 +181,22 @@ describe("queued orders", () => {
     expect(find(sim, "prey")).toBeUndefined();
   });
 
+  test("an attack that never finds a way to its target makes room for the next order", () => {
+    // Walled in by Turrets that all but touch.
+    const wall = Array.from({ length: 10 }, (_, index): BuildingState => ({
+      id: `wall-${index}`, kind: "turret", ownerId: "enemy", lifecycle: "constructing", constructionProgress: 0.1,
+      position: toSimPoint(40 + Math.cos(index * Math.PI / 5) * 5.8, Math.sin(index * Math.PI / 5) * 5.8),
+      radius: 1_800, attackRadius: 1_800, rotation: 0, health: 600, maxHealth: 600,
+    }));
+    const sim = match([unit("a", "ghostrunner", 0), enemy("prey", 40)], { buildings: wall });
+    order(sim, { type: "attack", unitIds: ["a"], targetId: "prey" });
+    for (let tick = 0; tick < 200; tick += 1) sim.step();
+    expect(find(sim, "a")).toMatchObject({ order: "attack", attackTargetId: "prey" });
+    order(sim, move(0, 15));
+    until(sim, () => find(sim, "a")!.order === "move", 15);
+    until(sim, () => metresFrom(sim, "a", 0, 15) < 0.5);
+  });
+
   test.each<[string, PlayerCommand]>([
     ["a plain move", move(-20, 0, false)],
     ["Stop", { type: "stop", unitIds: ["a"] }],
