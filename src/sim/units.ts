@@ -446,6 +446,7 @@ const nearestWalkablePoint = (
   point: SimPoint,
   obstacles: readonly CircularObstacle[],
   unitRadius: number,
+  from: SimPoint = { x: point.x + 1, z: point.z },
 ) => {
   const result = { ...point };
   for (let pass = 0; pass <= obstacles.length; pass += 1) {
@@ -457,9 +458,9 @@ const nearestWalkablePoint = (
       let currentDistance = Math.hypot(dx, dz);
       if (currentDistance >= safeRadius) continue;
       if (currentDistance === 0) {
-        dx = 1;
-        dz = 0;
-        currentDistance = 1;
+        dx = from.x - obstacle.position.x;
+        dz = from.z - obstacle.position.z;
+        currentDistance = Math.hypot(dx, dz) || 1;
       }
       result.x = Math.round(obstacle.position.x + dx / currentDistance * safeRadius);
       result.z = Math.round(obstacle.position.z + dz / currentDistance * safeRadius);
@@ -663,7 +664,7 @@ class PathPlanner {
   plan(start: SimPoint, goal: SimPoint) {
     const { obstacles, unitRadius } = this;
     const pathStart = nearestWalkablePoint(start, obstacles, unitRadius);
-    const pathGoal = nearestWalkablePoint(goal, obstacles, unitRadius);
+    const pathGoal = nearestWalkablePoint(goal, obstacles, unitRadius, pathStart);
     const escape = pathStart.x === start.x && pathStart.z === start.z ? [] : [pathStart];
     if (pathStart.x === pathGoal.x && pathStart.z === pathGoal.z) return escape;
     if (this.navigation.hasTerrain) {
@@ -673,10 +674,11 @@ class PathPlanner {
       const end = direct.at(-1)!;
       // The mesh holds buildings and deposits but not units, so a unit in the way needs a detour.
       // Recast also simplifies outlines and may cut the corner of what it does hold; the second
-      // detour asks for that much more room.
+      // detour widens only the obstacles the direct route actually clipped.
       for (const room of [0, NAVIGATION_OUTLINE_ERROR * POSITION_SCALE]) {
         const detour = this.navigation.planAroundObstacles(pathStart, pathGoal, unitRadius,
-          obstacles.map(({ position, radius }) => ({ position, radius: radius + room })));
+          (room ? obstacles.filter((obstacle) => !routeIsClear(pathStart, direct, [obstacle], unitRadius)) : obstacles)
+            .map(({ position, radius }) => ({ position, radius: radius + room })));
         if (!detour) continue;
         // With more room asked for, the detour can stop short of the goal.
         const last = detour.at(-1);
@@ -1620,8 +1622,9 @@ export class LocalUnitSimulation implements GameSimulation {
       const queue = commandCenter.productionQueue;
       if (commandCenter.kind !== "command-center" || commandCenter.lifecycle !== "active"
         || commandCenter.health <= 0 || !queue) continue;
+      const waiting = queue[0]?.progressTicks === queue[0]?.totalTicks;
       const item = advanceTraining(queue);
-      if (!item) continue;
+      if (!item || waiting && this.tick % 10) continue;
       const unit = this.createTrainedUnit(commandCenter, item.kind);
       if (!unit) continue;
       queue.shift();

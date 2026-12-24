@@ -50,3 +50,38 @@ test.each(maps)("on seed %i for %i players, every unit can cross the map to the 
     simulation.dispose();
   }
 }, 60_000);
+
+test("a Behemoth parked on the rally point does not block the next trained Ghostrunner (seed 5)", () => {
+  const map = sharedMap(5, 2);
+  const { buildings } = createCombatProofEncounter(map);
+  const cc = buildings.find((building) => building.ownerId === LOCAL_PLAYER_ID && building.kind === "command-center")!;
+  const enemy = buildings.find((building) => building.ownerId === ENEMY_PLAYER_ID && building.kind === "command-center")!;
+  const dx = enemy.x - cc.x;
+  const dz = enemy.z - cc.z;
+  const reach = Math.hypot(dx, dz) || 1;
+  const rallyPoint = toSimPoint(cc.x + dx / reach * 16, cc.z + dz / reach * 16);
+  const behemoth = createTrainedUnitState({
+    id: "parked-behemoth", kind: "behemoth", ownerId: LOCAL_PLAYER_ID, position: { ...rallyPoint }, facing: 0,
+  });
+  const simulation = new LocalUnitSimulation([behemoth], buildings.map((building) => ({
+    id: building.id, kind: building.kind, ownerId: building.ownerId, rotation: building.rotation,
+    position: toSimPoint(building.x, building.z),
+    radius: building.radius * POSITION_SCALE,
+    attackRadius: building.attackRadius * POSITION_SCALE,
+    health: building.health, maxHealth: building.health,
+    lifecycle: "active", constructionProgress: 1,
+    rallyPoint: building.id === cc.id ? rallyPoint : undefined,
+  })), map, {
+    titaniumDeposits: map.titaniumDeposits,
+    startingTitanium: { [LOCAL_PLAYER_ID]: 500 },
+  });
+  try {
+    expect(simulation.dispatch(LOCAL_PLAYER_ID, { type: "train", buildingId: cc.id, kind: "ghostrunner" }).accepted).toBe(true);
+    for (let tick = 0; tick < 160; tick += 1) simulation.step();
+    const trained = simulation.snapshot().find((u) => u.kind === "ghostrunner" && u.ownerId === LOCAL_PLAYER_ID);
+    expect(trained).toBeDefined();
+    expect(simulation.buildingSnapshot().find((b) => b.id === cc.id)?.productionQueue ?? []).toHaveLength(0);
+  } finally {
+    simulation.dispose();
+  }
+}, 60_000);

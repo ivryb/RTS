@@ -90,7 +90,7 @@ A new Command Center near ore shortens later hauling trips. Unfinished and enemy
 
 A deposit holds 5,000 Titanium, and a contested one 7,500. Three Scout Drones empty a starting deposit in about ten minutes.
 
-Starting bases and expansions have deposits with nearby clear ground for Command Centers. Every deposit is a Three knuckles outcrop in one of three variants: three rock masses that touch, with a tan sandstone crust and dark, silver-veined ore faces. A depleted deposit keeps its shape and turns all tan ([Titanium Deposit](docs/titanium_deposit.md)). There is no separate mine building.
+Starting bases and expansions have deposits with nearby clear ground for Command Centers. Every deposit is a Three knuckles outcrop in one of four variants: three rock masses that touch, with a tan sandstone crust and dark, silver-veined ore faces. A depleted deposit keeps its shape and turns all tan ([Titanium Deposit](docs/titanium_deposit.md)). There is no separate mine building.
 
 ### Current controls and presentation
 

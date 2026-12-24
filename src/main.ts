@@ -358,7 +358,7 @@ document.querySelector("#keep-playing")!.addEventListener("click", () => restart
 canvas.addEventListener("pointerdown", closeMenus);
 window.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-  if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea")) return;
+  if (event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), select, textarea")) return;
   if (event.key === "?") helpMenu.open = !helpMenu.open;
   if (event.code === "KeyP") togglePause();
   if (event.code === "KeyN") toggleMute();
