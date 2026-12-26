@@ -189,7 +189,7 @@ export class CommandStrip {
   /** Without a view nothing is selected, and only Box select stays for a finger. */
   render(view?: CommandStripView) {
     this.root.classList.toggle("is-empty", !view);
-    if (!view) return;
+    if (!view) return this.renderNote();
     const cards = cardsOf(view);
     this.root.dataset.side = view.isEnemy ? "foe" : "you";
     this.root.classList.toggle("is-army", cards.length > 1);

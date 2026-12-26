@@ -129,7 +129,7 @@ export class UnitInput {
   /** Entity ids by the digit key that recalls them. */
   private readonly controlGroups = new Map<string, readonly string[]>();
   private renderedHudState = "";
-  /** Why the last order was refused; it takes the status line for a moment. */
+  /** Why the last order was refused; the note above the strip says it for a moment. */
   private notice?: { text: string; until: number; aboutTitanium: boolean };
 
   constructor(

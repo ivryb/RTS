@@ -462,4 +462,4 @@ if (invitation) {
   loadingScreen.open(MODE_NAMES.online, "");
   loadingScreen.show("joining");
   lobby.join(invitation.trim().toUpperCase());
-} else if (params.has("seed")) play({ mode: "ai", seed: Number(params.get("seed")) || 77 });
+} else if (params.get("seed")) play({ mode: "ai", seed: Number(params.get("seed")) || 77 });
