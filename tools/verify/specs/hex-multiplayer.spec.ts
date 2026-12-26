@@ -22,6 +22,9 @@ declare global {
 
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
+// A match left open keeps drawing in software and starves the page that the next test loads.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 /**
  * Boat takes half a second to draw the board, and two pages at once starve each other, so it is drawn
  * for captures only. Clicks find their hex without it.
