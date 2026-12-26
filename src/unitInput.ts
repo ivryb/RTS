@@ -640,6 +640,7 @@ export class UnitInput {
     this.placementKind = undefined;
     this.unitSystem()?.hideConstructionPreview();
     this.buildMenuOpen = !this.buildMenuOpen;
+    this.notice = undefined;
     this.renderedHudState = "";
     this.update();
   }
@@ -655,6 +656,7 @@ export class UnitInput {
     this.canvas.classList.remove("is-attacking");
     this.placementKind = kind;
     this.buildMenuOpen = true;
+    this.notice = undefined;
     this.canvas.classList.add("is-targeting");
     this.showConstructionPreview();
     this.renderedHudState = "";
@@ -712,6 +714,8 @@ export class UnitInput {
   private setTargetMode(mode?: TargetMode) {
     this.unitSystem()?.hideAttackGroundPreview();
     if (mode) {
+      // What the new order waits for matters more than why the last one was refused.
+      this.notice = undefined;
       this.placementKind = undefined;
       this.buildMenuOpen = false;
       this.unitSystem()?.hideConstructionPreview();

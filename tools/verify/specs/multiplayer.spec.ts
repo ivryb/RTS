@@ -131,7 +131,7 @@ test("two players meet through an invite link, fight, drop out, return, and play
   await expect(bo.locator("#create-match")).toBeVisible();
   await bo.waitForTimeout(1_000);
   expect(await snapshot(bo)).toBeNull();
-  expect(new URL(bo.url()).search).toBe("");
+  expect(new URL(bo.url()).searchParams.has("room")).toBe(false);
 
   await bo.goto(`./rts/?verify=1&render=light&room=${code}`);
   await expect(ana.locator("#rematch")).toBeVisible();

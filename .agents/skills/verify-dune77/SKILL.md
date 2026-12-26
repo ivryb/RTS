@@ -224,5 +224,5 @@ never delete it during teardown). Standards:
   bar: `page.mouse.move(640, 40)`.
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
-- `play` in `src/main.ts` rewrites the URL to `?seed=N`, or `?room=CODE` in a multiplayer match, dropping every other param but `dev` — anything
-  reading `location.search` at init must run before it (the verify hook does).
+- `play` in `src/main.ts` rewrites the URL to `?seed=N`, or `?room=CODE` in an online match, and keeps every other
+  param, so a reload stays in verify mode.
