@@ -25,6 +25,9 @@ const choose = async (page: Page, item: "leave" | "new-map") => {
   await page.click(`[data-item=${item}]`);
 };
 
+// A match left open keeps drawing in software and starves the page that the next test loads.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test("the menu starts a new map each time, and only a match under way asks before another takes its place", async ({ page }) => {
   await skipTips(page);
   await page.goto("./hex/?verify");
