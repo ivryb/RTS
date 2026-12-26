@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hexToPlane, type Hex } from "../hex-core";
 import type { BoardSurface } from "./boardGeometry";
 
-const HALF_WIDTH = 0.05;
+const HALF_WIDTH = 0.04;
 const STEPS_PER_HEX = 10;
 const LIFT = 0.1;
 /** Room for a piece that stands on the last hex, in hex sizes from its middle. */
@@ -20,7 +20,7 @@ export class PathLine {
   readonly group = new THREE.Group();
   private readonly material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: 0.95 });
   private readonly ribbon = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
-  private readonly end = new THREE.Mesh(new THREE.CircleGeometry(0.24, 3).rotateX(-Math.PI / 2), this.material);
+  private readonly end = new THREE.Mesh(new THREE.CircleGeometry(0.2, 3).rotateX(-Math.PI / 2), this.material);
 
   constructor(private readonly surface: BoardSurface) {
     this.group.add(this.ribbon, this.end);

@@ -133,7 +133,8 @@ export class TacticalCamera {
     return (2 * distance * Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2))) / this.canvas.clientHeight;
   }
 
-  private pan(pixelsX: number, pixelsY: number) {
+  /** Moves the view by so many pixels of the canvas. */
+  pan(pixelsX: number, pixelsY: number) {
     const scale = this.unitsPerPixel(this.goalDistance);
     this.goal.x += pixelsX * scale;
     this.goal.z += (pixelsY * scale) / Math.sin(PITCH);

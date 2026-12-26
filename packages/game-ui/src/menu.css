@@ -100,7 +100,7 @@
 
 /* The lobby */
 
-.side > .top, .room .top {
+.room .top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -224,7 +224,7 @@
 }
 /* A phone on its side: the modes stand beside what the chosen one needs. */
 @media (min-width: 700px) and (max-height: 480px) {
-  .side:has(.act) { width: 640px; }
+  .side { width: 640px; }
   .picker, .room { display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
   .room .top { grid-column: 1 / -1; }
 }

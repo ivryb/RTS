@@ -7,6 +7,8 @@
 :root[data-screen="menu"] :is(#hud, #loading, #labels),
 :root[data-screen="loading"] :is(#menu, #hud, #labels),
 :root[data-screen="match"] :is(#menu, #loading) { display: none; }
+/* A dialog has the screen to itself: one green button at a time, and no peek at the next player's side. */
+:root:has(dialog[open]) :is(#hud, #labels, #forecast) { visibility: hidden; }
 
 /* Menu */
 
@@ -22,9 +24,14 @@
 
 /* Match: whose move it is, and the ways on */
 
+/* How far the opponent's turn has played. */
+.ticks { position: absolute; inset: auto 0 0; display: flex; gap: 2px; height: 2px; }
+.ticks i { flex: 1; background: rgb(255 255 255 / .2); transition: background-color .2s; }
+.ticks i.is-done { background: var(--who); }
+
 .turn { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 16px; display: flex; gap: 6px; }
 .turn .btn { height: 56px; }
-.turn .btn:not(.go) { background: var(--glass); backdrop-filter: blur(16px) saturate(.45); }
+.turn .btn:not(.go), #view-result { background: var(--glass); backdrop-filter: blur(16px) saturate(.45); }
 #end-turn { gap: 18px; padding: 0 18px 0 22px; }
 #end-turn > span { display: grid; gap: 3px; }
 #end-turn b { font-size: 18px; font-weight: 650; font-stretch: 84%; line-height: 1; }
@@ -34,9 +41,11 @@
 
 .hud[data-view="end"] > :not(#outcome, #view-result), .hud[data-view="end"]::before { display: none; }
 .hud[data-view="end"] { background: linear-gradient(0deg, rgb(11 14 19 / .72), transparent 60%); }
-.hud[data-view="end"].is-looking { background: none; }
+.hud[data-view="end"].is-lost { backdrop-filter: saturate(.35) brightness(.7); }
+.hud[data-view="end"].is-looking { background: none; backdrop-filter: none; }
+:root:has(#hud[data-view="end"]:not(.is-looking)) #labels { visibility: hidden; }
 .hud.is-looking #outcome { display: none; }
-#view-result { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 16px; background: var(--glass); backdrop-filter: blur(16px) saturate(.45); }
+#view-result { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 16px; }
 
 /* What the opponent did, a line for each thing worth going to */
 
@@ -178,7 +187,7 @@
   #forecast.is-docked { bottom: 64px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #menu .shot img, .feed button { transition: none; }
+  #menu .shot img, .feed button, .ticks i { transition: none; }
   .band[open] { animation-name: fade; }
   .float b { animation-name: vanish; }
   .health .loss { transition: none; }

@@ -52,18 +52,23 @@ let models: Promise<Models> | undefined;
 /** Starts with the page, so that they are mostly there once the player has picked a mode. */
 const fetchModels = () => models ??= loadModels((share) => {
   modelsShare = share;
-  if (!match) loading.show("Loading models", share * MODELS_SHARE);
+  if (round && !match) loading.show("Loading models", share * MODELS_SHARE);
 }).catch((error: unknown) => {
   models = undefined;
   throw error;
 });
 
+/** Whatever was open spoke about the screen before. A question counts as answered with no. */
+const closeDialogs = () => {
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
+};
 const endMatch = () => {
   match?.dispose();
   match = undefined;
 };
 
 const play = async (next: Round) => {
+  closeDialogs();
   round = next;
   endMatch();
   showAddress();
@@ -92,9 +97,13 @@ const play = async (next: Round) => {
     if (round !== next) return;
     console.error(error);
     const again = await ask({
-      title: "The match did not load", text: "Check your connection, then try again.", cancel: "Main menu", confirm: "Try again", tone: "go",
+      title: "The match did not load",
+      text: `Check your connection, then try again.${next.mode === "online" ? ` Leaving gives ${next.rival} the win.` : ""}`,
+      cancel: "Main menu", confirm: "Try again", tone: "go",
     });
-    if (again) void play(next);
+    if (round !== next) return;
+    // The address leads back here, and an online session cannot be used twice.
+    if (again) location.reload();
     else leave();
   }
 };
@@ -104,6 +113,7 @@ const newMap = () => {
 };
 
 const openMenu = (mode: MatchMode = "ai") => {
+  closeDialogs();
   menu.open(mode);
   round = undefined;
   endMatch();
@@ -129,8 +139,7 @@ const lobby = createLobby({
   codeChanged: showAddress,
 });
 const hud = new Hud({
-  endTurn: () => match?.advance(),
-  skip: () => match?.advance(),
+  advance: () => match?.advance(),
   nextReady: () => match?.nextReady(),
   attack: () => match?.attack(),
   cancel: () => match?.cancel(),
@@ -143,7 +152,7 @@ const matchMenu = createMatchMenu({
   describe: () => match && round && {
     mode: MODE_NAMES[round.mode], isOnline: round.mode === "online",
     detail: round.mode === "online" ? `Against ${round.rival}, turn ${match.turn}` : `Map ${round.seed}, turn ${match.turn}`,
-    loss: !match.isUnderWay && round.mode !== "online" ? undefined
+    loss: !match.isUnderWay ? undefined
       : round.mode === "online" ? `Leaving gives ${round.rival} the win.` : `Your match on turn ${match.turn} will be lost.`,
   },
   newMap,
@@ -177,11 +186,11 @@ window.addEventListener("resize", resize);
 
 window.addEventListener("keydown", (event) => {
   if (!match || document.documentElement.dataset.screen !== "match") return;
-  if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
+  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
   if (event.code === "Space" || event.code === "Enter") {
     // Whoever walks the buttons with Tab presses the one they are on.
     if (event.target instanceof HTMLButtonElement) return;
-    if (!event.repeat) match.advance();
+    match.advance();
   } else if (event.code === "KeyN") match.nextReady();
   else if (event.code === "Escape") {
     if (!match.cancel()) matchMenu.open();
@@ -191,7 +200,8 @@ window.addEventListener("keydown", (event) => {
 });
 // After a click the keys belong to the match again; a button that kept the focus would take Space for itself.
 document.addEventListener("click", (event) => {
-  if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("#hud button")?.blur();
+  // Not the event's target, which a redraw may have replaced by now.
+  if (event.detail > 0) document.activeElement?.closest<HTMLElement>("#hud button")?.blur();
 });
 
 let last = performance.now();

@@ -43,6 +43,8 @@ const DEFAULT_NAME = "Commander";
 /** Shared with the RTS, which is served from the same site. */
 const NAME_KEY = "dune77.player-name";
 const COUNTDOWN_REFRESH_MS = 250;
+/** How long joining may take before the lobby says so. */
+const PATIENCE_MS = 5_000;
 const TITLE = document.title;
 
 const formatClock = (ms: number) => {
@@ -206,7 +208,7 @@ export const createLobby = (events: LobbyEvents) => {
     }
     if (connection === "connected") codeInput.value = "";
     render();
-    if (!current.session && connection !== "connecting" && !opponent()?.connected) events.wait();
+    if (!current.session && shared && (shared.phase === "finished" || !opponent()?.connected)) events.wait();
     events.changed();
   };
 
@@ -218,13 +220,19 @@ export const createLobby = (events: LobbyEvents) => {
     room = { code, client, unsubscribe: client.subscribe(follow), wantsRematch: false };
     events.codeChanged();
     follow();
+    // A server out of reach never answers, and the loading screen has no way back.
+    setTimeout(() => {
+      if (room?.client === client && client.state.status === "connecting") events.wait();
+    }, PATIENCE_MS);
   };
 
   const create = async () => {
     showError();
     createButton.disabled = joinButton.disabled = true;
     try {
-      join(await requestRoom());
+      const code = await requestRoom();
+      // The player may have started something else in the meantime.
+      if (createButton.checkVisibility()) join(code);
     } catch (cause) {
       console.error(cause);
       showError("The server could not open a match. Check your connection, then try again.");

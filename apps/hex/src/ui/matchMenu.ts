@@ -1,7 +1,7 @@
 import { ask } from "@dune77/game-ui/ask";
 import { requireElement } from "./shared";
 
-export interface MatchSummary {
+interface MatchSummary {
   readonly mode: string;
   readonly detail: string;
   readonly isOnline: boolean;

@@ -167,10 +167,10 @@ export class Match {
     if (forecast && !forecast.isAimed) this.hud.placeForecast(...this.view.besidePoints(forecast.target));
   }
 
-  /** Whether leaving now gives up anything: a match that has begun and is not decided. */
+  /** Whether leaving now gives up anything: a match that is not decided, and that has begun or has someone else in it. */
   get isUnderWay() {
     const { state, version } = this.session.getSnapshot();
-    return version > 0 && state.winner === undefined;
+    return state.winner === undefined && (version > 0 || this.mode === "online");
   }
 
   /** The turn on screen. */
@@ -234,6 +234,7 @@ export class Match {
     this.selectedId = piece?.id;
     this.targeting = this.aimedId = undefined;
     this.refresh();
+    if (piece) this.uncover(piece);
   }
 
   dispose() {
@@ -308,6 +309,8 @@ export class Match {
       else await this.view.play(update, this.shown, this.isOurTurn);
       this.deeds.push(...deeds);
       this.shown = update.snapshot.state;
+      // Whatever was on screen, the match ends where it was decided.
+      if (this.shown.winner !== undefined && deeds[0]) this.view.focus(deeds[0].at);
       if (!passesTurn) continue;
       this.passedAt = performance.now();
       this.recap = this.deeds;
@@ -340,6 +343,12 @@ export class Match {
     if (!this.isDisposed) this.refresh();
   }
 
+  /** Moves the view up when the panel about these hexes would cover them. */
+  private uncover(...hexes: readonly Hex[]) {
+    const hidden = Math.max(...hexes.map((hex) => this.hud.hiddenBy(this.view.project(this.view.groundPoint(hex)))));
+    if (hidden > 0) this.view.camera.pan(0, hidden);
+  }
+
   private hover(hex: Hex | undefined) {
     if (hex === this.hovered || (hex && this.hovered && sameHex(hex, this.hovered))) return;
     this.hovered = hex;
@@ -362,7 +371,8 @@ export class Match {
         if (!isTouch) return this.dispatch({ type: "attack", piece: piece.id, target: occupant.id });
         // A mouse shows the forecast on the way to the target. A finger has not seen it yet.
         this.aimedId = occupant.id;
-        return this.refresh();
+        this.refresh();
+        return this.uncover(piece, occupant);
       }
       if (moveOptions(this.shown, piece).has(hexKey(hex))) return this.dispatch({ type: "move", piece: piece.id, to: hex });
       if (miningOptions(this.shown, piece).some((deposit) => sameHex(deposit, hex))) {
