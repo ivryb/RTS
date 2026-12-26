@@ -26,8 +26,8 @@ export interface TacticalCameraOptions {
 
 /**
  * A steep view through a long lens: near enough to orthographic to compare distances, with
- * enough perspective to show height. Any button drags the ground, the wheel zooms towards the
- * pointer, and every motion eases to its goal.
+ * enough perspective to show height. Any button or finger drags the ground, the wheel and two
+ * fingers zoom towards where they are, and every motion eases to its goal.
  */
 export class TacticalCamera {
   readonly camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 2, FAR);
@@ -38,7 +38,9 @@ export class TacticalCamera {
   /** The view of the whole board, which zooming out ends at. */
   private overview = { z: 0, distance: 60 };
   private readonly keys = new Set<string>();
-  private press?: { x: number; y: number; lastX: number; lastY: number; dragging: boolean };
+  private press?: { x: number; y: number; dragging: boolean };
+  /** Where each finger, or the mouse, was last. */
+  private readonly pointers = new Map<number, { x: number; y: number }>();
   private readonly listeners = new AbortController();
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: TacticalCameraOptions) {
@@ -67,7 +69,7 @@ export class TacticalCamera {
     this.focus({ x: center.x, z: center.z + z }, distance);
   }
 
-  /** How far away, and how far south of its middle, a rectangle fits between the bars of the interface. */
+  /** How far away, and how far south of its middle, a rectangle fits centred between the bars of the interface. */
   private fit(extent: { x: number; z: number }) {
     const { inset } = this.options;
     const height = this.canvas.clientHeight;
@@ -75,20 +77,21 @@ export class TacticalCamera {
     const [sin, cos] = [Math.sin(PITCH), Math.cos(PITCH)];
     const above = (1 - (2 * inset.top) / height) * slope;
     const below = (1 - (2 * inset.bottom) / height) * slope;
-    // Ground visible behind and in front of the target at a distance; both grow with it. In front,
-    // the near edge of the board must also fit the width of the screen.
+    // Ground visible behind and in front of the target at a distance; both grow with it.
     const behind = (distance: number) => (above * distance) / (sin - above * cos);
-    const before = (distance: number) => Math.min(
-      (below * distance) / (sin + below * cos),
-      (distance - extent.x / (slope * this.camera.aspect)) / cos,
-    );
-    let [near, far] = [this.options.minDistance, FAR / 1.5];
-    while (far - near > 0.1) {
-      const middle = (near + far) / 2;
-      if (behind(middle) + before(middle) >= 2 * extent.z) far = middle;
-      else near = middle;
+    const before = (distance: number) => (below * distance) / (sin + below * cos);
+    /** Where the near edge lies in front of the target. */
+    const near = (distance: number) => extent.z + (before(distance) - behind(distance)) / 2;
+    const fits = (distance: number) => behind(distance) + before(distance) >= 2 * extent.z
+      // The near edge is the widest on screen.
+      && near(distance) <= (distance - extent.x / (slope * this.camera.aspect)) / cos;
+    let [low, high] = [this.options.minDistance, FAR / 1.5];
+    while (high - low > 0.1) {
+      const middle = (low + high) / 2;
+      if (fits(middle)) high = middle;
+      else low = middle;
     }
-    return { z: extent.z - before(far), distance: far };
+    return { z: extent.z - near(high), distance: high };
   }
 
   /** Jumps to where the camera was heading. */
@@ -137,6 +140,24 @@ export class TacticalCamera {
     this.clampGoal();
   }
 
+  /** Changes the distance by a factor and keeps the ground under a point of the canvas where it is. */
+  private zoomAt(x: number, y: number, factor: number) {
+    const before = this.unitsPerPixel(this.goalDistance);
+    this.goalDistance *= factor;
+    this.clampGoal();
+    const gained = before - this.unitsPerPixel(this.goalDistance);
+    this.goal.x += (x - this.canvas.clientWidth / 2) * gained;
+    this.goal.z += ((y - this.canvas.clientHeight / 2) * gained) / Math.sin(PITCH);
+    this.clampGoal();
+  }
+
+  /** The middle of the fingers on the canvas, and how far apart two of them are. */
+  private grip() {
+    const [first, second] = [...this.pointers.values()];
+    if (!first || !second) return { x: first?.x ?? 0, y: first?.y ?? 0, spread: 0 };
+    return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, spread: Math.hypot(first.x - second.x, first.y - second.y) };
+  }
+
   private clampGoal() {
     const { extent, minDistance } = this.options;
     const { overview } = this;
@@ -164,24 +185,32 @@ export class TacticalCamera {
     this.canvas.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
     this.canvas.addEventListener("pointerdown", (event) => {
       this.canvas.setPointerCapture(event.pointerId);
-      this.press = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false };
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      // A second finger makes it a pinch, which lasts until all of them are up.
+      this.press = { x: event.clientX, y: event.clientY, dragging: this.pointers.size > 1 };
     }, { signal });
     this.canvas.addEventListener("pointermove", (event) => {
       const { press } = this;
-      if (!press) return;
+      const last = this.pointers.get(event.pointerId);
+      if (!press || !last) return;
       if (!press.dragging && Math.hypot(event.clientX - press.x, event.clientY - press.y) > DRAG_THRESHOLD) {
         press.dragging = true;
         this.canvas.classList.add("is-panning");
       }
+      const before = this.grip();
+      if (press.dragging) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const after = this.grip();
       if (!press.dragging) return;
-      this.pan(press.lastX - event.clientX, press.lastY - event.clientY);
+      this.pan(before.x - after.x, before.y - after.y);
+      if (before.spread && after.spread) this.zoomAt(after.x, after.y, before.spread / after.spread);
       // The ground sticks to the hand; easing is for keys, wheel and focus.
       this.target.copy(this.goal);
-      press.lastX = event.clientX;
-      press.lastY = event.clientY;
+      this.distance = this.goalDistance;
     }, { signal });
     const release = (event: PointerEvent) => {
       const { press } = this;
+      this.pointers.delete(event.pointerId);
+      if (this.pointers.size > 0) return;
       this.press = undefined;
       this.canvas.classList.remove("is-panning");
       if (press && !press.dragging && event.type === "pointerup") this.options.onClick(event);
@@ -190,13 +219,7 @@ export class TacticalCamera {
     this.canvas.addEventListener("pointercancel", release, { signal });
     this.canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      const before = this.unitsPerPixel(this.goalDistance);
-      this.goalDistance *= Math.exp(event.deltaY * 0.0012);
-      this.clampGoal();
-      const gained = before - this.unitsPerPixel(this.goalDistance);
-      this.goal.x += (event.offsetX - this.canvas.clientWidth / 2) * gained;
-      this.goal.z += ((event.offsetY - this.canvas.clientHeight / 2) * gained) / Math.sin(PITCH);
-      this.clampGoal();
+      this.zoomAt(event.offsetX, event.offsetY, Math.exp(event.deltaY * 0.0012));
     }, { signal, passive: false });
     window.addEventListener("keydown", (event) => {
       if (event.target instanceof HTMLInputElement) return;

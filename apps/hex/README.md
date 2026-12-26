@@ -1,8 +1,10 @@
 # Dune77 Hex
 
-An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's world. `hex/index.html` serves it at `/hex/`, beside the RTS, and it shares its models, textures and portraits.
+An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's world. `hex/index.html` serves it at `/hex/`, beside the RTS, and it shares its models and textures. Its interface is built from [`@dune77/game-ui`](../../packages/game-ui/README.md).
 
-`?seed=77&mode=ai` picks the map and the opponent (`ai` or `hotseat`); `?room=CODE` joins a match [online](#online). Click to select, move, attack and mine; drag, WASD or the arrow keys pan; the wheel zooms, all the way out to the whole board. `Tab` goes to the next ready unit, `1` to `5` press the card's buttons, `Space` or `Enter` ends the turn or skips the opponent's playback, `Esc` steps back.
+The page opens on its menu, and every match from there gets a new map. `?seed=77&mode=ai` goes straight to a map and an opponent (`ai` or `hotseat`), which is also what the address says during a match; `?room=CODE` joins a match [online](#online).
+
+Click to select, move, attack and mine; drag, WASD or the arrow keys pan; the wheel or two fingers zoom, all the way out to the whole board. `N` goes to the next ready unit, `1` to `5` press the strip's buttons, `Space` or `Enter` ends the turn or skips the opponent's playback, `Esc` steps back and then opens the menu. `Tab` walks the buttons as on any page. A finger's first tap on an enemy only shows the forecast; the Attack button strikes.
 
 ## Map
 
@@ -16,9 +18,10 @@ An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's w
 | `src/hex-render/` | Board mesh and material, tactical overlay, camera, tweens, combat effects | `hex-core`, Three.js |
 | `src/dune77/` | Rules, map generator, AI | `hex-core` |
 | `src/dune77/view/` | Models, scenery, and playing events on the board | the above, `src/modelAssets.ts` |
-| `src/ui/` | HUD and piece labels | `dune77` |
+| `src/ui/` | Menu, loading screen, HUD, piece labels, tips | `dune77`, `@dune77/game-ui` |
 | `src/online/` | Online matches: protocol, session, lobby | `dune77`, `ui`, `@dune77/multiplayer` |
 | `src/match.ts` | One match: pointer and keys to actions, session updates to animation | all of them |
+| `src/main.ts` | The way from the menu through loading into a match and back | all of them |
 
 All tuning lives in `src/dune77/pieces.ts` (units, buildings, economy) and `src/dune77/terrain.ts`.
 
@@ -34,7 +37,9 @@ A hex holds one building or one squad: 1 to 6 units of one kind, never a mix. At
 
 ## The opponent's turn
 
-One press of End turn plays the opponent's whole turn. The camera goes only to attacks; other actions play if they are in view and take no time if they are not, and they speed up when many are waiting. One more press jumps to the player's turn. A turn can only be ended after a second without presses, so extra ones never end the next. Until that turn ends, red hexes and the empty card show what the opponent's turn cost (`src/dune77/toll.ts`).
+One press of End turn plays the opponent's whole turn. The camera goes only to attacks; other actions play if they are in view and take no time if they are not, and they speed up when many are waiting. One more press jumps to the player's turn. A turn can only be ended after a second without presses, so extra ones never end the next. Until the player's first order, up to three lines name what mattered most in it, red hexes and the badges show what it cost, and a line leads the view there (`src/dune77/recap.ts`).
+
+Two players at one screen pass the device between turns: a band covers the board until the next one presses Start turn.
 
 ## Online
 
@@ -43,7 +48,7 @@ One press of End turn plays the opponent's whole turn. The camera goes only to a
 - `src/online/protocol.ts` is what both sides share. Its view is the whole state but the map, which each client generates from the seed, plus the events of the last action to play back. Nothing is hidden, so both players receive the same.
 - `src/online/lobby.ts` owns the lobby and what the interface shows of the room. The room outlasts its matches, for rematches.
 
-`?room=CODE` opens a room, also after a reload in the middle of a match. A match starts as soon as both players are there, and chance decides who moves first. Turns have no time limit. A player who is disconnected for ten minutes in all forfeits; matches survive a deploy. After missed actions the board jumps to the present instead of playing them.
+`?room=CODE` opens a room, also after a reload in the middle of a match. Whoever opens an invite link joins with the name they last used, without being asked anything. A match starts as soon as both players are there, and chance decides who moves first. Turns have no time limit. A player who is disconnected for ten minutes in all forfeits; matches survive a deploy. After missed actions the board jumps to the present instead of playing them.
 
 Bump `HEX_VERSION` with any change to the map generator or to the state: older pages are then told to reload.
 
@@ -56,6 +61,6 @@ box 'bun run dev >/tmp/vite-hex.log 2>&1 & sleep 5; bun run preview:capture:hex 
 box pull art/workbench/renders/hex-track3/
 ```
 
-`tools/verify/specs/hex-enemy-turn.spec.ts` covers ending turns and skipping the opponent's. `tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
+`tools/verify/specs/hex-menu.spec.ts` covers the menu, leaving a match, the keys, the tips and attacking by touch; `hex-enemy-turn.spec.ts` ending turns, skipping the opponent's and passing the device. `tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
 
 Both captures fail on console errors and on clicks that do not do what they should. Run them one after the other: Boat draws in software, and two pages at once starve each other.

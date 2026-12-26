@@ -1,0 +1,185 @@
+@import "@dune77/game-ui/game-ui.css";
+
+#board { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#board.is-panning { cursor: grabbing; }
+
+/* One screen at a time; the loading screen lies over the match it prepares. */
+:root[data-screen="menu"] :is(#hud, #loading, #labels),
+:root[data-screen="loading"] :is(#menu, #hud, #labels),
+:root[data-screen="match"] :is(#menu, #loading) { display: none; }
+
+/* Menu */
+
+#menu .shot img { transition: filter .32s; }
+#menu .scrim {
+  background:
+    linear-gradient(rgb(11 14 19 / .5), transparent 24%),
+    linear-gradient(90deg, rgb(11 14 19 / .5), transparent 46%),
+    linear-gradient(0deg, rgb(11 14 19 / .4), transparent 30%);
+}
+#menu[data-page="play"] [data-shown="help"], #menu[data-page="help"] [data-shown="play"] { display: none; }
+#menu[data-page="help"] .shot img { filter: blur(6px) brightness(.55) saturate(.6); scale: 1.04; }
+
+/* Match: whose move it is, and the ways on */
+
+.turn { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 16px; display: flex; gap: 6px; }
+.turn .btn { height: 56px; }
+.turn .btn:not(.go) { background: var(--glass); backdrop-filter: blur(16px) saturate(.45); }
+#end-turn { gap: 18px; padding: 0 18px 0 22px; }
+#end-turn > span { display: grid; gap: 3px; }
+#end-turn b { font-size: 18px; font-weight: 650; font-stretch: 84%; line-height: 1; }
+#end-turn small { font-size: max(13px, var(--small)); font-weight: 550; line-height: 1; letter-spacing: .02em; text-transform: none; }
+#waiting { max-width: 320px; }
+#waiting > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+.hud[data-view="end"] > :not(#outcome, #view-result), .hud[data-view="end"]::before { display: none; }
+.hud[data-view="end"] { background: linear-gradient(0deg, rgb(11 14 19 / .72), transparent 60%); }
+.hud[data-view="end"].is-looking { background: none; }
+.hud.is-looking #outcome { display: none; }
+#view-result { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 16px; background: var(--glass); backdrop-filter: blur(16px) saturate(.45); }
+
+/* What the opponent did, a line for each thing worth going to */
+
+.feed { position: absolute; top: 16px; right: max(16px, env(safe-area-inset-right)); display: grid; justify-items: end; gap: 4px; }
+.feed button { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; font-size: 14px; font-weight: 600; font-stretch: 82%; letter-spacing: .02em; transition: background-color .12s; }
+.feed button:disabled { color: inherit; }
+.feed .icon { width: 15px; height: 15px; color: var(--dim); }
+.feed [data-side] { color: var(--who-light); }
+@media (hover: hover) {
+  .feed button:hover:not(:disabled) { background: rgb(40 45 52 / .85); }
+}
+
+/* The tile under the pointer, when there is something to know about it */
+
+.tile { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 80px; display: grid; gap: 2px; max-width: 264px; padding: 9px 14px 10px; font-size: 14px; pointer-events: none; }
+.tile:empty, .strip:empty { display: none; }
+.tile b { font-stretch: 82%; letter-spacing: .03em; text-transform: uppercase; }
+.tile span { color: var(--soft); }
+.tile .is-move { color: var(--you-light); }
+
+/* What an attack will do. Beside its target with a mouse; after a tap it takes the strip's place and waits for the button. */
+
+#forecast { position: fixed; top: 0; left: 0; }
+.cast { width: 236px; zoom: var(--ui); background: var(--glass-thin); pointer-events: none; }
+.cast header { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; box-shadow: inset 0 -1px 0 var(--line), inset 0 2px 0 var(--foe); font-weight: 600; font-stretch: 82%; letter-spacing: .03em; text-transform: uppercase; }
+.cast header .num { font-size: 15px; }
+.cast header small { font-size: max(13px, var(--small)); }
+.cast .body { display: grid; gap: 10px; padding: 12px; }
+.cast .big { display: flex; justify-content: space-between; }
+.cast .big div { display: grid; gap: 5px; }
+.cast .big div + div { justify-items: end; }
+.cast .big .num { font-size: 28px; }
+.cast .harm { color: var(--foe-light); }
+.toll { display: flex; height: 4px; background: rgb(255 255 255 / .12); }
+.toll .keep { background: var(--text); }
+.toll .lose { background: var(--foe); }
+.facts { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 14px; }
+.facts + .facts { margin-top: -6px; }
+.facts .is-good { color: var(--gain); }
+.facts .is-bad { color: var(--foe-light); }
+#forecast.is-docked { top: auto; bottom: calc(80px * var(--ui)); left: max(16px, env(safe-area-inset-left)); }
+#forecast.is-docked .cast { width: 336px; }
+
+/* Passing the device */
+
+.band { inset: 0; width: calc(100vw / var(--ui)); max-width: none; height: 148px; margin: auto 0; border-radius: 0; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line), inset 0 3px 0 -1px var(--who); }
+.band[open] { display: flex; align-items: center; justify-content: center; gap: 56px; animation: enter .22s var(--out) both; }
+.band h2 { font-size: 52px; font-weight: 600; font-stretch: 74%; line-height: 1; text-transform: uppercase; }
+.band p { margin-top: 8px; color: var(--soft); font-size: 16px; }
+.band .btn { height: 56px; padding: 0 28px; font-size: 18px; }
+
+/* Badges over the pieces */
+
+.labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.piece-label, .float { position: absolute; top: 0; left: 0; }
+.tag { position: absolute; bottom: 0; display: grid; justify-items: center; gap: 2px; zoom: var(--ui); transform: translateX(-50%); }
+.count { min-width: 21px; height: 19px; padding: 0 5px; background: var(--who-badge); font-size: 14px; font-weight: 650; font-stretch: 82%; line-height: 19px; text-align: center; }
+/* The sides differ in shape as well as colour. */
+[data-side="foe"] .count { clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 0 100%, 0 4px); }
+.is-building .count { min-width: 0; width: 11px; height: 11px; margin: 2px; padding: 0; outline: 2px solid var(--ink); }
+[data-side="foe"].is-building .count { clip-path: none; rotate: 45deg; }
+.is-selected .count { outline: 2px solid var(--text); }
+.is-selected[data-side="foe"] .count { clip-path: none; }
+.health { position: relative; width: 26px; height: 3px; overflow: hidden; background: rgb(11 14 19 / .85); }
+.health i { position: absolute; inset: 0 auto 0 0; }
+.health .fill { background: var(--who); }
+.health .loss { background: var(--text); transition: width 420ms ease-out 180ms; }
+.is-building:not(.is-hurt) .health { visibility: hidden; }
+.is-selected { z-index: 1; }
+/* Whom the selected squad can hit. */
+.tag .icon { display: none; position: absolute; bottom: calc(100% + 3px); left: 50%; width: 18px; height: 18px; margin-left: -9px; stroke-width: 2.2; color: var(--foe-light); filter: drop-shadow(0 0 1.5px var(--ink)); }
+.is-target .icon { display: block; }
+.hit { position: absolute; top: 0; left: calc(100% + 3px); height: 21px; padding: 0 6px; background: rgb(11 14 19 / .88); box-shadow: inset 0 0 0 1px var(--line); color: #ff9a8f; font-size: 15px; font-weight: 650; font-stretch: 80%; line-height: 21px; }
+.hit:empty { display: none; }
+
+.float b {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font-size: 19px;
+  font-weight: 700;
+  text-shadow: 0 1px 0 var(--ink), 0 0 5px var(--ink), 0 0 2px var(--ink);
+  zoom: var(--ui);
+  animation: rise 900ms ease-out forwards;
+}
+.float-damage b { color: #ff9a8f; }
+.float-titanium b { color: var(--text); }
+.float-repair b { color: var(--gain); }
+@keyframes rise {
+  from { opacity: 1; margin-top: 4px; }
+  60% { opacity: 1; }
+  to { opacity: 0; margin-top: -30px; }
+}
+@keyframes vanish { 60% { opacity: 1; } to { opacity: 0; } }
+
+@media (max-width: 699px) {
+  #menu .scrim { background: linear-gradient(rgb(11 14 19 / .55), transparent 26%), linear-gradient(0deg, rgb(11 14 19 / .7), transparent 50%); }
+
+  .turn { right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; }
+  .turn .btn { flex: 1; height: 48px; }
+  #waiting { max-width: none; }
+  .turn #next-ready, .turn #cancel-attack { flex: none; padding: 0 24px; }
+  #end-turn { justify-content: center; text-align: center; }
+  #view-result { right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; }
+
+  /* Notes and what happened share the space under the bar. */
+  .wings { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 56px); right: 8px; left: 8px; display: grid; gap: 6px; pointer-events: none; }
+  .wings > * { position: static; pointer-events: auto; }
+  .feed { pointer-events: none; }
+  .feed button { height: 44px; pointer-events: auto; }
+  .strip:not(:empty) ~ .tile, .hud.is-choosing .feed { display: none; }
+  .tile { right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px); left: 8px; max-width: none; padding: 10px 14px 12px; }
+
+  #forecast.is-docked { right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px); left: 8px; }
+  #forecast.is-docked .cast { width: auto; }
+  .is-docked .cast header { height: 38px; padding: 0 14px; }
+  .is-docked .cast .body { padding: 14px; }
+
+  .band { height: max-content; }
+  .band[open] { flex-direction: column; gap: 22px; padding: 28px 16px; text-align: center; }
+  .band .btn { align-self: stretch; }
+}
+/* Too narrow for the strip and the turn's buttons side by side. */
+@media (min-width: 700px) and (max-width: 1119px) {
+  .strip { bottom: 80px; }
+  .feed { max-width: 220px; }
+}
+@media (min-width: 700px) and (max-width: 1019px) {
+  .notes { top: 68px; }
+  .feed { top: 72px; }
+}
+/* A phone on its side: every row the board gets back counts. */
+@media (min-width: 700px) and (max-height: 480px) {
+  .trigger, .bar { top: 8px; }
+  .strip { bottom: 8px; height: 60px; }
+  .strip.is-wide { bottom: 64px; height: 92px; }
+  .turn { bottom: 8px; }
+  .turn .btn { height: 48px; padding: 0 16px; }
+  .tile { bottom: 64px; }
+  #forecast.is-docked { bottom: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #menu .shot img, .feed button { transition: none; }
+  .band[open] { animation-name: fade; }
+  .float b { animation-name: vanish; }
+  .health .loss { transition: none; }
+}

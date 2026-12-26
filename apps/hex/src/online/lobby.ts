@@ -1,15 +1,19 @@
 import { joinRoom, type ClientState, type RoomClient } from "@dune77/multiplayer/client";
-import { requireElement } from "../ui/hud";
+import { requireElement } from "../ui/shared";
 import { HEX_ROOMS_PATH, HEX_VERSION, type HexTypes } from "./protocol";
 import { OnlineSession } from "./session";
 
 interface LobbyEvents {
   /** A match began, or was running already when this player came back to it. */
-  play(session: OnlineSession): void;
+  play(session: OnlineSession, rival: string): void;
   /** The connection or the opponent changed. */
   changed(): void;
-  /** `code` has changed: the player entered a room or is out of it. */
-  roomChanged(): void;
+  /** There is something to see in the lobby: someone to wait for, or what went wrong. */
+  wait(): void;
+  /** The player is out of the room. */
+  left(): void;
+  /** `code` has changed. */
+  codeChanged(): void;
 }
 
 interface Room {
@@ -55,71 +59,70 @@ const requestRoom = async () => {
 
 /** The online lobby, and what the interface shows of the room while a match is played. */
 export const createLobby = (events: LobbyEvents) => {
-  const dialog = requireElement<HTMLDialogElement>("#online");
-  const form = requireElement<HTMLFormElement>("#join-form");
   const nameInput = requireElement<HTMLInputElement>("#player-name");
   const codeInput = requireElement<HTMLInputElement>("#code-input");
   const createButton = requireElement<HTMLButtonElement>("#create-match");
   const joinButton = requireElement<HTMLButtonElement>("#join-match");
   const error = requireElement("#online-error");
-  const waiting = requireElement("#waiting-room");
-  const inviteLink = requireElement<HTMLInputElement>("#invite-link");
-  const copyButton = requireElement<HTMLButtonElement>("#copy-invite");
+  const picker = requireElement("#picker");
+  const panel = requireElement("#room");
+  const rival = requireElement("#rival");
+  const status = requireElement("#room-status");
+  const copyText = requireElement("#copy-invite span");
   const notice = requireElement("#notice");
   const rematchButton = requireElement<HTMLButtonElement>("#rematch");
-  const leaveConfirm = requireElement<HTMLDialogElement>("#leave-confirm");
+  const rematchStatus = requireElement("#rematch-status");
 
   let room: Room | undefined;
   let countdown: ReturnType<typeof setInterval> | undefined;
 
   // The browser may refuse storage, in private windows for example; the name then lasts for the visit.
   try { nameInput.value = localStorage.getItem(NAME_KEY) ?? ""; } catch { /* See above. */ }
+  const ownName = () => nameInput.value.trim() || DEFAULT_NAME;
 
   const opponent = () => {
     const { room: shared, seat } = room?.client.state ?? {};
     return shared?.seats.find((other) => other.seat !== seat);
   };
+  const opponentName = () => opponent()?.name ?? "Your opponent";
 
   const isReady = () => {
     const { room: shared, seat } = room?.client.state ?? {};
     return shared?.seats.find((own) => own.seat === seat)?.ready ?? false;
   };
 
-  const showError = (text = "") => {
+  const showError = (text = "", isCodeWrong = false) => {
     error.textContent = text;
     error.hidden = !text;
+    codeInput.setAttribute("aria-invalid", String(isCodeWrong));
   };
 
-  /** Someone who followed a link has one thing to do, unless the match turns out to be gone. */
-  const showInvited = (invited: boolean) => {
-    for (const selector of ["#create-match", "#join-divider"]) requireElement(selector).hidden = invited;
-    joinButton.classList.toggle("is-primary", invited);
-    requireElement("#online-intro").textContent = invited ? "You are invited to a match, one against one."
-      : "One against one. Create a match and send your opponent the link, or join theirs.";
-  };
-
-  const waitingText = ({ status, room: shared }: ClientState<HexTypes>) => {
-    if (status === "reconnecting") return "Connection lost. Reconnecting…";
-    if (status !== "connected" || !shared) return "Connecting…";
+  const waitingText = ({ status: connection, room: shared }: ClientState<HexTypes>) => {
+    if (connection === "reconnecting") return "Connection lost. Reconnecting…";
+    if (connection !== "connected" || !shared) return "Connecting…";
     const other = opponent();
-    if (!other?.connected) return "Waiting for your opponent. The match starts when they join.";
+    if (!other?.connected) return other ? `${other.name} is away. The match starts when they return.` : "The match starts when they join.";
     return shared.phase === "finished" ? `Waiting for ${other.name} to start a rematch.` : "Starting the match…";
   };
 
-  const renderDialog = () => {
-    form.hidden = Boolean(room);
-    waiting.hidden = !room;
+  const renderPanel = () => {
+    picker.hidden = Boolean(room);
+    panel.hidden = !room;
     if (!room) return;
+    const other = opponent();
+    requireElement("#own-name").textContent = ownName();
+    rival.classList.toggle("is-empty", !other);
+    rival.querySelector("b")!.textContent = other?.name ?? "Waiting for opponent";
+    rival.querySelector(".label")!.textContent = other?.connected ? "Ready" : "Away";
     requireElement("#match-code").textContent = room.code;
-    inviteLink.value = `${location.origin}${location.pathname}?room=${room.code}`;
-    requireElement("#waiting-status").textContent = waitingText(room.client.state);
+    status.textContent = waitingText(room.client.state);
   };
 
   /** Says who is missing from a running match, and how long it will wait for them. */
   const renderNotice = () => {
-    const { status, room: shared } = room?.client.state ?? {};
+    const { status: connection, room: shared } = room?.client.state ?? {};
     const other = opponent();
-    const isOffline = status === "reconnecting";
+    const isOffline = connection === "reconnecting";
     const isMissing = Boolean(room?.session) && shared?.phase === "playing" && (isOffline || !other?.connected);
     notice.hidden = !isMissing;
     if (!isMissing) {
@@ -129,91 +132,91 @@ export const createLobby = (events: LobbyEvents) => {
     }
     countdown ??= setInterval(renderNotice, COUNTDOWN_REFRESH_MS);
     const forfeitAt = isOffline ? undefined : other?.forfeitAt;
-    requireElement("#notice-title").textContent = isOffline ? "Connection lost" : `${other?.name ?? "Your opponent"} disconnected`;
-    requireElement("#notice-detail").textContent = isOffline ? "Reconnecting…" : "You win if they do not return in time.";
+    requireElement("#notice-title").textContent = isOffline ? "Connection lost" : `${opponentName()} disconnected`;
+    requireElement("#notice-detail").textContent = isOffline ? "Reconnecting…" : "You win if they do not return.";
     requireElement("#notice-countdown").textContent = forfeitAt === undefined ? "" : formatClock(forfeitAt - room!.client.serverNow());
   };
 
   const renderRematch = () => {
-    const { status } = room!.client.state;
+    const connection = room?.client.state.status;
     const other = opponent();
-    const isClosed = status === "closed";
     // Someone whose connection only dropped comes back, and so does the button.
-    rematchButton.hidden = isClosed || !other?.connected;
-    rematchButton.disabled = room!.wantsRematch;
-    requireElement("#rematch-status").textContent = isClosed ? "This match has closed."
-      : status !== "connected" ? "Connection lost. Reconnecting…"
-      : !other?.connected ? `${other?.name ?? "Your opponent"} has left.${room!.wantsRematch ? " The rematch starts if they return." : ""}`
-      : other.ready ? `${other.name} wants a rematch.`
-      : room!.wantsRematch ? `Waiting for ${other.name} to agree.` : "";
+    rematchButton.hidden = !room || connection === "closed" || !other?.connected;
+    rematchStatus.textContent = "";
+    if (!room) return;
+    const { wantsRematch } = room;
+    rematchButton.disabled = wantsRematch;
+    rematchButton.textContent = wantsRematch ? `Waiting for ${opponentName()}` : "Rematch";
+    rematchStatus.textContent = connection === "closed" ? "This match has closed"
+      : connection !== "connected" ? "Connection lost. Reconnecting…"
+      : !other?.connected ? `${opponentName()} has left${wantsRematch ? ". The rematch starts if they return" : ""}`
+      : other.ready ? `${other.name} wants a rematch` : "";
   };
 
   const render = () => {
-    renderDialog();
+    renderPanel();
     renderNotice();
+    renderRematch();
     const { room: shared, seat } = room?.client.state ?? {};
     // A player who looks away while the other one moves can see in the tab when it is time.
     document.title = room?.session && shared?.turn?.seats.includes(seat!) ? `Your turn · ${TITLE}` : TITLE;
-    if (!room) return;
-    requireElement("#opponent-name").textContent = opponent()?.name ?? "";
-    renderRematch();
   };
 
   /** Gives up the seat, and with it a match that is still on. */
   const leave = () => {
+    if (!room) return;
     const left = room;
     room = undefined;
-    left?.unsubscribe();
-    left?.client.leave();
-    leaveConfirm.close();
+    left.unsubscribe();
+    left.client.leave();
     render();
-    events.roomChanged();
+    events.codeChanged();
+    events.left();
   };
 
   /** Out of the room through no choice of the player's, which the lobby explains. */
-  const drop = (text: string) => {
+  const drop = (text: string, isCodeWrong = false) => {
     leave();
-    showInvited(false);
-    showError(text);
-    if (!dialog.open) dialog.showModal();
+    showError(text, isCodeWrong);
   };
 
   const follow = () => {
     const current = room!;
     const { client, session } = current;
-    const { status, room: shared, view, error: reason } = client.state;
+    const { status: connection, room: shared, view, error: reason } = client.state;
     const isDecided = session?.getSnapshot().state.winner !== undefined;
-    if (status === "closed" && !isDecided) return drop(refusalText(reason));
+    if (connection === "closed" && !isDecided) return drop(refusalText(reason), reason === "not-found");
     if (shared?.outcome?.type === "interrupted") {
       return drop("The server lost this match, so nobody won. Start another one.");
     }
 
     // Decided by the view, because a reload forgets who asked for the rematch that has now begun.
     const isRematch = isDecided && shared?.phase === "playing" && view?.state.winner === undefined;
-    if (status === "connected" && view && (isRematch || (!session && (shared?.phase === "playing" || shared?.phase === "finished")))) {
+    if (connection === "connected" && view && (isRematch || (!session && (shared?.phase === "playing" || shared?.phase === "finished")))) {
       current.session = new OnlineSession(client, view);
       // The server drops the flag with the connection, unless a reload is quicker than that.
       current.wantsRematch = isReady();
       // Listens after the session does, which then knows about its end before this shows it.
       current.unsubscribe();
       current.unsubscribe = client.subscribe(follow);
-      dialog.close();
-      events.play(current.session);
+      events.play(current.session, opponentName());
     } else if ((shared?.phase === "lobby" || shared?.phase === "finished") && !isReady() && (!session || current.wantsRematch)) {
       // There is nothing to agree on first, so a match starts as soon as both players are there.
       client.setReady(true);
     }
+    if (connection === "connected") codeInput.value = "";
     render();
+    if (!current.session && connection !== "connecting" && !opponent()?.connected) events.wait();
     events.changed();
   };
 
   const join = (code: string) => {
-    const name = nameInput.value.trim() || DEFAULT_NAME;
-    try { localStorage.setItem(NAME_KEY, name); } catch { /* See above. */ }
+    try { localStorage.setItem(NAME_KEY, nameInput.value.trim()); } catch { /* See above. */ }
     showError();
-    const client = joinRoom<HexTypes>({ code, name, version: HEX_VERSION, prefix: HEX_ROOMS_PATH });
+    codeInput.value = code;
+    const client = joinRoom<HexTypes>({ code, name: ownName(), version: HEX_VERSION, prefix: HEX_ROOMS_PATH });
     room = { code, client, unsubscribe: client.subscribe(follow), wantsRematch: false };
-    events.roomChanged();
+    events.codeChanged();
     follow();
   };
 
@@ -221,8 +224,7 @@ export const createLobby = (events: LobbyEvents) => {
     showError();
     createButton.disabled = joinButton.disabled = true;
     try {
-      const code = await requestRoom();
-      if (dialog.open) join(code);
+      join(await requestRoom());
     } catch (cause) {
       console.error(cause);
       showError("The server could not open a match. Check your connection, then try again.");
@@ -231,56 +233,37 @@ export const createLobby = (events: LobbyEvents) => {
     }
   };
 
-  form.addEventListener("submit", (event) => {
+  requireElement("#create-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void create();
+  });
+  requireElement("#join-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const code = codeInput.value.trim().toUpperCase();
     if (code) join(code);
     else codeInput.focus();
   });
-  createButton.addEventListener("click", create);
-  requireElement("#close-online").addEventListener("click", () => dialog.close());
-  requireElement("#leave-waiting").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", (event) => {
-    // Escape is too easy to press for giving up a room.
-    if (room) event.preventDefault();
-  });
-  dialog.addEventListener("keydown", (event) => {
-    // Chromium lets a second Escape past `cancel`.
-    if (event.key === "Escape" && room) event.preventDefault();
-  });
-  dialog.addEventListener("close", () => {
-    // It also closes when a match begins.
-    if (!room?.session) leave();
-  });
-  copyButton.addEventListener("click", async () => {
-    inviteLink.select();
+  codeInput.addEventListener("input", () => showError());
+  requireElement("#cancel-room").addEventListener("click", leave);
+  requireElement("#copy-invite").addEventListener("click", async () => {
+    const link = `${location.origin}${location.pathname}?room=${room!.code}`;
     try {
-      await navigator.clipboard.writeText(inviteLink.value);
-      copyButton.textContent = "Copied";
-      setTimeout(() => { copyButton.textContent = "Copy link"; }, 2_000);
+      await navigator.clipboard.writeText(link);
+      copyText.textContent = "Copied";
+      setTimeout(() => { copyText.textContent = "Copy link"; }, 2_000);
     } catch {
-      // Without permission the link stays selected, ready to copy by hand.
+      // Without permission the player copies it by hand.
+      status.textContent = link;
     }
   });
   rematchButton.addEventListener("click", () => {
     room!.wantsRematch = true;
     follow();
   });
-  requireElement("#leave-room").addEventListener("click", leave);
-  requireElement("#leave-match").addEventListener("click", () => leaveConfirm.showModal());
-  requireElement("#keep-playing").addEventListener("click", () => leaveConfirm.close());
-  requireElement("#confirm-leave").addEventListener("click", leave);
 
   return {
-    /** A player who has a name already goes straight into the match they are invited to. */
-    open(invitation?: string) {
-      showError();
-      codeInput.value = invitation ?? "";
-      showInvited(Boolean(invitation));
-      render();
-      dialog.showModal();
-      if (invitation && nameInput.value) join(invitation);
-    },
+    join,
+    leave,
     get code() {
       return room?.code;
     },

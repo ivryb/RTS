@@ -1,131 +1,219 @@
-import * as THREE from "three";
+import { ask } from "@dune77/game-ui/ask";
+import { drawIcons } from "@dune77/game-ui/icons";
+import { bindFullscreen } from "../../../src/fullscreen";
+import { nextPaint } from "../../../src/loadingScreen";
 import { loadModels, type Models } from "./dune77/view/models";
 import { createStage } from "./dune77/view/stage";
 import { createLocalSession, Match } from "./match";
 import { createLobby } from "./online/lobby";
 import type { OnlineSession } from "./online/session";
-import { Hud, requireElement, type LocalMode } from "./ui/hud";
-import { PORTRAITS } from "./ui/portraits";
-import "./ui/hud.css";
+import { fillHelp } from "./ui/help";
+import { Hud } from "./ui/hud";
+import { createLoadingScreen } from "./ui/loading";
+import { createMatchMenu } from "./ui/matchMenu";
+import { createMenu } from "./ui/menu";
+import { MODE_NAMES, requireElement, type LocalMode, type MatchMode } from "./ui/shared";
+import { createTips } from "./ui/tips";
+
+/** What is being played: a map in this browser, or a match that a server runs. */
+type Round =
+  | { readonly mode: LocalMode; readonly seed: number }
+  | { readonly mode: "online"; readonly session: OnlineSession; readonly rival: string };
+
+/** Presses meant for End turn, in milliseconds after it, must not start the other player's turn. */
+const HANDOVER_PAUSE_MS = 600;
+/** Loading the models takes most of the wait; the rest is building one board. */
+const MODELS_SHARE = 0.7;
 
 const canvas = requireElement<HTMLCanvasElement>("#board");
-const loading = requireElement("#loading");
 const params = new URLSearchParams(location.search);
-let seed = Number(params.get("seed")) || 77;
-let mode: LocalMode = params.get("mode") === "hotseat" ? "hotseat" : "ai";
-
 const { renderer, scene } = createStage(canvas);
 
-/** The Solar Array has no painted portrait, so its model poses for one in the others' framing. */
-const photographSolarArray = (models: Models) => {
-  const size = 384;
-  const studio = new THREE.Scene();
-  studio.background = new THREE.Color(0x141414);
-  const key = new THREE.DirectionalLight(0xfff0dc, 3.4);
-  key.position.set(-3, 6, 5);
-  studio.add(new THREE.HemisphereLight(0xffffff, 0x54504a, 1.5), key, models.piece("solar-array").root);
-  const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 50);
-  camera.position.set(3.7, 4.4, 5.6);
-  camera.lookAt(0, 0.38, 0);
-  renderer.setPixelRatio(1);
-  renderer.setSize(size, size, false);
-  renderer.render(studio, camera);
-  PORTRAITS["solar-array"] = canvas.toDataURL("image/webp", 0.9);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+drawIcons();
+fillHelp();
+bindFullscreen();
+
+let round: Round | undefined;
+let match: Match | undefined;
+
+const showScreen = (screen: "menu" | "loading" | "match") => { document.documentElement.dataset.screen = screen; };
+/** The address leads back to the same map or online match, also after a reload. */
+const showAddress = () => {
+  const query: Record<string, string> = lobby.code ? { room: lobby.code }
+    : round && round.mode !== "online" ? { seed: String(round.seed), mode: round.mode } : {};
+  history.replaceState(null, "", `${location.pathname}${Object.keys(query).length > 0 ? `?${new URLSearchParams(query)}` : ""}`);
+};
+/** Short enough to read out to someone else. */
+const randomSeed = () => 1 + Math.floor(Math.random() * 9999);
+
+const loading = createLoadingScreen();
+let modelsShare = 0;
+let models: Promise<Models> | undefined;
+/** Starts with the page, so that they are mostly there once the player has picked a mode. */
+const fetchModels = () => models ??= loadModels((share) => {
+  modelsShare = share;
+  if (!match) loading.show("Loading models", share * MODELS_SHARE);
+}).catch((error: unknown) => {
+  models = undefined;
+  throw error;
+});
+
+const endMatch = () => {
+  match?.dispose();
+  match = undefined;
 };
 
-const start = async () => {
-  let match: Match | undefined;
-  /** The match to show instead of the local one. */
-  let online: OnlineSession | undefined;
-
-  const showAddress = () => {
-    const query: Record<string, string> = lobby.code ? { room: lobby.code } : { seed: String(seed), mode };
-    history.replaceState(null, "", `?${new URLSearchParams(query)}`);
-  };
-  const lobby = createLobby({
-    play: (session) => {
-      online = session;
-      void play();
-    },
-    changed: () => match?.refresh(),
-    roomChanged: () => {
-      showAddress();
-      if (lobby.code || !online) return;
-      online = undefined;
-      void play();
-    },
-  });
-  const play = async () => {
-    // A player who returns to a match is in it before the models have loaded.
-    if (!models) return;
-    loading.hidden = false;
-    // Behind an open invitation the address keeps its code, for a reload.
-    if (match || !invitation) showAddress();
-    match?.dispose();
+const play = async (next: Round) => {
+  round = next;
+  endMatch();
+  showAddress();
+  loading.open(MODE_NAMES[next.mode], `Map ${next.mode === "online" ? next.session.getSnapshot().state.map.seed : next.seed}`);
+  loading.show("Loading models", modelsShare * MODELS_SHARE);
+  showScreen("loading");
+  try {
+    const loaded = await fetchModels();
+    if (round !== next) return;
+    loading.show("Building terrain", MODELS_SHARE);
+    // Building the board blocks the page for a moment, so its name must be on screen before.
+    await nextPaint();
+    if (round !== next) return;
     const current = match = new Match({
-      session: online ?? createLocalSession(seed, mode), mode: online ? "online" : mode,
-      canvas, labels: requireElement("#labels"), models, hud,
+      session: next.mode === "online" ? next.session : createLocalSession(next.seed, next.mode),
+      mode: next.mode, rival: next.mode === "online" ? next.rival : "The enemy",
+      canvas, labels: requireElement("#labels"), models: loaded, hud, tips, onHandover: handOver,
     });
     scene.add(current.view.scene);
+    loading.show("Placing units", 0.85);
     await current.view.ready;
-    if (match === current) loading.hidden = true;
-  };
-  const hud = new Hud({
-    advance: () => match?.advance(),
-    nextReady: () => match?.nextReady(),
-    setMode: (next) => {
-      if (next === mode) return;
-      mode = next;
-      void play();
-    },
-    playOnline: () => lobby.open(),
-    newMap: () => {
-      // Seeds stay short enough to read out to someone else.
-      seed = 1 + Math.floor(Math.random() * 9999);
-      void play();
-    },
-    restart: () => void play(),
-  });
-  let models: Models | undefined;
-  const invitation = params.get("room");
-  if (invitation) lobby.open(invitation);
-  models = await loadModels();
-  photographSolarArray(models);
-
-  const resize = () => {
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    match?.view.camera.resize();
-  };
-  resize();
-  window.addEventListener("resize", resize);
-
-  window.addEventListener("keydown", (event) => {
-    if (!match || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
-    if (event.code === "Space" || event.code === "Enter") { if (!event.repeat) match.advance(); }
-    else if (event.code === "Tab") match.nextReady();
-    else if (event.code === "Escape") match.cancel();
-    else if (/^Digit[1-9]$/.test(event.code)) hud.runAction(Number(event.code.slice(5)) - 1);
-    else return;
-    event.preventDefault();
-  });
-
-  await play();
-  let last = performance.now();
-  renderer.setAnimationLoop((now) => {
-    // After a stall the match resumes where it was instead of jumping ahead. A slow computer's frames
-    // are no stall: cut short, they would play the opponent's turn in slow motion.
-    const seconds = Math.min(0.5, (now - last) / 1000);
-    last = now;
-    match!.update(seconds);
-    renderer.render(scene, match!.view.camera.camera);
-  });
-
-  // For capture and verification scripts; inert without ?verify.
-  if (params.has("verify")) Object.assign(window, { __hex: { get match() { return match; } } });
+    if (match !== current) return;
+    await loading.close();
+    if (match === current) showScreen("match");
+  } catch (error) {
+    if (round !== next) return;
+    console.error(error);
+    const again = await ask({
+      title: "The match did not load", text: "Check your connection, then try again.", cancel: "Main menu", confirm: "Try again", tone: "go",
+    });
+    if (again) void play(next);
+    else leave();
+  }
+};
+const playMap = (mode: LocalMode, seed = randomSeed()) => void play({ mode, seed });
+const newMap = () => {
+  if (round && round.mode !== "online") playMap(round.mode);
 };
 
-start().catch((error: unknown) => {
-  console.error(error);
-  loading.textContent = "The battlefield could not be loaded. Reload the page to try again.";
+const openMenu = (mode: MatchMode = "ai") => {
+  menu.open(mode);
+  round = undefined;
+  endMatch();
+  showAddress();
+  showScreen("menu");
+};
+/** Out of the match, and out of its room if it was online. */
+const leave = () => {
+  if (lobby.code) lobby.leave();
+  else openMenu(round?.mode);
+};
+
+const menu = createMenu((mode) => playMap(mode));
+const tips = createTips();
+const lobby = createLobby({
+  play: (session, rival) => void play({ mode: "online", session, rival }),
+  changed: () => match?.refresh(),
+  wait: () => {
+    menu.open("online");
+    showScreen("menu");
+  },
+  left: () => openMenu("online"),
+  codeChanged: showAddress,
 });
+const hud = new Hud({
+  endTurn: () => match?.advance(),
+  skip: () => match?.advance(),
+  nextReady: () => match?.nextReady(),
+  attack: () => match?.attack(),
+  cancel: () => match?.cancel(),
+  visit: (deed) => match?.visit(deed),
+  playAgain: () => { if (round) void play(round); },
+  newMap,
+  leave,
+});
+const matchMenu = createMatchMenu({
+  describe: () => match && round && {
+    mode: MODE_NAMES[round.mode], isOnline: round.mode === "online",
+    detail: round.mode === "online" ? `Against ${round.rival}, turn ${match.turn}` : `Map ${round.seed}, turn ${match.turn}`,
+    loss: !match.isUnderWay && round.mode !== "online" ? undefined
+      : round.mode === "online" ? `Leaving gives ${round.rival} the win.` : `Your match on turn ${match.turn} will be lost.`,
+  },
+  newMap,
+  leave,
+});
+
+const handover = requireElement<HTMLDialogElement>("#handover");
+let handedOverAt = 0;
+const handOver = (owner: number) => {
+  requireElement("#handover-title").textContent = `Player ${owner + 1}’s turn`;
+  handover.dataset.side = owner === 0 ? "you" : "foe";
+  handedOverAt = performance.now();
+  handover.showModal();
+};
+requireElement("#start-turn").addEventListener("click", () => {
+  if (performance.now() - handedOverAt > HANDOVER_PAUSE_MS) handover.close();
+});
+handover.addEventListener("cancel", (event) => event.preventDefault());
+// Chromium lets a second Escape past `cancel`.
+handover.addEventListener("keydown", (event) => { if (event.key === "Escape") event.preventDefault(); });
+
+/** Whether a panel lies over the match, which waits for it to close. The device changing hands is part of the match. */
+const isInterrupted = () => document.querySelector("dialog[open]:not(#handover)") !== null;
+
+const resize = () => {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  match?.view.camera.resize();
+};
+resize();
+window.addEventListener("resize", resize);
+
+window.addEventListener("keydown", (event) => {
+  if (!match || document.documentElement.dataset.screen !== "match") return;
+  if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
+  if (event.code === "Space" || event.code === "Enter") {
+    // Whoever walks the buttons with Tab presses the one they are on.
+    if (event.target instanceof HTMLButtonElement) return;
+    if (!event.repeat) match.advance();
+  } else if (event.code === "KeyN") match.nextReady();
+  else if (event.code === "Escape") {
+    if (!match.cancel()) matchMenu.open();
+  } else if (/^Digit[1-9]$/.test(event.code)) hud.runAction(Number(event.code.slice(5)) - 1);
+  else return;
+  event.preventDefault();
+});
+// After a click the keys belong to the match again; a button that kept the focus would take Space for itself.
+document.addEventListener("click", (event) => {
+  if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("#hud button")?.blur();
+});
+
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+  // After a stall the match resumes where it was instead of jumping ahead. A slow computer's frames
+  // are no stall: cut short, they would play the opponent's turn in slow motion.
+  const seconds = Math.min(0.5, (now - last) / 1000);
+  last = now;
+  if (!match) return;
+  if (!isInterrupted()) match.update(seconds);
+  renderer.render(scene, match.view.camera.camera);
+});
+
+// For capture and verification scripts; inert without ?verify.
+if (params.has("verify")) Object.assign(window, { __hex: { get match() { return match; } } });
+
+// A failure shows once a match needs them.
+fetchModels().catch(() => {});
+const invitation = params.get("room");
+const mode = params.get("mode") === "hotseat" ? "hotseat" : "ai";
+if (invitation) {
+  loading.open(MODE_NAMES.online, "");
+  loading.show("Joining the match", 0);
+  lobby.join(invitation);
+} else if (params.has("seed")) playMap(mode, Number(params.get("seed")) || undefined);

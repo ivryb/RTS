@@ -94,8 +94,9 @@ export class MatchView {
     this.board.setOverlay(overlay);
   }
 
-  showPath(path: readonly Hex[] | undefined) {
-    this.path.show(path, COLORS.path);
+  /** The way a piece would go, an attack it would make, or the way one of the opponent's came. */
+  showPath(path: readonly Hex[] | undefined, kind: "move" | "attack" | "came" = "move") {
+    this.path.show(path, { color: kind === "came" ? COLORS.foe : COLORS.path, isDashed: kind === "came", stopsShort: kind !== "move" });
   }
 
   /** The hex under the pointer: a piece's own if the pointer is on its model, otherwise the ground's. */
@@ -126,6 +127,13 @@ export class MatchView {
     return new THREE.Vector3(x, this.board.surface.heightAt(hex), z);
   }
 
+  /** Where a panel about a hex can stand to its left and right, clear of what is on it. */
+  besidePoints(hex: Hex) {
+    const middle = this.groundPoint(hex);
+    const reach = new THREE.Vector3(HEX_SIZE, 0, 0);
+    return [this.project(middle.clone().sub(reach)), this.project(middle.clone().add(reach))] as const;
+  }
+
   labelPoint(id: number, target: THREE.Vector3) {
     return this.pieces.get(id)?.labelPoint(target);
   }
@@ -134,13 +142,14 @@ export class MatchView {
     this.camera.focus(hexToPlane(hex, HEX_SIZE), distance);
   }
 
-  /** Eases to a player's home base and the ground of their first expansion. */
+  /** Eases to a player's home base and the ground they expand to. */
   frameHome({ map }: GameState, owner: Owner) {
     const base = hexToPlane(map.bases[owner], HEX_SIZE);
     const expansion = hexToPlane(map.expansions[owner], HEX_SIZE);
+    // A base stands at the edge of the board, so what matters lies towards the expansion.
     this.camera.frame(
-      { x: (base.x + expansion.x) / 2, z: (base.z + expansion.z) / 2 },
-      { x: Math.abs(base.x - expansion.x) / 2 + 3 * HEX_SIZE, z: Math.abs(base.z - expansion.z) / 2 + 3.3 * HEX_SIZE },
+      { x: THREE.MathUtils.lerp(base.x, expansion.x, 0.15), z: THREE.MathUtils.lerp(base.z, expansion.z, 0.15) },
+      { x: 3.2 * HEX_SIZE, z: 4.2 * HEX_SIZE },
     );
   }
 

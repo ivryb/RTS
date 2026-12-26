@@ -32,6 +32,7 @@
     "preview:capture:mountains": "bun prototypes/terrain-playground/capture-multiplayer.mjs --mountains"
   },
   "dependencies": {
+    "@dune77/game-ui": "workspace:*",
     "@dune77/multiplayer": "workspace:*",
     "@recast-navigation/wasm": "^0.43.1",
     "recast-navigation": "^0.43.1",

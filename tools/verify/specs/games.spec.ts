@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { GAME_TITLE } from "@dune77/game-ui/title";
 
 // With VERIFY_BASE_URL on `bunx wrangler dev` it checks the built site as players get it.
 const evidenceDir = "art/workbench/verify/games";
@@ -8,8 +9,9 @@ const LOAD_MS = 120_000;
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
 const GAMES = [
-  { name: "Dune77", path: "/rts/", menu: ".settings summary" },
-  { name: "Dune77 Hex", path: "/hex/", menu: undefined },
+  { name: GAME_TITLE, path: "/rts/", menu: ".settings summary" },
+  // Opens on its menu, which has the link in plain sight.
+  { name: `${GAME_TITLE} Hex`, path: "/hex/", menu: undefined },
 ];
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {

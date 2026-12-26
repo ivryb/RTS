@@ -7,10 +7,11 @@ declare global {
   }
 }
 
-/** Opens a match on the whole board. Boat takes half a second to draw it, so it is not drawn. */
+/** Opens a match on the whole board, past the tips. Boat takes half a second to draw it, so it is not drawn. */
 const open = async (page: Page, mode: "ai" | "hotseat") => {
+  await page.addInitScript(() => localStorage.setItem("hex.tips-seen", "1"));
   await page.goto(`./hex/?seed=77&mode=${mode}&verify`);
-  await page.waitForFunction(() => window.__hex && document.querySelector<HTMLElement>("#loading")!.hidden, undefined, { timeout: 120_000 });
+  await page.waitForFunction(() => window.__hex && document.documentElement.dataset.screen === "match", undefined, { timeout: 120_000 });
   await page.evaluate(() => {
     const { view } = window.__hex!.match;
     view.scene.visible = false;
@@ -21,7 +22,7 @@ const open = async (page: Page, mode: "ai" | "hotseat") => {
 
 const isSettled = (page: Page) => page.evaluate(() => window.__hex!.match.isSettled);
 const settle = (page: Page) => page.waitForFunction(() => window.__hex!.match.isSettled);
-const turn = (page: Page) => page.locator(".turn");
+const turn = (page: Page) => page.locator("#turn");
 /** Longer than the pause a turn needs before it can be ended. */
 const pause = (page: Page) => page.waitForTimeout(1100);
 
@@ -35,7 +36,8 @@ test("one press skips the rest of the enemy's turn, and no further ones end the 
   // On turn 2 an enemy squad walks several hexes. Slowed down, the press lands in the middle of it.
   await page.evaluate(() => { window.__hex!.match.view.timeline.speed = 0.25; });
   await page.click("#end-turn");
-  await expect(page.locator("#end-turn")).toHaveText("Skipplayback");
+  await expect(turn(page)).toContainText("Enemy turnMove");
+  await expect(page.locator("#end-turn")).toBeHidden();
   const enemies = () => page.evaluate(() => {
     const { session, view } = window.__hex!.match;
     return session.getSnapshot().state.pieces.filter(({ owner }) => owner === 1)
@@ -44,7 +46,7 @@ test("one press skips the rest of the enemy's turn, and no further ones end the 
   const before = await enemies();
   await expect.poll(enemies).not.toEqual(before);
   expect(await isSettled(page)).toBe(false);
-  await page.click("#end-turn");
+  await page.click("#skip");
   expect(await isSettled(page)).toBe(true);
   await expect(turn(page)).toHaveText("Your turnTurn 3");
   // Everyone stands where the match has them.
@@ -87,6 +89,15 @@ test("in hotseat a double click ends one player's turn, not both", async ({ page
   await expect(turn(page)).toHaveText("Player 2’s turnTurn 1");
   await pause(page);
   await expect(turn(page)).toHaveText("Player 2’s turnTurn 1");
+  // The device changes hands first, and the presses that ended the turn do not start the next one.
+  const handover = page.locator("#handover");
+  await expect(handover.getByRole("heading")).toHaveText("Player 2’s turn");
+  await page.click("#start-turn");
+  await expect(handover).toBeHidden();
   await page.click("#end-turn");
   await expect(turn(page)).toHaveText("Player 1’s turnTurn 2");
+  await expect(handover.getByRole("heading")).toHaveText("Player 1’s turn");
+  // Nobody gets past it by accident.
+  await page.keyboard.press("Escape");
+  await expect(handover).toBeVisible();
 });

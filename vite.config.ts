@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { GAME_TITLE } from "./packages/game-ui/src/title.ts";
 
 // The games catalog, each game, and each internal tool page; the build serves them at the same paths as the dev server.
 const pages = [
@@ -12,6 +13,7 @@ const pages = [
 ];
 
 export default defineConfig({
+  plugins: [{ name: "game-title", transformIndexHtml: (html) => html.replaceAll("%GAME_TITLE%", GAME_TITLE) }],
   optimizeDeps: { exclude: ["recast-navigation"] },
   worker: { format: "es" },
   build: { rolldownOptions: { input: pages } },

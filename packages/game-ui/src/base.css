@@ -1,0 +1,186 @@
+/* Tokens, the plain elements, and the small parts everything else is made of. */
+
+@font-face {
+  font-family: Saira;
+  src: url("../fonts/saira.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: swap;
+}
+
+:root {
+  --ink: #0b0e13;
+  --glass: rgb(11 14 19 / .8);
+  /* Over a live match, and for dialogs. */
+  --glass-thin: rgb(11 14 19 / .74);
+  --glass-deep: rgb(11 14 19 / .92);
+  --well: rgb(0 0 0 / .34);
+  --line: rgb(255 255 255 / .1);
+  --lift: rgb(255 255 255 / .07);
+  --picked: rgb(255 255 255 / .09);
+  --text: #f1f4f6;
+  --soft: #cbd3da;
+  --dim: #a5b0bb;
+
+  /* The one main action, and the one that loses something. */
+  --go: #1d8049;
+  --go-hover: #239556;
+  --stop: #b33125;
+  --stop-hover: #c73b2d;
+
+  /* These carry meaning inside a match and are never decoration. The light ones are for text. */
+  --you: #45c4cf;
+  --you-light: #6fd8e1;
+  --you-badge: #11747e;
+  --foe: #f0584a;
+  --foe-light: #ff8a7e;
+  --foe-badge: #b33125;
+  --warn: #f2b63f;
+  --gain: #6fd39a;
+
+  --edge: 24px;
+  --out: cubic-bezier(.23, 1, .32, 1);
+  --small: 12px;
+  /* Large screens get a larger interface, not a smaller share of one. */
+  --ui: 1;
+
+  color-scheme: dark;
+  background: var(--ink);
+  color: var(--text);
+  font: 500 15px/1.35 Saira, "Arial Narrow", sans-serif;
+  font-stretch: 88%;
+  font-variant-numeric: tabular-nums;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (min-width: 1536px) and (min-height: 900px) { :root { --ui: 1.2; } }
+@media (min-width: 1900px) and (min-height: 1040px) { :root { --ui: 1.35; } }
+@media (min-width: 2400px) and (min-height: 1260px) { :root { --ui: 1.6; } }
+
+*, ::before, ::after { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+h1, h2, h3, p, ul, dl, dt, dd, fieldset, legend, figure { margin: 0; padding: 0; border: 0; font: inherit; font-stretch: inherit; }
+b { font-weight: 600; }
+[hidden] { display: none !important; }
+button, input { font: inherit; font-stretch: inherit; letter-spacing: inherit; color: inherit; }
+button { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+button:disabled { cursor: default; }
+a { color: inherit; text-decoration: none; }
+img { display: block; -webkit-user-drag: none; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* The full-screen layers and the dialogs, which all grow with a large screen. */
+.screen { position: fixed; inset: 0; overflow: hidden; zoom: var(--ui); }
+dialog { zoom: var(--ui); color: inherit; border: 0; padding: 0; }
+
+.pane {
+  border-radius: 2px;
+  background: var(--glass);
+  backdrop-filter: blur(16px) saturate(.45);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.label { color: var(--dim); font-size: var(--small); font-weight: 550; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; }
+.num { font-weight: 600; font-stretch: 80%; line-height: 1; }
+.num small { margin-left: .2em; color: var(--dim); font-size: max(.72em, var(--small)); font-weight: 550; }
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+kbd {
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28);
+  font: 600 12px/18px Saira, sans-serif;
+  font-stretch: 88%;
+  text-align: center;
+  text-transform: uppercase;
+  opacity: .85;
+}
+.dots { display: flex; gap: 5px; }
+.dots i { width: 5px; height: 5px; background: var(--dim); animation: wait 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; }
+.dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes wait { 40% { background: var(--text); } 80% { background: rgb(165 176 187 / .35); } }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 2px;
+  background: var(--lift);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background-color .12s, scale .12s var(--out);
+}
+.btn.go { background: var(--go); box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); }
+.btn.stop { background: var(--stop); box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); }
+.btn.flat { background: none; box-shadow: none; color: var(--dim); }
+.btn:active:not(:disabled, [aria-disabled="true"]) { scale: .98; }
+.btn:disabled { color: rgb(165 176 187 / .6); }
+.btn.go:disabled, .btn.go[aria-disabled="true"] { background: rgb(29 128 73 / .5); color: rgb(241 244 246 / .7); }
+@media (hover: hover) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) { background: rgb(255 255 255 / .14); }
+  .btn.go:hover:not(:disabled, [aria-disabled="true"]) { background: var(--go-hover); }
+  .btn.stop:hover:not(:disabled) { background: var(--stop-hover); }
+  .btn.flat:hover:not(:disabled) { background: var(--lift); color: var(--text); }
+}
+
+.field {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+  /* Any smaller and an iPhone zooms the page in on the field. */
+  font-size: 16px;
+  font-weight: 550;
+  caret-color: var(--you);
+}
+.field::placeholder { color: var(--dim); font-weight: 500; opacity: 1; }
+.field:focus { outline: 0; box-shadow: inset 0 0 0 1px var(--text); }
+.field[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--foe); }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.enter { animation: enter .22s var(--out) both; }
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+@keyframes fade { from { opacity: 0; } }
+
+@media (max-width: 699px) {
+  :root { --edge: 16px; --small: 14px; }
+}
+@media (min-width: 700px) and (max-width: 1119px) {
+  :root { --edge: 16px; }
+}
+@media (pointer: coarse) {
+  :root { --small: 14px; }
+}
+@media (max-width: 699px), (pointer: coarse) {
+  kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enter { animation-name: fade; }
+  .btn { transition: none; }
+  .dots i { animation: none; }
+}

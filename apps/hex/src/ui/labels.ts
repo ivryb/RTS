@@ -1,14 +1,24 @@
 import * as THREE from "three";
+import { icon } from "@dune77/game-ui/icons";
 import { isUnit, maxHpOf } from "../dune77/rules";
-import type { GameState, Piece } from "../dune77/state";
+import type { GameState, Owner, Piece } from "../dune77/state";
 import type { FloatTone, MatchView } from "../dune77/view/matchView";
-import { icon } from "./icons";
 
 interface Label {
   readonly element: HTMLElement;
   readonly count: HTMLElement;
   readonly fill: HTMLElement;
   readonly loss: HTMLElement;
+  readonly hit: HTMLElement;
+}
+
+interface LabelModel {
+  readonly state: GameState;
+  /** The pieces the selected one can hit. */
+  readonly targets: ReadonlySet<number>;
+  readonly selected?: number;
+  /** What the turn before cost each piece. */
+  readonly damage: ReadonlyMap<number, number>;
 }
 
 interface Float {
@@ -22,10 +32,9 @@ export class PieceLabels {
   private readonly floats = new Set<Float>();
   private readonly point = new THREE.Vector3();
 
-  constructor(private readonly container: HTMLElement) {}
+  constructor(private readonly container: HTMLElement, private readonly sideOf: (owner: Owner) => string) {}
 
-  /** `targets` are the pieces the selected one can hit. */
-  render(state: GameState, targets: ReadonlySet<number>, selected: number | undefined) {
+  render({ state, targets, selected, damage }: LabelModel) {
     const alive = new Set(state.pieces.map(({ id }) => id));
     for (const [id, { element }] of this.labels) {
       if (alive.has(id)) continue;
@@ -33,11 +42,13 @@ export class PieceLabels {
       this.labels.delete(id);
     }
     for (const piece of state.pieces) {
-      const { element, count, fill, loss } = this.labels.get(piece.id) ?? this.create(piece);
+      const { element, count, fill, loss, hit } = this.labels.get(piece.id) ?? this.create(piece);
       const share = `${(piece.hp / maxHpOf(piece)) * 100}%`;
-      count.textContent = String(piece.count);
+      count.textContent = isUnit(piece) ? String(piece.count) : "";
+      hit.textContent = damage.has(piece.id) ? `−${damage.get(piece.id)}` : "";
       fill.style.width = share;
       loss.style.width = share;
+      element.classList.toggle("is-hurt", piece.hp < maxHpOf(piece));
       element.classList.toggle("is-target", targets.has(piece.id));
       element.classList.toggle("is-selected", piece.id === selected);
     }
@@ -73,13 +84,12 @@ export class PieceLabels {
 
   private create(piece: Piece): Label {
     const element = document.createElement("div");
-    element.className = "piece-label";
-    element.dataset.owner = String(piece.owner);
-    element.innerHTML = `<div class="tag">${icon("damage")}<b class="count"></b><span class="bar"><i class="loss"></i><i class="fill"></i></span></div>`;
+    element.className = `piece-label${isUnit(piece) ? "" : " is-building"}`;
+    element.dataset.side = this.sideOf(piece.owner);
+    element.innerHTML = `<div class="tag">${icon("attack")}<b class="count"></b><span class="health"><i class="loss"></i><i class="fill"></i></span><span class="hit"></span></div>`;
     this.container.append(element);
     const part = (name: string) => element.querySelector<HTMLElement>(name)!;
-    const label = { element, count: part(".count"), fill: part(".fill"), loss: part(".loss") };
-    label.count.hidden = !isUnit(piece);
+    const label = { element, count: part(".count"), fill: part(".fill"), loss: part(".loss"), hit: part(".hit") };
     this.labels.set(piece.id, label);
     return label;
   }
