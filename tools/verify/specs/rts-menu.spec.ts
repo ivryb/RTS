@@ -95,16 +95,23 @@ test("a match created too late does not take over what was started in the meanti
     await route.fulfill({ json: { code: "ABC234" } });
   });
   await page.goto(`./rts/?${QUERY}`);
+  await page.click("#play");
+  await inMatch(page);
+  await page.click("#open-menu");
+  await page.click("[data-item=leave]");
   await page.locator("#modes [value=online]").check();
   await page.click("#create-match");
   await page.locator("#modes [value=ai]").check();
   await page.click("#play");
-  await inMatch(page);
+  // The answer comes while the menu still waits for the player's own.
+  const question = page.getByRole("dialog", { name: "Start a new match?" });
+  await expect(question).toBeVisible();
   const response = page.waitForResponse("**/api/mp/*/rooms");
   answer();
   await (await response).finished();
   await page.waitForTimeout(500);
-  await expect(page.locator("#hud")).toBeVisible();
+  await question.getByRole("button", { name: "New match" }).click();
+  await inMatch(page);
   expect(new URL(page.url()).searchParams.has("room")).toBe(false);
 });
 

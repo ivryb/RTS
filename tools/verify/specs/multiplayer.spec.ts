@@ -53,6 +53,10 @@ const giveUp = async (page: Page) => {
 
 test("two players meet through an invite link, fight, drop out, return, and play again", async ({ browser }) => {
   const ana = await enter(browser, "");
+  // Her unfinished match against the AI has to outlast this.
+  await ana.evaluate(() => localStorage.setItem("dune77.match", JSON.stringify({
+    version: 1, match: { seed: 77, focus: { x: 0, z: 0 }, record: { tick: 2_710, commands: [], digest: 1 } },
+  })));
   await ana.locator("#modes [value=online]").check();
   await shoot(ana, "entry");
   const code = await host(ana, "Ana");
@@ -142,6 +146,7 @@ test("two players meet through an invite link, fight, drop out, return, and play
 
   await giveUp(ana);
   await expect(ana.locator("#create-match")).toBeVisible();
+  await expect(ana.locator("#last-match")).toContainText("Against AI, 04:31");
   await expect(bo.locator("#match-outcome-title")).toHaveText("Victory");
   await shoot(bo, "victory-phone");
   await bo.click("#leave-result");

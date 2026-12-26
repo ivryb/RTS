@@ -200,7 +200,7 @@ const isOnline = () => round?.mode === "online";
 const SAVE_INTERVAL_MS = 5_000;
 /** Keeps the match against the AI as it stands, or drops it once it is decided. */
 const saveMatch = () => {
-  if (loading || round?.mode !== "ai") return;
+  if (loading || round?.mode !== "ai" || visibleOutcome) return;
   const record = activeSystem()?.record;
   const { x, z } = mapCamera.focusPoint;
   if (record) savedMatch.write({ seed: round.seed, record, focus: { x, z } });
@@ -313,7 +313,7 @@ const play = (next: Round, saved?: SavedMatch) => {
     if (error instanceof OutdatedMatchError) {
       savedMatch.clear();
       const isNew = await ask({
-        title: "This match cannot go on", text: "The game has changed since you last played it.",
+        title: "This match cannot be continued", text: "The game was updated since you last played.",
         cancel: "Main menu", confirm: "New match", tone: "go",
       });
       loading = false;
@@ -412,6 +412,8 @@ const updateMatchOutcome = () => {
   const online = round?.mode === "online" ? round.session : undefined;
   const outcome = system?.matchOutcome ?? (online?.outcome?.type === "interrupted" ? "interrupted" : undefined);
   if (outcome === visibleOutcome || !outcome) return;
+  // Before the result shows: from then on, what is saved is another tab's.
+  saveMatch();
   visibleOutcome = outcome;
   // A menu left open would describe a match that is over.
   closeDialogs();

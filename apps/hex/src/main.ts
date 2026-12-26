@@ -173,7 +173,7 @@ const hud = new Hud({
   attack: () => match?.attack(),
   cancel: () => match?.cancel(),
   visit: (deed) => match?.visit(deed),
-  playAgain: () => { if (round) void play(round); },
+  playAgain: () => { if (round && round.mode !== "online") void playNew(round.mode, round.seed); },
   newMap,
   leave,
 });

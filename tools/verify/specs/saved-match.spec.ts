@@ -78,6 +78,13 @@ for (const [screen, options] of SCREENS) {
     await page.click("#play");
     await inHex(page);
     expect(await hexState(page)).toEqual(played);
+    await page.evaluate(() => { window.__hex!.match.view.scene.visible = true; });
+    await page.click("#open-menu");
+    await page.click("[data-item=new-map]");
+    await expect(question(page)).toContainText("Your match on turn 6 will be lost.");
+    await shot(page, `hex-replace-confirm-match-${screen}`);
+    await question(page).getByRole("button", { name: "Keep playing" }).click();
+    await page.evaluate(() => { window.__hex!.match.view.scene.visible = false; });
 
     await leave(page);
     await page.locator("#modes [value=hotseat]").check();
@@ -193,21 +200,41 @@ test("a saved match that the game cannot play any more is let go", async ({ page
   await page.goto("./");
   await page.evaluate(() => {
     localStorage.setItem("hex.match", '{"version":1,"match":{"mode":"ai","snap');
-    localStorage.setItem("dune77.match", JSON.stringify({
-      version: 1, match: { seed: 77, focus: { x: 0, z: 0 }, record: { tick: 30, commands: [], digest: 1 } },
-    }));
   });
   await page.goto("./hex/?verify");
   await expect(page.locator("#play")).toHaveText("Play");
   await expect(lastMatch(page)).toBeHidden();
 
-  await page.goto(`./rts/?${RTS}`);
-  await expect(lastMatch(page)).toContainText("Against AI, 00:03");
+  // Its orders lead somewhere else now, or are no longer orders at all.
+  for (const commands of [[], [{ tick: 3, command: { type: "patrol", unitIds: ["scout-drone-1"] } }]]) {
+    await page.goto("./");
+    await page.evaluate((orders) => localStorage.setItem("dune77.match", JSON.stringify({
+      version: 1, match: { seed: 77, focus: { x: 0, z: 0 }, record: { tick: 30, commands: orders, digest: 1 } },
+    })), commands);
+    await page.goto(`./rts/?${RTS}`);
+    await expect(lastMatch(page)).toContainText("Against AI, 00:03");
+    await page.click("#play");
+    const outdated = page.getByRole("dialog", { name: "This match cannot be continued" });
+    await expect(outdated).toBeVisible({ timeout: LOAD_MS });
+    await shot(page, "rts-outdated");
+    await outdated.getByRole("button", { name: "Main menu" }).click();
+    await expect(page.locator("#play")).toHaveText("Play");
+    await expect(lastMatch(page)).toBeHidden();
+  }
+});
+
+test("without storage a match is still kept for the visit, and asked about", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new Error("refused"); } }));
+  await page.goto("./hex/?verify");
   await page.click("#play");
-  const outdated = page.getByRole("dialog", { name: "This match cannot go on" });
-  await expect(outdated).toBeVisible({ timeout: LOAD_MS });
-  await shot(page, "rts-outdated");
-  await outdated.getByRole("button", { name: "Main menu" }).click();
-  await expect(page.locator("#play")).toHaveText("Play");
-  await expect(lastMatch(page)).toBeHidden();
+  await inHex(page);
+  await endHexTurns(page, 1);
+  const played = await hexState(page);
+  await page.click("#open-menu");
+  await page.click("[data-item=new-map]");
+  await question(page).getByRole("button", { name: "Keep playing" }).click();
+  await leave(page);
+  await page.click("#play");
+  await inHex(page);
+  expect(await hexState(page)).toEqual(played);
 });

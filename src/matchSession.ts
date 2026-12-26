@@ -128,6 +128,8 @@ export type LocalWorkerReply =
   /** With the commands that came since the last one. */
   | { type: "frame"; frame: MatchFrame; commands: readonly RecordedCommand[] }
   | { type: "replaying"; share: number }
+  /** The orders of the record are not orders of this game. */
+  | { type: "outdated" }
   | { type: "command-result"; result: DispatchResult };
 
 /** This many frames waiting is a second's worth: nothing draws the match, as in a hidden tab or while it loads. */
@@ -308,6 +310,7 @@ export class WorkerMatchSession implements MatchSession {
     });
     this.worker.onmessage = ({ data }: MessageEvent<LocalWorkerReply>) => {
       if (data.type === "replaying") return this.onReplay?.(data.share);
+      if (data.type === "outdated") return failReady(new OutdatedMatchError("The saved match cannot be replayed"));
       if (data.type === "frame") {
         if (record && !this.latestFrame && digestOf(data.frame) !== record.digest) {
           return failReady(new OutdatedMatchError("Replaying the saved match led elsewhere"));
