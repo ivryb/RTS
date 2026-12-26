@@ -188,8 +188,9 @@ window.addEventListener("keydown", (event) => {
   if (!match || document.documentElement.dataset.screen !== "match") return;
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
   if (event.code === "Space" || event.code === "Enter") {
-    // Whoever walks the buttons with Tab presses the one they are on.
-    if (event.target instanceof HTMLButtonElement) return;
+    // Whoever walks the buttons with Tab presses the one they are on. A closed dialog's button keeps the
+    // focus for another frame.
+    if (event.target instanceof HTMLButtonElement && event.target.checkVisibility()) return;
     match.advance();
   } else if (event.code === "KeyN") match.nextReady();
   else if (event.code === "Escape") {
@@ -198,11 +199,11 @@ window.addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
-// After a click the keys belong to the match again; a button that kept the focus would take Space for itself.
+// After a click the keys belong to the match again; a button that kept the focus would take Space for
+// itself. Before the click is handled, or a dialog it opens would hand the focus back.
 document.addEventListener("click", (event) => {
-  // Not the event's target, which a redraw may have replaced by now.
   if (event.detail > 0) document.activeElement?.closest<HTMLElement>("#hud button")?.blur();
-});
+}, true);
 
 let last = performance.now();
 renderer.setAnimationLoop((now) => {

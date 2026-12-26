@@ -222,7 +222,7 @@ export const createLobby = (events: LobbyEvents) => {
     follow();
     // A server out of reach never answers, and the loading screen has no way back.
     setTimeout(() => {
-      if (room?.client === client && client.state.status === "connecting") events.wait();
+      if (room?.client === client && !room.session && client.state.status !== "connected") events.wait();
     }, PATIENCE_MS);
   };
 
