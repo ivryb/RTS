@@ -1977,11 +1977,11 @@ export class UnitSystem {
     if (unit.destination) return this.groundMark(unit.destination, unit.attackMoveTarget ? UI_ATTACK_COLOR : UI_SELECTION_COLOR);
     if (unit.constructionTargetId) return this.orderMark({ type: "build", buildingId: unit.constructionTargetId });
     if (unit.attackGroundTarget) return this.groundMark(unit.attackGroundTarget, UI_ATTACK_COLOR);
-    if (unit.attackTargetId) return this.orderMark({ type: "attack", targetId: unit.attackTargetId });
+    if (unit.attackTargetId) return this.enemyMark(unit.attackTargetId);
     return undefined;
   }
 
-  /** Undefined for a target that is gone, which its units will pass over. */
+  /** Undefined for a target that is gone or out of sight, which its units will pass over unless it is back by then. */
   private orderMark(order: QueuedOrder): OrderMark | undefined {
     switch (order.type) {
       case "move": return this.groundMark(order.target, UI_SELECTION_COLOR);
@@ -1995,13 +1995,14 @@ export class UnitSystem {
         const site = this.currentBuildings.get(order.buildingId);
         return site && { ...this.groundMark(site.position, UI_SELECTION_COLOR), entityId: site.id };
       }
-      case "attack": {
-        const { targetId } = order;
-        const target = (this.presentations.get(targetId) ?? this.buildingById.get(targetId))?.root.position;
-        return target && (this.current.has(targetId) || this.currentBuildings.has(targetId))
-          ? { x: target.x, z: target.z, color: UI_ATTACK_COLOR, entityId: targetId } : undefined;
-      }
+      case "attack": return this.enemyMark(order.targetId);
     }
+  }
+
+  private enemyMark(targetId: string): OrderMark | undefined {
+    const target = (this.presentations.get(targetId) ?? this.buildingById.get(targetId))?.root.position;
+    return target && (this.current.has(targetId) || this.currentBuildings.has(targetId))
+      ? { x: target.x, z: target.z, color: UI_ATTACK_COLOR, entityId: targetId } : undefined;
   }
 
   private groundMark(point: SimPoint, color: number): OrderMark {

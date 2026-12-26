@@ -36,7 +36,7 @@ Ivan approved the look from a sketch of four brackets on everything. Three thing
 6. Selection of an enemy unit and building (red).
 7. Placement over a slope or rock edge.
 8. Orders: a move onto open sand, a slope and ore, an attack-move, a gather order, and a rally point on open sand, beside ore, on ore and behind a building.
-9. Queued orders: a group's moves and attack-move, and a Scout Drone's buildings and mining.
+9. Queued orders: a group's moves and attack-move, a Scout Drone's buildings and mining, and a chain over unexplored ground.
 10. A construction site just after a second Scout Drone was sent to join it.
 
 ## Padding

@@ -75,7 +75,9 @@ export class OrderChain extends THREE.Group {
   private readonly colors = new THREE.BufferAttribute(new Float32Array(MAX_DASHES * 18), 3).setUsage(THREE.DynamicDrawUsage);
   private readonly line = new THREE.Mesh(
     new THREE.BufferGeometry().setAttribute("position", this.positions).setAttribute("color", this.colors),
-    new THREE.MeshBasicMaterial({ vertexColors: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false }),
+    new THREE.MeshBasicMaterial({
+      vertexColors: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false, fog: false,
+    }),
   );
   private readonly waypoints: ReturnType<typeof createSelectionMarker>[] = [];
   private readonly color = new THREE.Color();

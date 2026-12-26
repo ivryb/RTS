@@ -298,6 +298,89 @@ test("a building goes up only on ground in sight, all of it", () => {
   expect(build(sightRange - 8)).toBe(true);
 });
 
+describe("orders queued with Shift", () => {
+  // Hornets, because these push each other off a shared spot forever.
+  const hornets = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const near = (state: { position: { x: number; z: number } } | undefined, x: number, z: number) =>
+    Math.hypot(state!.position.x / POSITION_SCALE - x, state!.position.z / POSITION_SCALE - z);
+
+  test("an attack is passed over when its target is out of sight by its turn", () => {
+    const { order, run, sees, unit: find } = match([unit("a", "ghostrunner", "me", 0, 0), unit("prey", "scout-drone", "foe", 0, 14)]);
+    order({ type: "move", unitIds: ["a"], target: toSimPoint(0, -30) });
+    expect(order({ type: "attack", unitIds: ["a"], targetId: "prey", queue: true })).toBe(true);
+    order({ type: "move", unitIds: ["a"], target: toSimPoint(-20, -30), queue: true });
+    order({ type: "move", unitIds: ["prey"], target: toSimPoint(0, 80) }, "foe");
+    while (find("a")!.queuedOrders?.length === 2) run(0.1);
+    expect(sees("prey")).toBe(false);
+    expect(find("a")).toMatchObject({ order: "move", destination: toSimPoint(-20, -30) });
+    expect(find("a")!.queuedOrders).toBeUndefined();
+    // Nor can a new one be queued against what is not in sight.
+    expect(order({ type: "attack", unitIds: ["a"], targetId: "prey", queue: true })).toBe(false);
+  });
+
+  test("a chaser looks where its prey vanished before its next order", () => {
+    const { order, run, unit: find } = match([unit("a", "ghostrunner", "me", 0, 0), unit("prey", "scout-drone", "foe", 0, 16)]);
+    order({ type: "attack", unitIds: ["a"], targetId: "prey" });
+    order({ type: "move", unitIds: ["a"], target: toSimPoint(30, 0), queue: true });
+    order({ type: "move", unitIds: ["prey"], target: toSimPoint(0, 160) }, "foe");
+    for (let tick = 0; find("a")!.order !== "attack-move" && tick < 300; tick += 1) run(0.1);
+    const { destination, queuedOrders } = find("a")!;
+    expect(destination!.z).toBeGreaterThan(16 * POSITION_SCALE);
+    expect(queuedOrders).toHaveLength(1);
+    for (let tick = 0; find("a")!.order !== "move" && tick < 600; tick += 1) run(0.1);
+    expect(near(find("a"), destination!.x / POSITION_SCALE, destination!.z / POSITION_SCALE)).toBeLessThan(2);
+    run(40);
+    expect(near(find("a"), 30, 0)).toBeLessThan(1);
+  });
+
+  test("a group finds out together that a remembered building is gone, and goes on", () => {
+    const { simulation, order, run, unit: find } = match(
+      [...hornets.map((id, index) => unit(id, "hornet", "me", index * 1.8, 0)), unit("rogue", "ghostrunner", "third", 6, 100), unit("rogue-2", "ghostrunner", "third", 9, 100)],
+      [turret("wall", "foe", 0, 15, 30)],
+    );
+    order({ type: "move", unitIds: hornets, target: toSimPoint(0, -130) });
+    order({ type: "attack", unitIds: hornets, targetId: "wall", queue: true });
+    order({ type: "move", unitIds: hornets, target: toSimPoint(40, 15), queue: true });
+    run(5);
+    order({ type: "attack-move", unitIds: ["rogue", "rogue-2"], target: toSimPoint(6, 19) }, "third");
+    while (simulation.buildingSnapshot().length && simulation.currentTick < 1_000) simulation.step();
+    order({ type: "move", unitIds: ["rogue", "rogue-2"], target: toSimPoint(6, 160) }, "third");
+    expect(simulation.viewOf("me").buildings).toMatchObject([{ id: "wall" }]);
+    const states = () => hornets.map((id) => find(id)!);
+    for (let tick = 0; states().some(({ queuedOrders }) => queuedOrders?.length === 2) && tick < 600; tick += 1) run(0.1);
+    expect(states().map(({ queuedOrders }) => queuedOrders?.length)).toEqual(hornets.map(() => 1));
+    for (let tick = 0; states().some(({ queuedOrders }) => queuedOrders) && tick < 600; tick += 1) run(0.1);
+    expect(simulation.viewOf("me").buildings).toEqual([]);
+    run(20);
+    for (const state of states()) {
+      expect(state.order).toBe("idle");
+      expect(near(state, 40, 15)).toBeLessThan(8);
+    }
+  });
+
+  test("a building is refused out of sight, and leaves the queue as it was", () => {
+    const { simulation, order, unit: find } = match([unit("scout", "scout-drone", "me", 0, 0)], [], { startingTitanium: { me: 5_000 } });
+    const build = (x: number) =>
+      order({ type: "build", unitIds: ["scout"], kind: "turret", target: toSimPoint(x, 0), rotation: 0, queue: true });
+    order({ type: "move", unitIds: ["scout"], target: toSimPoint(0, 80) });
+    expect(build(UNIT_DEFINITIONS["scout-drone"].sightRange + 10)).toBe(false);
+    expect(find("scout")!.queuedOrders).toBeUndefined();
+    expect(simulation.titaniumSnapshot()).toEqual({ me: 5_000 });
+    expect(build(12)).toBe(true);
+    expect(find("scout")!.queuedOrders).toHaveLength(1);
+  });
+
+  test("a Behemoth shelling the dark goes on after a volley, and gives away nobody it missed", () => {
+    const { order, run, sees, unit: find } = match([unit("gun", "behemoth", "me", 0, 0), unit("hidden", "behemoth", "foe", 0, 24)]);
+    expect(sees("hidden")).toBe(false);
+    order({ type: "attack-ground", unitIds: ["gun"], target: toSimPoint(0, 21.5) });
+    order({ type: "move", unitIds: ["gun"], target: toSimPoint(0, -20), queue: true });
+    for (let tick = 0; find("gun")!.order !== "move" && tick < 200; tick += 1) run(0.1);
+    expect(find("gun")).toMatchObject({ order: "move" });
+    expect(find("gun")!.queuedOrders).toBeUndefined();
+  });
+});
+
 describe("the computer opponent in the fog", () => {
   const PLAYERS = [LOCAL_PLAYER_ID, ENEMY_PLAYER_ID];
   /** The match the game opens with, on its real map. */
