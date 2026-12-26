@@ -47,6 +47,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await expect(home).toBeInViewport({ ratio: 1 });
       expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.screenshot({ path: `${evidenceDir}/${path.slice(1, 4)}-home-${viewport.width}.png`, timeout: LOAD_MS });
+      // The minifier once wrote a rule no browser reads, and only the built site lost its font.
+      await expect(home).toHaveCSS("font-family", /^Saira/);
       expect(problems).toEqual([]);
       await home.click();
       await expect(page).toHaveURL((url) => url.pathname === "/");
