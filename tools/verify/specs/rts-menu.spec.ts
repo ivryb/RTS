@@ -55,13 +55,29 @@ test("the page opens on its menu with no match behind it, and Play starts a new 
   // Restart plays the same map again, New map another.
   await page.keyboard.press("r");
   await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await expect(page.locator("#loading")).toBeVisible();
   await inMatch(page);
   expect(seedOf(page)).toBe(second);
+  // The menu's own key hints work while it is open.
+  await page.click("#open-menu");
+  await page.keyboard.press("?");
+  await expect(page.locator("#match-page")).toContainText("Destroy the enemy Command Center");
+  await page.keyboard.press("?");
+  await page.click("#open-menu");
+  await page.keyboard.press("r");
+  await page.getByRole("button", { name: "Keep playing" }).click();
+
   await page.click("#open-menu");
   await page.click("[data-item=new-map]");
   await page.getByRole("dialog", { name: "Start a new match?" }).getByRole("button", { name: "New match" }).click();
+  await expect(page.locator("#loading")).toBeVisible();
   await inMatch(page);
   expect(seedOf(page)).not.toBe(second);
+});
+
+test("an invite link without its code opens the menu", async ({ page }) => {
+  await page.goto("./rts/?room=");
+  await expect(page.locator("#play")).toBeVisible();
 });
 
 test("a setting changed in the menu holds in the match, where the same page shows it", async ({ page }) => {

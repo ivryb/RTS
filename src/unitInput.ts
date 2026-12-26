@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { sound } from "./audio";
 import { BUILDING_CATALOG } from "./buildingCatalog";
 import type { MapCamera } from "./camera";
-import { CommandStrip, trainingText, type StripStatus } from "./commandStrip";
+import { CommandStrip, trainingText, type StripNote } from "./commandStrip";
 import { ACTION_HOTKEYS, TRAIN_HOTKEYS, type ActionTargetMode, type UnitActionId } from "./unitActions";
 import type { UnitSystem } from "./unitSystem";
 import type { BuildingKind } from "./sim/units";
@@ -61,7 +61,7 @@ const ORDER_HINTS: Record<TargetMode, string> = {
   attack: "Choose an enemy or a destination",
   move: "Choose a destination",
   "attack-ground": "Choose ground to shell",
-  rally: "Choose ground, or Titanium to mine",
+  rally: "Choose ground or Titanium",
 };
 
 export const selectableEntityId = (picked?: THREE.Object3D) => {
@@ -222,7 +222,8 @@ export class UnitInput {
         ? this.canAfford(kind) ? undefined : "titanium"
         : system.trainingBlockerSelected(kind)),
       queue: commandCenter?.productionQueue ?? [],
-      status: this.status(system),
+      activity: [this.activity(system), this.selectedControlGroup()].filter(Boolean).join(" · "),
+      note: this.note(),
     });
   }
 
@@ -237,21 +238,19 @@ export class UnitInput {
     return actions;
   }
 
-  private status(system: UnitSystem): StripStatus {
+  private note(): StripNote | undefined {
     const order = this.targetMode ? ORDER_NAMES[this.targetMode]
       : this.placementKind ? BUILDING_CATALOG[this.placementKind].name
       : this.buildMenuOpen ? "Build" : undefined;
     if (this.notice) return { text: this.notice.text, order, refusal: this.notice.aboutTitanium ? "titanium" : "other" };
-    if (order) {
-      return {
-        order,
-        text: this.targetMode ? ORDER_HINTS[this.targetMode]
-          : this.buildPending ? "Giving the order"
-          : this.placementUnseen ? UNSEEN_SITE
-          : this.placementKind ? "Choose where to build it" : "Choose a building",
-      };
-    }
-    return { text: [this.activity(system), this.selectedControlGroup()].filter(Boolean).join(" · ") };
+    if (!order) return undefined;
+    return {
+      order,
+      text: this.targetMode ? ORDER_HINTS[this.targetMode]
+        : this.buildPending ? "Giving the order"
+        : this.placementUnseen ? UNSEEN_SITE
+        : this.placementKind ? "Choose where to build it" : "Choose a building",
+    };
   }
 
   /** What the selection is doing, or what it is. */

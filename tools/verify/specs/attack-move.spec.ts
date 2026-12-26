@@ -38,7 +38,7 @@ test("one attack-move sends a crowd through an enemy crowd", async ({ page }) =>
   await page.keyboard.press("a");
   // On the ground beside the crowd: a click on one of them would be an attack on that one.
   await clickWorld(page, enemy.x - 5, enemy.z + 5, { y: 0 });
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await waitForSnapshot(page, (snap) => soldiers(snap, PLAYER).every(({ order }) => order === "attack-move"));
   await shoot(page, "ordered");
 
@@ -65,7 +65,7 @@ test("a Scout trained at a Command Center rallied onto ore mines it untouched", 
     snap.buildings.find(({ id }) => id === BASE)!.rallyPoint?.depositId === ore.id);
   await page.click('[data-train-kind="scout-drone"]');
   await page.click('[data-train-kind="ghostrunner"]');
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   const known = new Set(opening.units.map(({ id }) => id));
   const recruit = (snap: MatchSnapshot, kind: string) =>
     snap.units.find((unit) => unit.kind === kind && !known.has(unit.id));

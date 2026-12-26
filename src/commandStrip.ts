@@ -13,11 +13,10 @@ import type { UnitSystem } from "./unitSystem";
 /** An order that waits for a point on the map. */
 export type ArmedOrder = ActionTargetMode | "rally" | BuildingKind;
 
-export interface StripStatus {
+/** Said above the strip: an armed order with the way to cancel it, or for a moment why something was refused. */
+export interface StripNote {
   readonly text: string;
-  /** The armed order. The text then rises above the strip, with the way to cancel beside it. */
   readonly order?: string;
-  /** Why something was refused. It rises above the strip too. */
   readonly refusal?: "titanium" | "other";
 }
 
@@ -32,7 +31,9 @@ export interface CommandStripView {
   readonly armed?: ArmedOrder;
   readonly blockerOf: (kind: BuildingKind | UnitKind) => TrainingBlocker | undefined;
   readonly queue: readonly TrainingQueueItem[];
-  readonly status: StripStatus;
+  /** What the selection is doing. */
+  readonly activity: string;
+  readonly note?: StripNote;
 }
 
 export interface CommandStripEvents {
@@ -71,7 +72,8 @@ const kindButton = (attributes: string, picture: string, name: string, key: stri
 const MARKUP = `
   <section class="summary" aria-label="Selection">
     <div id="unit-roster" class="roster"></div>
-    <div class="order"><p id="unit-status" role="status"></p>
+    <p id="unit-activity" class="activity"></p>
+    <div class="note-above" hidden><p id="unit-status" role="status"></p>
       <button type="button" class="btn" data-cancel hidden>Cancel <kbd>Esc</kbd></button></div>
   </section>
   <section class="kinds" aria-label="Build" data-offer="build">${BUILDINGS.map(({ kind, key }) =>
@@ -118,15 +120,15 @@ const cardsOf = ({ groups, buildings, deposits }: CommandStripView): Card[] => [
   ...deposits.map((): Card => ({ name: "Titanium deposit", count: 1, stats: [] })),
 ];
 
-const picture = ({ picture: source, name, count }: Card) =>
-  `${source ? `<img src="${source}" alt="${name}" />` : icon("titanium")}${count > 1 ? `<b class="num">${count}</b>` : ""}`;
+const picture = ({ picture: source, name, count }: Card, showCount = count > 1) =>
+  `${source ? `<img src="${source}" alt="${name}" />` : icon("titanium")}${showCount ? `<b class="num">${count}</b>` : ""}`;
 const healthBar = ({ health }: Card) => (health
   ? `<div class="hp" role="img" aria-label="Health ${health.now} of ${health.full}"><i style="width:${health.now / health.full * 100}%"></i></div>` : "");
 
 const rosterHtml = (cards: readonly Card[]) => {
   const [card] = cards;
   if (cards.length !== 1 || !card) {
-    return cards.map((each) => `<figure class="group" title="${each.name}">${picture(each)}${healthBar(each)}</figure>`).join("");
+    return cards.map((each) => `<figure class="group" title="${each.name}">${picture(each, true)}${healthBar(each)}</figure>`).join("");
   }
   return `<div class="pic">${picture(card)}</div>
     <div class="who"><div class="row"><b>${card.name}</b>${
@@ -141,6 +143,8 @@ const rosterHtml = (cards: readonly Card[]) => {
 export class CommandStrip {
   private readonly root: HTMLElement;
   private readonly roster: HTMLElement;
+  private readonly activity: HTMLElement;
+  private readonly note: HTMLElement;
   private readonly status: HTMLElement;
   private readonly cancel: HTMLButtonElement;
   private readonly orders: HTMLElement;
@@ -151,7 +155,7 @@ export class CommandStrip {
   private readonly actionButtons = new Map<UnitActionId, HTMLButtonElement>();
   private readonly kindButtons = new Map<BuildingKind | UnitKind, HTMLButtonElement>();
   private rosterMarkup = "";
-  private slots: { id: string; button: HTMLButtonElement; label: HTMLElement }[] = [];
+  private slots: { id: string; button: HTMLButtonElement }[] = [];
 
   constructor(root: HTMLElement, private readonly events: CommandStripEvents) {
     this.root = root;
@@ -162,6 +166,8 @@ export class CommandStrip {
       return element;
     };
     this.roster = requireElement("#unit-roster", root);
+    this.activity = requireElement("#unit-activity", root);
+    this.note = requireElement(".note-above", root);
     this.status = requireElement("#unit-status", root);
     this.orders = requireElement(".orders", root);
     this.queue = requireElement("#production-queue", root);
@@ -193,7 +199,8 @@ export class CommandStrip {
     if (markup !== this.rosterMarkup) this.roster.innerHTML = this.rosterMarkup = markup;
     this.renderOrders(view);
     this.renderQueue(view.queue);
-    this.renderStatus(view.status);
+    if (this.activity.textContent !== view.activity) this.activity.textContent = this.activity.title = view.activity;
+    this.renderNote(view.note);
     const stats = cards.length === 1 ? cards[0]!.stats : [];
     this.stats.hidden = stats.length === 0;
     this.stats.innerHTML = stats.map(([label, value]) =>
@@ -230,28 +237,30 @@ export class CommandStrip {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "production-slot";
-        button.innerHTML = `<img src="${UNIT_CATALOG[kind].picture}" alt="" /><b class="num"></b>`;
+        button.innerHTML = `<img src="${UNIT_CATALOG[kind].picture}" alt="" />${icon("close")}`;
         button.setAttribute("aria-label", `Cancel ${UNIT_CATALOG[kind].name}`);
         button.title = `Cancel ${UNIT_CATALOG[kind].name} · ${UNIT_DEFINITIONS[kind].titaniumCost} Titanium back`;
         button.addEventListener("click", () => this.events.cancelTraining(id));
-        return { id, button, label: button.querySelector("b")! };
+        return { id, button };
       });
       this.queue.replaceChildren(...this.slots.map(({ button }) => button));
     }
     for (const [index, { progressTicks, totalTicks }] of queue.entries()) {
-      const { button, label } = this.slots[index]!;
-      button.style.setProperty("--progress", `${Math.round(progressTicks / totalTicks * 100)}%`);
-      label.textContent = index === 0 ? "" : String(index + 1);
+      this.slots[index]!.button.style.setProperty("--progress", `${Math.round(progressTicks / totalTicks * 100)}%`);
     }
   }
 
-  private renderStatus({ text, order, refusal }: StripStatus) {
-    this.status.replaceChildren(...(order ? [Object.assign(document.createElement("b"), { textContent: order }), " "] : []), text);
-    this.status.title = text;
-    this.status.classList.toggle("is-refusal", refusal !== undefined);
-    this.status.classList.toggle("is-shortfall", refusal === "titanium");
-    this.status.parentElement!.classList.toggle("is-raised", Boolean(order || refusal));
-    this.cancel.hidden = !order;
+  private renderNote(note?: StripNote) {
+    this.note.hidden = !note;
+    this.cancel.hidden = !note?.order;
+    this.status.classList.toggle("is-refusal", note?.refusal !== undefined);
+    this.status.classList.toggle("is-shortfall", note?.refusal === "titanium");
+    // A refusal says what it is about, so the order is not named before it.
+    const name = note && !note.refusal ? note.order : undefined;
+    const text = note?.text ?? "";
+    // Written only when it changes, or a screen reader would hear it again on every tick.
+    if (this.status.textContent === [name, text].filter(Boolean).join(" ")) return;
+    this.status.replaceChildren(...(name ? [Object.assign(document.createElement("b"), { textContent: name }), " "] : []), text);
   }
 }
 

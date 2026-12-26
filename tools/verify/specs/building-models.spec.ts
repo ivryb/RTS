@@ -42,7 +42,7 @@ const focusOn = async (page: Page, x: number, z: number) => {
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1_000);
   }
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await page.waitForTimeout(1_000);
 };
 
@@ -110,15 +110,14 @@ test("buildings look the same in every presentation state", async ({ page }) => 
   await zoom(page, 6);
   await focusOn(page, home.x, home.z);
   await clickEntity(page, home.id);
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await shot(page, "6-command-center-close");
   await focusOn(page, enemy.x, enemy.z);
   await shot(page, "7-enemy-base-close");
 
   // A restart frees the first match's shared models and loads them again for the next one.
-  // The first press asks, the second confirms.
   await page.keyboard.press("KeyR");
-  await page.keyboard.press("KeyR");
+  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
   await page.waitForTimeout(2_000);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.__dune77!.ready());

@@ -27,7 +27,6 @@ export const createMenu = (pages: Pages, play: () => void) => {
   showMode();
 
   return {
-    showPage,
     /** Back to the front page, with the mode last played still chosen. */
     open(mode: MatchMode) {
       requireElement<HTMLInputElement>(`[value="${mode}"]`, modes).checked = true;

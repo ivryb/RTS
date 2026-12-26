@@ -39,7 +39,7 @@ test("sending a second Scout Drone to a construction site marks the site", async
   await page.waitForTimeout(1_000);
   await shoot("1-before-click");
   await clickWorld(page, site.x, site.z, { y: 1, button: "right" });
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await shoot("2-just-clicked");
   const joined = await waitForSnapshot(page, (snap) =>
     snap.units.find((unit) => unit.id === second.id)?.constructionTargetId === site.id);

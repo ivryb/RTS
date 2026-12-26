@@ -118,7 +118,7 @@ test("control groups are set, recalled and centred; a double click takes every u
   await openGame(page);
   await dragSelectUnits(page, RUNNERS);
   await page.keyboard.press("Control+Digit1");
-  await expect(page.locator("#unit-status")).toHaveText("Group 1");
+  await expect(page.locator("#unit-activity")).toHaveText("Group 1");
   await page.screenshot({ path: `${evidenceDir}/control-group.jpg`, type: "jpeg", quality: 90 });
   await clickEntity(page, HOME);
   await page.keyboard.press("Control+Digit2");

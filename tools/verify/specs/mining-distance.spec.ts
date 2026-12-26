@@ -34,7 +34,7 @@ test("a crew of Scout Drones mines close to the rock", async ({ page }) => {
     if (await waitForSnapshot(page, (snap) => crew(snap).every((unit) => unit.order === "gather"), 4_000)
       .then(() => true, () => false)) break;
   }
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
 
   const working = (snap: MatchSnapshot) =>
     crew(snap).every((unit) => unit.miningLaser && unit.cargoTitanium <= 6);

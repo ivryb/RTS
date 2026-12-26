@@ -11,8 +11,11 @@ test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 // A match left open keeps drawing in software and starves the page that the next test loads.
 test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
 
-const shoot = (page: Page, name: string) =>
-  page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
+const shoot = async (page: Page, name: string) => {
+  // A panel fades in, which takes a few of Boat's slow frames.
+  await page.waitForTimeout(1_000);
+  await page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
+};
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -120,7 +123,8 @@ test("two players meet through an invite link, fight, drop out, return, and play
   await giveUp(bo);
   await expect(ana.locator("#match-outcome-title")).toHaveText("Victory");
   await expect(ana.locator("#match-outcome-detail")).toHaveText("Bo left the match");
-  await expect(ana.locator("#rematch-status")).toHaveText("Bo has left");
+  await expect(ana.locator("#rematch-status")).toHaveText("Bo is not here for a rematch");
+  await expect(ana.locator("#rematch")).toBeHidden();
   await expect(ana.locator("#match-stats div")).toHaveCount(5);
   await shoot(ana, "victory");
   // The one who gave up is back in the menu, with no match they did not ask for.
@@ -200,7 +204,7 @@ test("a guest who hosts only while the host is away does not start the match", a
   const bo = await enter(browser, `room=${code}`, PHONE, "Bo");
   await expect(ana.locator("#start-match")).toBeEnabled();
   await ana.goto("about:blank");
-  await expect(bo.locator("#room-status")).toHaveText("Ana is away.", { timeout: 30_000 });
+  await expect(bo.locator("#room-status")).toHaveText("Ana is away. The match can start once they return.", { timeout: 30_000 });
   await expect(bo.locator("#start-match")).toBeDisabled();
   await shoot(bo, "host-away");
   await ana.goto(`./rts/?verify=1&render=light&room=${code}`);

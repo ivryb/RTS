@@ -10,8 +10,11 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
 // The stills show the game as players see it, so these open the full render.
-const shoot = (page: Page, name: string) =>
-  page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
+const shoot = async (page: Page, name: string) => {
+  // A panel fades in, which takes a few of Boat's slow frames.
+  await page.waitForTimeout(1_000);
+  await page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
+};
 const titanium = (page: Page) => page.locator("#titanium-count");
 const stat = (page: Page, label: string) =>
   page.locator("#match-stats div", { hasText: label }).locator("dd");
@@ -31,7 +34,7 @@ test("units and buildings show their price, take it, give it back, and say what 
   await page.keyboard.press("v");
   await expect(page.locator("#unit-status")).toHaveText("Behemoth needs 300 more Titanium");
   await shoot(page, "command-center-shortfall");
-  await expect(page.locator("#unit-status")).not.toContainText("needs", { timeout: 15_000 });
+  await expect(page.locator("#unit-status")).toBeHidden({ timeout: 15_000 });
   await page.locator(".production-slot").first().click();
   await expect(titanium(page)).toHaveText("250");
 
