@@ -124,6 +124,10 @@ const playTurn = async (page: Page, state: GameState, choose: (state: GameState)
 test("two players meet through an invite link, take turns, drop out, return, finish, and play again", async ({ browser }) => {
   const errors: string[] = [];
   const ana = await enter(browser, "", DESKTOP, errors);
+  // Her unfinished match on this device has to outlast this.
+  await ana.evaluate((state) => localStorage.setItem("hex.match", JSON.stringify({
+    version: 1, match: { mode: "hotseat", snapshot: { version: 9, state } },
+  })), { ...hexSkirmish.create({ seed: 77 }), turn: 8 });
   await openLobby(ana);
   await shootMenu(ana, "entry-desktop");
   await ana.locator("#player-name").pressSequentially("Ana");
@@ -275,6 +279,7 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await expect(bo.locator("#rematch")).toBeHidden();
   await shoot(bo, "opponent-left-phone");
   await expect(ana.locator("#create-match")).toBeVisible();
+  await expect(ana.locator("#last-match")).toContainText("Two players, turn 8");
   expect(new URL(ana.url()).searchParams.has("room")).toBe(false);
   // The match is decided, so leaving it costs nothing and nobody asks.
   await bo.keyboard.press("Escape");

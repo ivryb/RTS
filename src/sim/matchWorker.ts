@@ -74,11 +74,17 @@ scope.onmessage = async ({ data }) => {
     const { record } = data;
     if (!record) return publishFrame();
     let reportedAt = performance.now();
-    replay(simulation, playerId, record, (tick) => {
-      if (performance.now() - reportedAt < 100) return;
-      reportedAt = performance.now();
-      scope.postMessage({ type: "replaying", share: tick / record.tick });
-    });
+    try {
+      replay(simulation, playerId, record, (tick) => {
+        if (performance.now() - reportedAt < 100) return;
+        reportedAt = performance.now();
+        scope.postMessage({ type: "replaying", share: tick / record.tick });
+      });
+    } catch (error) {
+      console.error(error);
+      scope.postMessage({ type: "outdated" });
+      return;
+    }
     // The page has not watched the match so far, so it has to be told where the player has been.
     publishFrame({ explored: simulation.exploredBy(playerId) });
     return;

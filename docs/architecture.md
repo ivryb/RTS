@@ -58,7 +58,7 @@ The browser keeps the one unfinished match against the AI (`src/savedMatch.ts`, 
 
 What is kept is the seed and every command with its tick, refused ones included, because even those spend planning time. `src/sim/matchRecord.ts` replays them in `matchWorker` on a simulation set up the same way, which gives the same match as long as `src/sim/` stays deterministic: never read the clock or `Math.random` there. A minute of play takes about a sixth of a second to replay.
 
-The record also has a digest of what the player saw. After a change to the rules or the map generator the replay comes to another digest, and the player is told that the match cannot go on. So such a change needs no version bump, but it ends saved matches.
+The record also has a digest of what the player saw. After a change to the rules, the orders or the map generator the replay comes to another digest or fails, and the player is told that the match cannot go on. So such a change needs no version bump, but it ends saved matches.
 
 ## Terrain
 

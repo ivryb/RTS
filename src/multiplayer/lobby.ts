@@ -227,7 +227,7 @@ export const createLobby = (events: LobbyEvents) => {
     try {
       const code = await requestRoom();
       // The player may have started something else in the meantime.
-      if (document.documentElement.dataset.screen === "menu") join(code);
+      if (createButton.checkVisibility()) join(code);
     } catch (cause) {
       console.error(cause);
       showError("The server could not open a match. Check your connection, then try again.");

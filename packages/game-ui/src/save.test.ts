@@ -30,9 +30,22 @@ for (const [name, text] of [
   });
 }
 
-test("goes without when the browser refuses storage", () => {
+test("keeps the match for the visit when the browser refuses storage", () => {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("refused"); } });
-  save.write({ turn: 3 });
   expect(save.read()).toBeUndefined();
+  save.write({ turn: 3 });
+  expect(save.read()).toEqual({ turn: 3 });
   save.clear();
+  expect(save.read()).toBeUndefined();
+});
+
+test("goes on from the latest, not from the last that fitted", () => {
+  save.write({ turn: 3 });
+  const { setItem } = storage;
+  storage.setItem = () => { throw new Error("full"); };
+  save.write({ turn: 4 });
+  expect(save.read()).toEqual({ turn: 4 });
+  storage.setItem = setItem;
+  save.write({ turn: 5 });
+  expect(save.read()).toEqual({ turn: 5 });
 });
