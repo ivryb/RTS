@@ -16,7 +16,7 @@ const MOUSE: readonly Key[] = [
   ["Move, attack, mine, rally", "Right-click"],
   ["Attack, move, stop", "A", "M", "S"],
   ["Attack ground", "G"],
-  ["Build Turret, Command Center", "B then T", "C"],
+  ["Build Turret, Command Center", "B then T", "B then C"],
   ["Train", "Z", "X", "C", "V"],
   ["Set, recall a group", "Ctrl 1–9", "1–9"],
   ["Move the view", "Arrows", "Edge", "Middle drag"],

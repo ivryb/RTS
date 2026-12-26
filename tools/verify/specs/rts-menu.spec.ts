@@ -45,7 +45,7 @@ test("the page opens on its menu with no match behind it, and Play starts a new 
   await question.getByRole("button", { name: "Leave match" }).click();
   await expect(page.locator("#play")).toBeVisible();
   expect(await snapshot(page)).toBeNull();
-  expect(new URL(page.url()).search).toBe("");
+  expect(new URL(page.url()).searchParams.has("seed")).toBe(false);
 
   await page.click("#play");
   await inMatch(page);

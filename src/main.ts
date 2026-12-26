@@ -76,7 +76,7 @@ groundTint.value = `#${new THREE.Color(groundStyle.tint).getHexString(
 )}`;
 groundTintValue.value = groundTint.value;
 
-// Read before the match loads: that rewrites the URL and drops the rest.
+// Read before a match opens: that rewrites `seed` and `room`.
 const params = new URLSearchParams(location.search);
 const verifyEnabled = params.has("verify");
 // Behavioral verify specs add render=light: Boat has no GPU, and shadows, rocks, vegetation
@@ -183,8 +183,12 @@ groundTint.addEventListener("input", updateGroundStyle);
 const showScreen = (screen: "menu" | "loading" | "match") => { document.documentElement.dataset.screen = screen; };
 /** Reloading the page, or opening a copied address, comes back to the same map or online match. */
 const showAddress = () => {
-  const query = new URLSearchParams(lobby.code ? { room: lobby.code } : round?.mode === "ai" ? { seed: String(round.seed) } : {});
-  if (developer) query.set("dev", "1");
+  // The rest of the address stays, such as `dev` and what a verify script asks for.
+  const query = new URLSearchParams(location.search);
+  query.delete("room");
+  query.delete("seed");
+  if (lobby.code) query.set("room", lobby.code);
+  else if (round?.mode === "ai") query.set("seed", String(round.seed));
   history.replaceState(null, "", `${location.pathname}${query.size > 0 ? `?${query}` : ""}`);
 };
 const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
