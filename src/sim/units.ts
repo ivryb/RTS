@@ -85,7 +85,8 @@ export type UnitOrder = "idle" | "move" | "attack-move" | "attack" | "attack-gro
 export type QueuedOrder =
   /** `slot` is the unit's own place in the formation around the target. */
   | { type: "move" | "attack-move"; target: SimPoint; slot: SimPoint }
-  | { type: "attack"; targetId: string }
+  /** Here `slot` is for a building that turns out to be gone: the unit then looks for it there. */
+  | { type: "attack"; targetId: string; slot: SimPoint }
   | { type: "attack-ground"; target: SimPoint }
   | { type: "gather"; depositId: string }
   /** The site is placed and paid for when the order is given, so it may be gone by its turn. */
@@ -1229,7 +1230,7 @@ export class LocalUnitSimulation implements GameSimulation {
         const path = site?.lifecycle === "constructing" && this.planConstructionPath(unit, site);
         if (path) this.sendToBuild(unit, site, path);
       } else {
-        const command = { ...next, unitIds: [unit.id] };
+        const command = this.withoutHindsight(unit.ownerId, { ...next, unitIds: [unit.id] });
         this.giveOrder(command, [unit], "slot" in next ? [next.slot] : []);
       }
     }
@@ -1564,18 +1565,18 @@ export class LocalUnitSimulation implements GameSimulation {
   private enqueueOrder(command: UnitOrderPlan["command"], units: readonly UnitState[]) {
     switch (command.type) {
       case "move":
-      case "attack-move": {
+      case "attack-move":
+      case "attack": {
+        const target = command.type === "attack" ? this.directTarget(command.targetId)!.position : command.target;
         // They line up as they will come from where their other orders take them, not from where they are.
-        const slots = formationTargets(command.target, units.map((unit) => {
+        const slots = formationTargets(target, units.map((unit) => {
           const last = unit.queuedOrders?.filter((order) => "slot" in order).at(-1);
           return { ...unit, position: last?.slot ?? reservedPosition(unit) };
         }));
-        return this.enqueue(units, (index) => ({
-          type: command.type, target: { ...command.target }, slot: slots[index]!,
-        }));
+        return this.enqueue(units, (index) => command.type === "attack"
+          ? { type: command.type, targetId: command.targetId, slot: slots[index]! }
+          : { type: command.type, target: { ...target }, slot: slots[index]! });
       }
-      case "attack":
-        return this.enqueue(units, () => ({ type: "attack", targetId: command.targetId }));
       case "attack-ground":
         return this.enqueue(units, () => ({ type: "attack-ground", target: { ...command.target } }));
     }
@@ -1832,11 +1833,11 @@ export class LocalUnitSimulation implements GameSimulation {
   }
 
   /** The player cannot know that a building they remember is gone, so its attackers go there and find out. */
-  private withoutHindsight(playerId: string, order: PlayerCommand): PlayerCommand {
+  private withoutHindsight<T extends PlayerCommand>(playerId: string, order: T): T | AttackMoveCommand {
     if (order.type !== "attack" || this.directTarget(order.targetId)) return order;
-    const { targetId, ...rest } = order;
-    const memory = this.knowledge.get(playerId)?.memoryOf(targetId);
-    return memory ? { ...rest, type: "attack-move", target: { ...memory.position } } : order;
+    const { commandId, unitIds, queue } = order;
+    const memory = this.knowledge.get(playerId)?.memoryOf(order.targetId);
+    return memory ? { type: "attack-move", commandId, unitIds, queue, target: { ...memory.position } } : order;
   }
 
   /** The same for a unit whose target was destroyed unseen while it was on its way. */
@@ -1855,6 +1856,7 @@ export class LocalUnitSimulation implements GameSimulation {
     const spots = formationTargets(position, group);
     for (const [index, member] of group.entries()) {
       member.attackMoveTarget = spots[index]!;
+      member.destination = { ...position };
       this.advance(member);
       if (member.attackMoveTarget && !member.moving && !this.planningBudgetSpent) {
         // Its own spot lies in rock.

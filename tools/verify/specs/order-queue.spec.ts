@@ -97,3 +97,23 @@ test("a Scout Drone builds two Turrets and then mines", async ({ page }) => {
   expect((await snapshot(page)).buildings.filter(({ kind }) => kind === "turret").map(({ lifecycle }) => lifecycle))
     .toEqual(["active", "active"]);
 });
+
+test("the chain stays readable over ground nobody has explored", async ({ page }) => {
+  mkdirSync(evidenceDir, { recursive: true });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await openGame(page, 77, { render: "full", fog: true });
+  const { units, buildings: [base] } = await snapshot(page);
+  const scout = units.find((unit) => unit.kind === "scout-drone")!.id;
+  await clickEntity(page, scout);
+  // Open ground past what the base and the Scout Drone see.
+  const at = (metres: number, degrees: number) => ({
+    x: base!.x + Math.cos(degrees * Math.PI / 180) * metres, z: base!.z + Math.sin(degrees * Math.PI / 180) * metres,
+  });
+  const middle = at(46, 100);
+  await look(page, middle.x, middle.z);
+  await page.keyboard.down("Shift");
+  for (const { x, z } of [at(40, 100), at(48, 80), at(56, 100), at(48, 120)]) await clickWorld(page, x, z, { y: 0, button: "right" });
+  await page.keyboard.up("Shift");
+  await waitForSnapshot(page, (snap) => (snap.units.find(({ id }) => id === scout)?.queuedOrders?.length ?? 0) >= 2);
+  await shoot(page, "5-chain-into-the-dark");
+});

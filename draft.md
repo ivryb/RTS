@@ -101,7 +101,7 @@ Starting bases and expansions have deposits with nearby clear ground for Command
 ### Current controls and presentation
 
 - Left click or drag to select. Shift adds to the selection.
-- Shift with an order queues it behind the ones before it: moving, attack-moving, attacking, mining, placing a building or joining a construction site. While Shift is held, an armed order or building stays armed. Any order without Shift, and Stop, replaces the queue. A queued building is placed and paid for at once. A miner with something queued delivers the load it is on first, and a Behemoth goes on once it has fired and no enemy is left in the area it shells. An attacker that finds no way to its target for ten seconds goes on too, unless others of its side are striking it.
+- Shift with an order queues it behind the ones before it: moving, attack-moving, attacking, mining, placing a building or joining a construction site. While Shift is held, an armed order or building stays armed. Any order without Shift, and Stop, replaces the queue. A queued building is placed and paid for at once. A miner with something queued delivers the load it is on first, and a Behemoth goes on once it has fired and no enemy is left in the area it shells. An attacker that finds no way to its target for ten seconds goes on too, unless others of its side are striking it. An attack is passed over if its target is out of sight by its turn; at a building the player remembers, the units go and look.
 - Right click moves, attacks, harvests ore, resumes construction, or sets a selected Command Center's rally point. On a touch screen a tap does the same while units are selected.
 - Attack on the ground is an attack-move, and on an enemy an attack on that enemy alone. `G` shells a spot with Behemoths.
 - Move, attack-move and rally orders also work on the minimap.
@@ -169,7 +169,7 @@ Fog of war is central to the match. Ground is unexplored, explored or in sight, 
 - Enemy buildings stay as last seen until their place is in sight again. They can be attacked from memory; if the building is gone by then, the attackers advance to where it stood.
 - Titanium Deposits show once found, with the amount last seen.
 - A shooter that fires at something a player owns or sees shows to them for three seconds, wherever it stands. On ground never explored its model stays dark, and its marker on the minimap gives it away.
-- Units that lose an enemy in the fog go to where it vanished, and stop there or carry on with their attack-move.
+- Units that lose an enemy in the fog go to where it vanished, and stop there or carry on with their attack-move or the next queued order.
 - A Scout Drone may start construction only on valid ground that is entirely in sight.
 - Finished buildings continue to operate after local vision is lost.
 - An opponent's stockpile stays secret. When the match ends, the fog lifts for everyone.
