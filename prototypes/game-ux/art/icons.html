@@ -1,0 +1,14 @@
+<!doctype html><body style="margin:0;background:transparent"><script type="module">
+import * as THREE from "three"; import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"; import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(900, 600); r.setClearColor(0, 0); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25; document.body.append(r.domElement);
+window.shot = async (kind, yaw, pitch) => {
+  const s = new THREE.Scene(); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), .04).texture; s.environmentIntensity = .55;
+  const g = (await new GLTFLoader().loadAsync(`/assets/models/${kind}.glb`)); const m = g.scene; s.add(m);
+  if (g.animations.length) { const mix = new THREE.AnimationMixer(m); const clip = g.animations.find(a=>/idle/i.test(a.name)) ?? g.animations[0]; mix.clipAction(clip).play(); mix.setTime(.4); }
+  m.rotation.y = yaw; m.updateMatrixWorld(true); m.traverse(o=>{ if (o.isMesh) o.frustumCulled=false; });
+  const key = new THREE.DirectionalLight(0xffffff, 3.2); key.position.set(-3, 5, 4); const rim = new THREE.DirectionalLight(0xcfe3ff, 2.4); rim.position.set(4, 3, -4); s.add(key, rim);
+  const cam = new THREE.OrthographicCamera(-1,1,1,-1,-100,100); cam.position.set(0, Math.sin(pitch), Math.cos(pitch)); cam.lookAt(0,0,0); cam.updateMatrixWorld(true);
+  const b = new THREE.Box3(), v = new THREE.Vector3(); m.traverse(o=>{ if(!o.isMesh) return; const p=o.geometry.attributes.position; for(let i=0;i<p.count;i+=3){ o.getVertexPosition(i,v); v.applyMatrix4(o.matrixWorld).applyMatrix4(cam.matrixWorldInverse); b.expandByPoint(v);} });
+  const c=b.getCenter(new THREE.Vector3()), z=b.getSize(new THREE.Vector3()), h=Math.max(z.y, z.x/1.5)*.52; cam.left=c.x-h*1.5; cam.right=c.x+h*1.5; cam.top=c.y+h; cam.bottom=c.y-h; cam.updateProjectionMatrix(); r.render(s, cam); return [g.animations.map(a=>a.name).join(), z.x, z.y];
+}; window.ready = true;
+</script>

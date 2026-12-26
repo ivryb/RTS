@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smoked glass</title>
+<style>
+  @font-face { font-family: Saira; src: url(fonts/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; }
+  :root {
+    --glass: rgb(11 14 19 / .8); --hud: rgb(11 14 19 / .74); --deep: rgb(11 14 19 / .92); --line: rgb(255 255 255 / .1); --line-2: rgb(255 255 255 / .2); --lift: rgb(255 255 255 / .07);
+    --text: #F1F4F6; --dim: #A5B0BB; --you: #45C4CF; --foe: #F0584A; --warn: #F2B63F; --go: #1D8049; --go-hi: #239556; --ink: #0B0E13;
+    --edge: 24px; --out: cubic-bezier(.23, 1, .32, 1);
+    color-scheme: dark; background: #0B0E13; color: var(--text); font: 500 15px/1.35 Saira, sans-serif; font-stretch: 88%; font-variant-numeric: tabular-nums;
+  }
+  h1, h2, h3, p, dl, dd, dt { margin: 0; font: inherit; font-stretch: inherit; } button { border: 0; padding: 0; background: none; text-align: left; user-select: none; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .screen { zoom: var(--ui, 1); }
+  /* The sketch's own controls keep out of the design. */
+  .live .screen { bottom: calc(34px / var(--ui, 1)); } #review { left: 0 !important; right: 0; bottom: 0 !important; transform: none !important; height: 34px; border-radius: 0 !important; box-shadow: none !important; opacity: 1 !important; justify-content: center; align-items: center; background: #000 !important; color: #C9D0D6 !important; } #review option { color: #000; background: #fff; } #review button { padding: 2px 10px; border-radius: 2px; background: rgb(255 255 255 / .14); }
+  #phone { position: fixed; inset: 0 0 34px; z-index: 50; display: grid; place-items: center; background: #050709; } #phone iframe { width: 390px; height: min(844px, 100%); border: 0; }
+
+  /* The material: one smoked pane, one hairline. */
+  .pane { background: var(--glass); backdrop-filter: blur(16px) saturate(.45); box-shadow: inset 0 0 0 1px var(--line); border-radius: 2px; }
+  .label { font-size: 12px; font-weight: 550; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); line-height: 1.2; }
+  .num { font-weight: 600; font-stretch: 80%; line-height: 1; } .num small { font-size: .72em; font-weight: 550; color: var(--dim); margin-left: .2em; }
+  .icon { width: 18px; height: 18px; stroke-width: 1.6; stroke-linecap: square; stroke-linejoin: miter; }
+  kbd { font: 600 12px/18px Saira; font-stretch: 88%; min-width: 20px; padding: 0 5px; text-align: center; border-radius: 2px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); color: inherit; opacity: .85; text-transform: uppercase; }
+
+  .btn { height: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-radius: 2px; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; background: var(--lift); box-shadow: inset 0 0 0 1px var(--line); transition: background-color .12s, scale .12s var(--out); }
+  .btn.go { background: var(--go); box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); } .btn.stop { background: #B33125; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); } .btn.flat { background: none; box-shadow: none; color: var(--dim); }
+  .btn:active { scale: .98; }
+  @media (hover: hover) { .btn:hover { background: rgb(255 255 255 / .14); } .btn.go:hover { background: var(--go-hi); } .btn.stop:hover { background: #C73B2D; } .btn.flat:hover { color: var(--text); background: var(--lift); } }
+  .field { height: 44px; width: 100%; min-width: 0; padding: 0 14px; border: 0; border-radius: 2px; background: rgb(0 0 0 / .34); box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; font-weight: 550; caret-color: var(--you); }
+  .field::placeholder { color: var(--dim); opacity: 1; font-weight: 500; } .field:focus { outline: 0; box-shadow: inset 0 0 0 1px var(--text); } .field[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--foe); }
+
+  /* The scene and what is laid over it */
+  .world { zoom: calc(1 / var(--ui, 1)); transition: transform .5s var(--out); } .scrim { position: absolute; inset: 0; pointer-events: none; }
+  [data-view=menu] .scrim { background: linear-gradient(rgb(11 14 19 / .5), transparent 24%), linear-gradient(90deg, rgb(11 14 19 / .5), transparent 46%), linear-gradient(0deg, rgb(11 14 19 / .4), transparent 30%); }
+  [data-view=load] .scrim { background: linear-gradient(rgb(11 14 19 / .4), transparent 20%), linear-gradient(0deg, rgb(11 14 19 / .92), rgb(11 14 19 / .5) 22%, transparent 46%), radial-gradient(ellipse at 50% 45%, transparent 52%, rgb(11 14 19 / .5)); }
+  [data-view=cover] .scrim { background: rgb(11 14 19 / .58); } [data-view=cover] .world > img { filter: saturate(.7); }
+  [data-view=play] .scrim { background: linear-gradient(rgb(11 14 19 / .26), transparent 14%), linear-gradient(0deg, rgb(11 14 19 / .3), transparent 18%); }
+  [data-view=end] .scrim { background: linear-gradient(0deg, rgb(11 14 19 / .72), transparent 60%); }
+  [data-screen=defeat] .world > img { filter: saturate(.4) brightness(.82); } [data-game=hex][data-screen=defeat] .world > img { transform: scaleX(-1); }
+
+  [data-view=read] .world > img { filter: blur(6px) brightness(.55) saturate(.6); transform: scale(1.04); }
+  @media (min-width: 700px) { [data-view=menu] .world > img { transform: scale(1.07) translateX(3%); } }
+
+  /* Navigation */
+  .nav { position: absolute; inset: 0 0 auto; height: 56px; display: flex; align-items: stretch; padding: 0 12px 0 var(--edge); border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 650; font-stretch: 80%; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .brand svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+  .tabs { display: flex; margin-left: 36px; } .tab { position: relative; padding: 0 18px; font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); white-space: nowrap; transition: color .12s, background-color .12s; }
+  .tab[aria-current] { color: var(--text); background: var(--lift); } .tab[aria-current]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--text); }
+  @media (hover: hover) { .tab:hover, .tool:hover { color: var(--text); background: var(--lift); } }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 4px; } .tool { width: 40px; height: 40px; display: grid; place-items: center; color: var(--dim); border-radius: 2px; }
+
+  /* Play */
+  .side { position: absolute; left: var(--edge); bottom: var(--edge); width: 384px; }
+  .mode { position: relative; width: 100%; height: 76px; display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 16px; padding: 8px 12px; box-shadow: inset 0 -1px 0 var(--line); transition: background-color .12s; }
+  .mode img { width: 104px; height: 60px; object-fit: cover; border-radius: 1px; filter: saturate(.75) brightness(.72); transition: filter .15s; }
+  .mode b { display: block; font-size: 18px; font-weight: 600; font-stretch: 82%; letter-spacing: .03em; text-transform: uppercase; line-height: 1.2; } .mode small { font-size: 14px; color: var(--dim); }
+  .mode::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--text); opacity: 0; }
+  .mode[aria-checked=true] { background: rgb(255 255 255 / .09); } .mode[aria-checked=true]::before { opacity: 1; } .mode[aria-checked=true] img { filter: none; }
+  @media (hover: hover) { .mode:hover { background: rgb(255 255 255 / .06); } .mode:hover img { filter: none; } }
+  .act { padding: 12px; display: grid; gap: 10px; } .act .btn.go { height: 56px; font-size: 19px; font-stretch: 84%; letter-spacing: .06em; }
+  .pair { display: grid; grid-template-columns: 1fr auto; gap: 8px; } .pair .btn { min-width: 96px; } .act label, .act .label { margin-bottom: -4px; } .wrong { color: #FF8A7E; font-size: 14px; line-height: 1.4; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 0 0 12px; box-shadow: inset 0 -1px 0 var(--line); } .top .btn { padding: 0 12px; } .top h2 { font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+  .slot { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 14px; height: 72px; padding: 0 12px; box-shadow: inset 0 -1px 0 var(--line), inset 2px 0 0 var(--who, transparent); }
+  .slot .face { width: 56px; height: 56px; border-radius: 1px; background: rgb(255 255 255 / .06); overflow: hidden; } .slot .face img { width: 80px; max-width: none; margin: 6px 0 0 -12px; display: block; }
+  .slot b { font-size: 17px; font-weight: 600; } .slot .ok { color: var(--text); } .slot.empty b { color: var(--dim); font-weight: 500; }
+  .dots { display: flex; gap: 5px; } .dots i { width: 5px; height: 5px; background: var(--dim); animation: wait 1.2s infinite; } .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; } @keyframes wait { 40% { background: var(--text); } 80% { background: rgb(165 176 187 / .35); } }
+  .code { height: 56px; display: flex; align-items: center; padding: 0 16px; font-size: 28px; font-weight: 600; letter-spacing: .16em; background: rgb(0 0 0 / .34); box-shadow: inset 0 0 0 1px var(--line); border-radius: 2px; user-select: all; } .pair.tall .btn { height: 56px; }
+
+  /* Loading */
+  .load { position: absolute; inset: auto var(--edge) 28px; } .load .row { display: flex; align-items: last baseline; justify-content: space-between; } .load h2 { font-size: 60px; font-weight: 600; font-stretch: 72%; line-height: 1; text-transform: uppercase; margin-top: 6px; } .load .label { font-size: 14px; color: var(--text); }
+  .load .state { display: flex; gap: 18px; align-items: baseline; font-size: 15px; color: var(--dim); } .load .state b { color: var(--text); font-size: 20px; font-weight: 600; min-width: 2.6em; text-align: right; }
+  .line { height: 2px; background: rgb(255 255 255 / .2); margin-top: 18px; overflow: hidden; } .line i { display: block; height: 100%; background: var(--text); transform-origin: 0 0; scale: .62 1; } .live .line i { animation: fill 3s cubic-bezier(.3, .1, .5, 1) both; } @keyframes fill { from { scale: 0 1; } to { scale: 1 1; } }
+
+  /* In play */
+  [data-view=play] .screen { --glass: var(--hud); }
+  .trigger { position: absolute; left: 16px; top: 16px; width: 44px; height: 44px; display: grid; place-items: center; }
+  .bar { position: absolute; left: 50%; top: 16px; translate: -50%; height: 48px; display: grid; grid-template-columns: 148px 168px 148px; }
+  .bar .cell { display: grid; place-content: center; justify-items: center; gap: 4px; } .bar .cell .num { display: flex; align-items: center; gap: 7px; font-size: 19px; } .bar .label { font-size: 11px; line-height: 1; } .bar .icon { color: var(--dim); width: 15px; height: 15px; } .bar .gain { font-size: 14px; font-weight: 550; color: #6FD39A; }
+  .bar .mid { position: relative; display: grid; place-content: center; justify-items: center; gap: 3px; background: rgb(255 255 255 / .05); box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); } .bar .mid::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--who); }
+  .bar .mid b { font-size: 16px; font-weight: 650; font-stretch: 82%; letter-spacing: .06em; text-transform: uppercase; line-height: 1; } .bar .clock { font-size: 25px; letter-spacing: .02em; }
+  .ticks { position: absolute; inset: auto 0 0; display: flex; gap: 2px; height: 2px; } .ticks i { flex: 1; background: rgb(255 255 255 / .2); transition: background-color .2s; } .ticks i.on { background: var(--foe); }
+
+  .strip { position: absolute; left: 16px; bottom: 16px; height: 76px; display: flex; align-items: stretch; }
+  .strip > * + * { box-shadow: inset 1px 0 0 var(--line); } .pic { width: 104px; display: grid; place-items: center; } .pic img { width: 84px; height: 56px; object-fit: contain; filter: saturate(.55) drop-shadow(0 3px 5px rgb(0 0 0 / .5)); }
+  .who { width: 196px; padding: 0 16px; display: grid; align-content: center; gap: 8px; } .who .row, .train .row { display: flex; justify-content: space-between; align-items: baseline; } .who b { font-size: 17px; font-weight: 600; font-stretch: 82%; letter-spacing: .03em; text-transform: uppercase; line-height: 1; }
+  .hp { height: 4px; background: rgb(255 255 255 / .16); display: flex; } .hp i { background: var(--you); }
+  .stat { min-width: 62px; padding: 0 14px; display: grid; align-content: center; justify-items: start; gap: 7px; } .stat .num { font-size: 20px; }
+  .cmd { min-width: 72px; padding: 0 12px; display: grid; align-content: center; justify-items: center; gap: 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; transition: background-color .12s; position: relative; } .cmd .icon { width: 20px; height: 20px; } .cmd span { display: flex; gap: 7px; align-items: center; } .cmd:active { background: rgb(255 255 255 / .16); }
+  @media (hover: hover) { .cmd:hover, .kind:not(:disabled):hover { background-color: rgb(255 255 255 / .09); } }
+  .turn { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 6px; } .turn .btn { height: 56px; } .turn .btn:not(.go) { background: var(--glass); backdrop-filter: blur(16px) saturate(.45); } .turn .end { padding: 0 18px 0 22px; gap: 18px; } .turn .end span { display: grid; gap: 3px; } .turn .end b { font-size: 18px; font-weight: 650; font-stretch: 84%; line-height: 1; } .turn .end small { font-size: 13px; font-weight: 550; letter-spacing: .02em; text-transform: none; line-height: 1; }
+
+  .kinds { display: flex; } .kind { position: relative; width: 108px; padding: 8px 10px 9px; display: grid; align-content: end; justify-items: start; gap: 3px; transition: background-color .12s; } .kind + .kind { box-shadow: inset 1px 0 0 var(--line); } .kind img { width: 64px; height: 42px; object-fit: contain; filter: saturate(.55); margin-bottom: 4px; } .kind b { font-size: 14px; font-weight: 600; font-stretch: 82%; line-height: 1.1; white-space: nowrap; }
+  .kind .cost { display: flex; gap: 4px; align-items: center; font-size: 14px; font-weight: 600; line-height: 1.1; } .kind .icon { width: 13px; height: 13px; color: var(--dim); } .kind:disabled .icon { color: inherit; } .kind kbd { position: absolute; right: 7px; top: 7px; } .kind.on { background: rgb(255 255 255 / .12); box-shadow: inset 0 2px 0 var(--text) !important; } .kind:disabled { cursor: default; } .kind:disabled img { opacity: .4; filter: grayscale(1); } .kind:disabled b { color: var(--dim); } .kind:disabled .cost { color: #FF8A7E; }
+  .strip.train { height: 104px; } .train .who { width: 196px; } .train .who p { font-size: 14px; color: var(--dim); line-height: 1.3; } .train .pic { width: 96px; }
+
+  .feed { position: absolute; right: 16px; top: 16px; display: grid; justify-items: end; gap: 4px; } .feed button, .feed div { height: 34px; padding: 0 12px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; font-stretch: 82%; letter-spacing: .02em; transition: background-color .12s; } .feed .y { color: #6FD8E1; } .feed .f { color: #FF8A7E; } .feed .icon { width: 15px; height: 15px; color: var(--dim); } .feed .on { box-shadow: inset 0 0 0 1px var(--text); }
+  .note { position: absolute; left: 50%; top: 76px; translate: -50%; display: flex; align-items: center; gap: 18px; min-height: 48px; max-width: 464px; padding: 10px 18px; box-shadow: inset 0 0 0 1px var(--line), inset 2px 0 0 var(--who, var(--you)); } .note .label { white-space: nowrap; } .note p { max-width: 330px; text-wrap: pretty; line-height: 1.4; } .note .btn { height: 32px; padding: 0 12px; font-size: 13px; margin-right: -8px; } .note .num { font-size: 22px; }
+  .map { position: absolute; left: 16px; bottom: 16px; width: 176px; height: 176px; padding: 1px; } .map svg { width: 100%; height: 100%; display: block; background: #A9794C; } .map + .strip { left: 200px; }
+  .group { position: relative; width: 92px; display: grid; place-items: center; } .group img { width: 66px; height: 46px; object-fit: contain; filter: saturate(.55); } .group b { position: absolute; left: 10px; top: 9px; font-size: 18px; }
+
+  /* Marks on the board, in the frame's own pixels */
+  .at { position: absolute; width: 0; height: 0; scale: calc(var(--ui, 1) / var(--fit, 1)); } .at > * { position: absolute; }
+  .tile { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke-linejoin: miter; pointer-events: none; }
+  .tag { translate: -50% -50%; display: grid; justify-items: center; gap: 2px; } .tag b { min-width: 21px; height: 19px; padding: 0 5px; background: var(--ink); color: var(--text); font-size: 14px; font-weight: 650; font-stretch: 82%; line-height: 19px; text-align: center; box-shadow: inset 0 -2px 0 var(--who); } .tag.f b { clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 0 100%, 0 4px); background: #B33125; box-shadow: none; } .tag:not(.f) b { background: #11747E; box-shadow: none; }
+  .tag i { width: 26px; height: 3px; background: rgb(11 14 19 / .85); } .tag i::before { content: ""; display: block; height: 100%; width: var(--hp); background: var(--who); }
+  .tag.house b { min-width: 0; width: 11px; height: 11px; padding: 0; box-shadow: 0 0 0 2px var(--ink); } .tag.house.f b { rotate: 45deg; clip-path: none; }
+  .tag .hit { position: absolute; left: calc(100% + 3px); top: 0; padding: 0 6px; height: 21px; font-size: 15px; font-weight: 650; font-stretch: 80%; line-height: 21px; color: #FF9A8F; background: rgb(11 14 19 / .88); box-shadow: inset 0 0 0 1px var(--line); }
+  .cast { left: 0; top: 0; width: 236px; } .cast header { display: flex; justify-content: space-between; align-items: center; height: 34px; padding: 0 12px; box-shadow: inset 0 -1px 0 var(--line), inset 0 2px 0 var(--foe); font-weight: 600; font-stretch: 82%; letter-spacing: .03em; text-transform: uppercase; } .cast .body { padding: 12px; display: grid; gap: 10px; } .cast .big { display: flex; justify-content: space-between; } .cast .big div { display: grid; gap: 5px; } .cast .big div + div { text-align: right; } .cast .big .num { font-size: 28px; } .cast header .num { font-size: 15px; } .cast header small { font-size: 13px; }
+  .toll { display: flex; height: 4px; background: rgb(255 255 255 / .12); } .toll .keep { flex: 52; background: var(--text); } .toll .lose { flex: 60; background: var(--foe); } .toll .gone { flex: 8; } .cast .facts { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
+
+  /* Over the match */
+  .menu { position: absolute; inset: 0 auto 0 0; width: 320px; border-radius: 0; box-shadow: inset -1px 0 0 var(--line); display: flex; flex-direction: column; } .menu .brand { height: 56px; padding: 0 var(--edge); box-shadow: inset 0 -1px 0 var(--line); } .menu .meta { padding: 22px var(--edge) 20px; display: grid; gap: 4px; } .menu .meta b { font-size: 26px; font-weight: 600; font-stretch: 76%; text-transform: uppercase; line-height: 1.1; } .menu .meta p { color: var(--dim); }
+  .item { height: 50px; padding: 0 var(--edge); width: 100%; display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #CBD3DA; box-shadow: inset 0 -1px 0 var(--line); transition: background-color .12s, color .12s; } .item:first-of-type { box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line), inset 2px 0 0 var(--text); background: var(--lift); color: var(--text); } @media (hover: hover) { .item:hover { background: rgb(255 255 255 / .1); color: var(--text); } } .menu .last { margin-top: auto; box-shadow: inset 0 1px 0 var(--line); }
+  .dialog { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 440px; background: var(--deep); } .dialog h2 { padding: 24px 24px 0; font-size: 24px; font-weight: 600; font-stretch: 80%; letter-spacing: .02em; text-transform: uppercase; line-height: 1.15; } .dialog > p { padding: 8px 24px 26px; color: #CBD3DA; font-size: 16px; } .dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px; box-shadow: inset 0 1px 0 var(--line); }
+  .band { position: absolute; inset: 50% 0 auto; translate: 0 -50%; height: 148px; border-radius: 0; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line), inset 0 3px 0 -1px var(--who); display: flex; align-items: center; justify-content: center; gap: 56px; } .band h2 { font-size: 52px; font-weight: 600; font-stretch: 74%; text-transform: uppercase; line-height: 1; } .band p { color: #CBD3DA; font-size: 16px; margin-top: 8px; } .band .btn { height: 56px; padding: 0 28px; font-size: 18px; }
+
+  .sheet { position: absolute; left: var(--edge); top: 80px; width: 880px; } .sheet.small { width: 560px; } .sheet .cols { display: grid; grid-template-columns: 1fr 1fr; } .sheet .cols > * + * { box-shadow: inset 1px 0 0 var(--line); } .sheet dl { padding: 6px 0; } .rule { padding: 13px 24px; } .rule dt { font-size: 16px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; } .rule dd { color: #CBD3DA; margin-top: 2px; line-height: 1.45; text-wrap: pretty; }
+  .key { display: flex; justify-content: space-between; align-items: center; min-height: 42px; padding: 0 24px; gap: 20px; } .key + .key { box-shadow: inset 0 1px 0 rgb(255 255 255 / .06); } .key dt { color: #CBD3DA; } .key dd { display: flex; gap: 4px; }
+  .set { display: flex; justify-content: space-between; align-items: center; min-height: 64px; padding: 0 16px 0 20px; } .set + .set { box-shadow: inset 0 1px 0 var(--line); } .seg { display: flex; background: rgb(0 0 0 / .34); box-shadow: inset 0 0 0 1px var(--line); border-radius: 2px; } .seg button { height: 36px; padding: 0 14px; font-size: 14px; font-weight: 550; color: var(--dim); } .seg [aria-checked=true] { background: #E4E8EB; color: var(--ink); border-radius: 2px; font-weight: 600; }
+  .range { display: flex; align-items: center; gap: 14px; } .range b { min-width: 2.4em; text-align: right; font-weight: 600; } input[type=range] { appearance: none; width: 220px; height: 32px; background: linear-gradient(var(--text), var(--text)) 0 50% / 60% 3px no-repeat, linear-gradient(rgb(255 255 255 / .2), rgb(255 255 255 / .2)) 0 50% / 100% 3px no-repeat; margin: 0; } input[type=range]::-webkit-slider-thumb { appearance: none; width: 8px; height: 20px; background: var(--text); border-radius: 1px; } input[type=range]::-moz-range-thumb { width: 8px; height: 20px; background: var(--text); border: 0; border-radius: 1px; }
+
+  .over { position: absolute; left: 50%; bottom: 40px; translate: -50%; width: 760px; box-shadow: inset 0 0 0 1px var(--line), inset 0 2px 0 var(--who); } .over .head { padding: 24px 20px 22px; display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; } .over h2 { font-size: 68px; font-weight: 650; font-stretch: 72%; line-height: .8; text-transform: uppercase; letter-spacing: .01em; } .over .head p { font-size: 16px; color: #CBD3DA; text-align: right; line-height: 1.4; }
+  .over .head b { color: var(--text); font-weight: 600; } .over .stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; box-shadow: inset 0 1px 0 var(--line); } .over .stats div { padding: 14px 0 15px 20px; display: grid; gap: 7px; } .over .stats .num { font-size: 24px; } .over footer { display: flex; gap: 6px; padding: 16px 20px 20px; box-shadow: inset 0 1px 0 var(--line); } .over footer .go { flex: 1; } .over footer .btn { height: 48px; } .backto { position: absolute; right: 16px; bottom: 16px; display: none !important; } .looking .over { visibility: hidden; } .looking .backto { display: inline-flex !important; background: var(--glass); } .looking .scrim { opacity: 0; }
+
+  .enter { animation: enter .22s var(--out) both; } @keyframes enter { from { opacity: 0; transform: translateY(6px); } } .menu.enter { animation-name: slide; } @keyframes slide { from { transform: translateX(-24px); opacity: 0; } } .veil { position: fixed; inset: 0; z-index: 9; pointer-events: none; }
+  .tall-only { display: none !important; }
+
+  @media (max-width: 699px) {
+    :root { --edge: 16px; } .wide-only { display: none !important; } .tall-only { display: flex !important; }
+    [data-view=menu] .scrim { background: linear-gradient(rgb(11 14 19 / .55), transparent 26%), linear-gradient(0deg, rgb(11 14 19 / .7), transparent 50%); }
+    .nav { height: 96px; flex-wrap: wrap; padding: 0; } .nav .brand { height: 52px; padding-left: 16px; font-size: 17px; flex: 1; min-width: 0; } .brand span { overflow: hidden; text-overflow: ellipsis; } .tools { margin: 0; } .tools { height: 52px; padding-right: 6px; } .tabs { order: 3; width: 100%; height: 44px; margin: 0; box-shadow: inset 0 1px 0 var(--line); } .tab { flex: 1 0 auto; padding: 0 6px; font-size: 13px; letter-spacing: .03em; text-align: center; }
+    .side { left: 0; right: 0; bottom: 0; width: auto; max-height: calc(100% - 96px); overflow: auto; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); } .mode { height: 68px; } .mode img { width: 92px; height: 52px; } .mode { grid-template-columns: 92px 1fr; }
+    .load { bottom: 32px; } .load h2 { font-size: 48px; } .load .state { display: grid; gap: 4px; justify-items: end; } .load .state b { order: -1; }
+    .trigger { left: 8px; top: 8px; width: 48px; height: 48px; } .bar { left: 62px; right: 8px; top: 8px; translate: none; grid-template-columns: 1.1fr 1.15fr .9fr; } .bar .cell .num { font-size: 17px; gap: 5px; } .bar .label { font-size: 10.5px; letter-spacing: .04em; } .bar .gain { font-size: 12px; } .bar .icon { width: 15px; height: 15px; } .bar .mid b { font-size: 14px; letter-spacing: .03em; } .bar .clock { font-size: 22px !important; }
+    .turn { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); } .turn .btn { height: 48px; } .turn .end { flex: 1; justify-content: center; text-align: center; } kbd { display: none; } .turn .btn:not(.go) { padding: 0 24px; } .turn .btn:only-child { flex: 1; }
+    .strip { left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px); height: auto; flex-wrap: wrap; } .strip .pic { width: 76px; height: 62px; } .strip .pic img { width: 62px; height: 46px; } .strip .who { flex: 1; width: 0; min-width: 130px; padding: 0 12px; } .strip .who b { font-stretch: 74%; } .strip .cmd.tall-only { display: grid !important; flex: none; } .strip .cmd { min-width: 74px; height: 62px; padding: 0; } .strip .stat { flex: 1; min-width: 0; height: 34px; padding: 0 8px; grid-auto-flow: column; justify-content: space-between; align-items: center; gap: 4px; box-shadow: inset 0 1px 0 var(--line), inset 1px 0 0 var(--line); } .strip .stat .num { font-size: 16px; } .strip .stat .label { font-size: 11px; letter-spacing: .02em; } .strip .break { width: 100%; }
+    .strip.train { height: auto; } .strip.train .who { height: 62px; } .strip .kinds { width: 100%; box-shadow: inset 0 1px 0 var(--line); } .kind { flex: 1; width: 0; padding: 6px 8px 9px; } .kind img { width: 58px; height: 38px; } .kind b { font-stretch: 72%; }
+    .feed { top: 64px; right: 8px; } .feed button { height: 44px; }
+    .note { left: 8px; right: 8px; top: 64px; translate: none; justify-content: space-between; padding: 10px 14px; } .note p { max-width: none; flex: 1; } .note .btn { height: 44px; } .tool { width: 44px; height: 44px; } input[type=range] { height: 44px; } input[type=range]::-webkit-slider-thumb { width: 12px; height: 28px; } input[type=range]::-moz-range-thumb { width: 12px; height: 28px; }
+    .strip.aim { display: block; } .aim .cast { position: static; width: auto; } .aim .cast header { height: 38px; padding: 0 14px; } .aim .body { padding: 14px; }
+    .map { left: auto; right: 8px; top: 64px; bottom: auto; width: 116px; height: 116px; } .map + .strip { left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); } .group { flex: 1; height: 62px; } .strip .cmd { flex: 1; height: 62px; } .rts .cmd { box-shadow: inset 0 1px 0 var(--line), inset 1px 0 0 var(--line); min-width: 60px; } .strip.rts { bottom: max(8px, env(safe-area-inset-bottom)); } .train .who { gap: 5px; }
+    .menu { width: 100%; box-shadow: none; } .item { height: 56px; } .dialog { left: 16px; right: 16px; width: auto; translate: 0 -50%; } .dialog footer .btn { flex: 1; } .band { height: auto; padding: 28px 16px; flex-direction: column; gap: 22px; text-align: center; } .band .btn { align-self: stretch; }
+    .sheet, .sheet.small { left: 0; right: 0; top: 96px; width: auto; max-height: calc(100% - 96px); border-radius: 0; overflow: auto; } .side { box-shadow: inset 0 1px 0 var(--line); } .sheet { box-shadow: inset 0 -1px 0 var(--line); } .band, .over { box-shadow: inset 0 2px 0 var(--who) !important; } .sheet .cols { display: block; } .sheet .cols > * + * { box-shadow: inset 0 1px 0 var(--line); } .rule { padding: 11px 16px; } .key { padding: 0 16px; } .set { padding: 14px 16px; flex-wrap: wrap; gap: 12px; } .range { width: 100%; } .range input { flex: 1; }
+    .over { left: 0; right: 0; bottom: 0; translate: none; width: auto; border-radius: 0; } .over .head { display: block; padding: 24px 16px 18px; } .over h2 { font-size: 58px; } .over .head p { text-align: left; margin-top: 16px; } .over .stats { grid-auto-flow: row; grid-template-columns: 1fr 1fr 1fr; padding: 4px 0; } .over .stats div { padding: 10px 0 10px 16px; } .over footer { flex-wrap: wrap; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); } .over footer .go { flex: 1 0 100%; height: 56px !important; font-size: 18px; } .over footer .btn:not(.go) { flex: 1; padding: 0 6px; font-size: 14px; } .backto { left: 8px; right: 8px; bottom: 8px; }
+  }
+  @media (max-width: 359px) { .tab { font-size: 12px; padding: 0 3px; letter-spacing: 0; } .bar .gain { display: none; } .strip .kind { padding: 6px 5px 9px; } .strip .kind .cost { font-size: 12px; gap: 2px; } .strip .stat { height: 44px; grid-auto-flow: row; justify-content: start; gap: 2px; } .bar .label { letter-spacing: 0; font-size: 10px; } }
+  @media (min-width: 700px) and (max-width: 1119px) {
+    :root { --edge: 16px; } .tabs { margin-left: 16px; } .tab { padding: 0 10px; font-size: 13px; letter-spacing: .03em; } .brand { min-width: 0; font-size: 16px; } .brand span { overflow: hidden; text-overflow: ellipsis; }
+    .hex-strip { bottom: 84px; } .hex-strip.train .pic { display: none; } .sheet, .sheet.small { right: 16px; width: auto; max-width: 880px; } .over { width: calc(100% - 32px); bottom: 16px; }
+    .strip.rts.train { left: 16px; right: 16px; } .strip.rts.train .kinds { flex: 1; } .strip.rts.train .kind { flex: 1; width: 0; min-width: 96px; } .map:has(+ .train) { bottom: 132px; } .map + .strip.train .pic { display: none; } .map + .strip:not(.train) .cmd { min-width: 56px; padding: 0 8px; } .map + .strip:not(.train) .group { width: 76px; }
+  }
+  @media (min-width: 700px) and (max-height: 640px) {
+    .side { max-height: calc(100% - 56px - 2 * var(--edge)); overflow: auto; bottom: 16px; } .mode { height: 52px; grid-template-columns: 64px 1fr; } .mode img { width: 64px; height: 40px; } .mode b { font-size: 16px; } .mode small { font-size: 13px; line-height: 1.2; display: block; } .act { padding: 10px; gap: 8px; } .act .btn.go { height: 46px; } .field, .pair .btn { height: 40px; }
+    .sheet { top: 68px; max-height: calc(100% - 80px); overflow: auto; } .rule { padding: 7px 20px; } .key { min-height: 34px; } .over { bottom: 16px; } .over .head { padding: 18px 20px 14px; } .over h2 { font-size: 52px; } .over .stats div { padding: 9px 0 10px 20px; }
+    .map { width: 132px; height: 132px; } .map + .strip { left: 156px; }
+  }
+  @media (min-width: 700px) and (max-height: 480px) { .side:has(.mode) { width: 640px; display: grid; grid-template-columns: 1fr 1fr; align-items: end; } }
+  @media (prefers-reduced-motion: reduce) { .enter, .menu.enter { animation-name: fade; } @keyframes fade { from { opacity: 0; } } .btn, .world { transition: none; } .dots i { animation: none; } }
+</style>
+<body>
+<script type="module">
+import { DATA, icon, isPhone, mount, size, world } from "./shared.js";
+
+const clean = new URLSearchParams(location.search).has("clean");
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const YOU = "--who:var(--you)", FOE = "--who:var(--foe)";
+const unit = (kind) => `<img src="units/${kind}.webp" alt="">`;
+const glyph = (path) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const SCREEN = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", TARGET = "M12 3v5M12 16v5M3 12h5M16 12h5";
+const mark = (game) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${game === "hex" ? "M12 2.500 20.500 7.250v9.500L12 21.500 3.500 16.750v-9.500Z" : "M12 2.500 21.500 12 12 21.500 2.500 12Z"}"/></svg>`;
+const button = (word, go, kind = "", key = "") => `<button class="btn ${kind}" ${go ? `data-go="${go}"` : ""}>${word}${key ? ` <kbd>${key}</kbd>` : ""}</button>`;
+const brand = ({ game, title }) => `<div class="brand">${mark(game)}<span>${title}</span></div>`;
+
+/* ---------- Before the match ---------- */
+
+const other = (game) => (game === "hex" ? "rts" : "hex");
+// Help and settings opened from a match stay on top of that match and lead back to it.
+let paused = "";
+const tabsFor = (game) => (paused ? [["Back to match", paused], ["How to play", "help"], ["Settings", "settings"]] : [["Play", "menu"], ["How to play", "help"], ["Settings", "settings"], ["All games", `${other(game)}/menu`]]);
+const nav = (ctx, now) => `<header class="nav pane">${brand(ctx)}<nav class="tabs">${tabsFor(ctx.game).map(([word, go]) => `<button class="tab" data-go="${go}" ${go === now ? 'aria-current="page"' : ""}>${word}</button>`).join("")}</nav>
+  <div class="tools"><button class="tool" aria-label="Sound">${icon("sound")}</button><button class="tool" aria-label="Full screen">${glyph(SCREEN)}</button></div></header>`;
+const lobbyScene = (html) => (ctx) => `${world(paused ? (ctx.game === "hex" ? calm() : "rts-fight2") : `${ctx.game}-menu`)}<div class="scrim"></div>${html(ctx)}`;
+
+const MODES = {
+  hex: { continue: ["Last match", "Against AI, turn 32"], ai: ["Against AI", "One on one"], two: ["Two players", "One device, taking turns"], online: ["Online", "Send a link, play one on one"] },
+  rts: { continue: ["Last match", "Against AI, 04:31"], ai: ["Against AI", "One on one"], online: ["Online", "Send a link, play one on one"] },
+};
+let two = false;
+const play = (chosen, { saved = true, wrong } = {}) => lobbyScene((ctx) => {
+  const rows = Object.entries(MODES[ctx.game]).filter(([id]) => saved || id !== "continue");
+  const start = { continue: button("Continue", "match", "go"), ai: button("Play", saved ? "replace" : "loading", "go"), two: button("Play", saved ? "replace" : "loading", "go") }[chosen];
+  return `${nav(ctx, "menu")}<section class="side pane enter"><div role="radiogroup" aria-label="Mode">${rows.map(([id, [name, sub]]) => `<button class="mode" role="radio" aria-checked="${id === chosen}" data-mode="${id}"><img src="backdrops/thumb-${ctx.game}-${id}.webp" alt=""><span><b>${name}</b><small>${sub}</small></span></button>`).join("")}</div>
+    <div class="act">${start ?? `<label class="label" for="name">Your name</label><input class="field" id="name" value="Ana" maxlength="16" autocomplete="nickname">${button("Create match", "lobby", "go")}
+      <label class="label" for="code" style="margin-top:6px">Join with a code</label><div class="pair"><input class="field" id="code" placeholder="6 characters" ${wrong ? 'value="K7M2QK" aria-invalid="true"' : ""} maxlength="6" autocomplete="off" autocapitalize="characters">${button("Join", "lobby")}</div>${wrong ? `<p class="wrong" role="alert">${wrong}</p>` : ""}`}</div></section>`;
+});
+
+const seat = (who, name, state, face) => `<div class="slot ${name ? "" : "empty"}" style="${name ? who : ""}"><div class="face">${name ? unit("ghostrunner") : ""}</div><b>${name || "Waiting for opponent"}</b>${name ? `<span class="label ok">${state}</span>` : `<span class="dots"><i></i><i></i><i></i></span>`}</div>`;
+const lobby = lobbyScene((ctx) => `${nav(ctx, "menu")}<section class="side pane enter"><div class="top"><h2>Online match</h2>${button("Cancel", "online", "flat")}</div>
+  ${seat(YOU, "Ana", "You")}${seat(FOE, ctx.game === "rts" ? "Bo" : "", "Ready")}
+  <div class="act"><span class="label">Invite link or code</span><div class="pair tall"><div class="code">K7M2QX</div><button class="btn" data-copy>${icon("copy")}<span>Copy link</span></button></div>
+  ${ctx.game === "rts" ? button("Start match", "loading", "go") : `<p style="color:var(--dim);margin-top:4px">The match starts when they join.</p>`}</div></section>`);
+
+const loading = (ctx) => `${world(`${ctx.game}-load`)}<div class="scrim"></div><section class="load"><div class="row"><div><p class="label">${two && ctx.game === "hex" ? "Two players" : "Against AI"}</p><h2>Map ${ctx.game === "hex" ? 2 : 77}</h2></div><p class="state" role="status"><span data-step>Placing units</span><b data-count>62%</b></p></div><div class="line" role="progressbar" aria-label="Loading"><i></i></div></section>`;
+
+const dialog = (title, text, buttons) => `<section class="dialog pane enter" role="dialog" aria-label="${title}"><h2>${title}</h2><p>${text}</p><footer>${buttons.map((b) => button(...b)).join("")}</footer></section>`;
+const failed = (ctx) => `${world(`${ctx.game}-load`)}<div class="scrim"></div>${dialog("The match did not load", "Check your connection, then try again.", [["Main menu", "menu", "flat"], ["Try again", "loading", "go"]])}`;
+
+const RULES = {
+  hex: [["Goal", "Destroy the enemy Command Center."], ["Move", "Select a squad, then a lit tile."], ["Attack", "Select an enemy in range. You see the damage before you strike."], ["Grow", "Train units at a Command Center. A squad holds up to 6 of one kind."], ["Energy", "Fighting units need energy. Solar Arrays supply it."]],
+  rts: [["Goal", "Destroy the enemy Command Center."], ["Titanium", "Send Scout Drones to the ore. It pays for everything."], ["Grow", "Train units at a Command Center."], ["Build", "Scout Drones build Turrets and more Command Centers."], ["Fight", "Attack moves your units and engages whatever they meet."]],
+};
+const KEYS = {
+  hex: [[["Select, move, attack", "Click"], ["Move the view", "Drag"], ["Zoom", "Wheel"], ["Next unit", "N"], ["Actions", "1", "2", "3", "4", "5"], ["End turn", "Space"], ["Back, menu", "Esc"]], [["Select, move", "Tap"], ["Attack", "Tap, then confirm"], ["Move the view", "Drag"], ["Zoom", "Pinch"]]],
+  rts: [[["Select, box select", "Click", "Drag"], ["Move, attack, mine", "Right-click"], ["Attack, move, stop, build", "A", "M", "S", "B"], ["Train", "Z", "X", "C", "V"], ["Set, recall a group", "Ctrl 1–9", "1–9"], ["Move the view", "Arrows"], ["Zoom", "Wheel"], ["Cancel, menu", "Esc"]], [["Select, then order", "Tap"], ["All of a kind", "Double-tap"], ["Move the view", "Drag"], ["Zoom", "Pinch"]]],
+};
+const keycap = (k) => (isPhone() ? `<span style="font-weight:600">${k}</span>` : `<kbd>${k}</kbd>`);
+const help = lobbyScene((ctx) => `${nav(ctx, "help")}<section class="sheet pane enter"><div class="cols"><dl>${RULES[ctx.game].map(([t, d]) => `<div class="rule"><dt>${t}</dt><dd>${d}</dd></div>`).join("")}</dl><dl>${KEYS[ctx.game][+isPhone()].map(([what, ...keys]) => `<div class="key"><dt>${what}</dt><dd>${keys.map(keycap).join("")}</dd></div>`).join("")}</dl></div></section>`);
+const settings = lobbyScene((ctx) => `${nav(ctx, "settings")}<section class="sheet small pane enter">
+  <div class="set"><label for="sound">Sound</label><div class="range"><input id="sound" type="range" value="60"><b>60</b></div></div>
+  ${ctx.game === "rts" ? `<div class="set wide-only"><span>Wheel and trackpad</span><div class="seg" role="radiogroup" aria-label="Wheel and trackpad">${["Automatic", "Zoom", "Move the view"].map((w, i) => `<button role="radio" aria-checked="${!i}">${w}</button>`).join("")}</div></div>` : ""}</section>`);
+
+/* ---------- Hex, in play ---------- */
+
+const trigger = (go = "pause") => `<button class="trigger pane" aria-label="Menu" data-go="${go}">${icon("menu")}</button>`;
+const cell = (glyphs, value, word, extra = "") => `<div class="cell"><span class="num">${glyphs}<span>${value}</span>${extra}</span><span class="label">${word}</span></div>`;
+const hexBar = ({ turn = 32, titanium = 245, gain = 210, energy = "25<small>/26</small>", whose = "Your turn", foe = false, moves, go } = {}) => `${trigger(go)}<header class="bar pane" style="${foe ? FOE : YOU}">${cell(icon("titanium"), titanium, "Titanium", `<span class="gain">+${gain}</span>`)}<div class="mid"><b>${whose}</b><span class="label">${moves ? `Move <span data-move>${moves}</span> of 7` : `Turn ${turn}`}</span>${moves ? `<div class="ticks">${Array.from({ length: 7 }, (_, i) => `<i class="${i < moves ? "on" : ""}"></i>`).join("")}</div>` : ""}</div>${cell(icon("energy"), energy, "Energy used")}</header>`;
+const START = { turn: 1, titanium: 120, gain: 25, energy: "3<small>/6</small>" };
+const turnButtons = (ready, go) => `<div class="turn">${button("Next", "", "", "N")}<button class="btn go end" data-go="${go}"><span><b>End turn</b><small>${ready} ready</small></span><kbd>Space</kbd></button></div>`;
+const stat = (word, value, of = "") => `<div class="stat"><span class="label">${word}</span><span class="num">${value}${of ? `<small>${of}</small>` : ""}</span></div>`;
+const squad = (id, name, hp, units, moves, attack, range) => `<section class="strip hex-strip pane enter" aria-label="Selected squad"><div class="pic">${unit(id)}</div><div class="who"><div class="row"><b>${name}</b><span class="num" style="font-size:17px">${hp}<small>HP</small></span></div><div class="hp"><i style="width:100%"></i></div></div>
+  <button class="cmd tall-only">${icon("hold")}<span>Hold</span></button><i class="break tall-only"></i>${stat("Units", units, "/6")}${stat("Moves", ...moves)}${stat("Attack", attack)}${stat("Range", range)}<button class="cmd wide-only">${icon("hold")}<span>Hold <kbd>1</kbd></span></button></section>`;
+const cast = `<header><span>Ghostrunner</span><span class="num">2<small>units</small></span></header><div class="body"><div class="big"><div><span class="label">HP left</span><span class="num">52<small>/120</small></span></div><div><span class="label">Damage</span><span class="num" style="color:#FF8A7E">60</span></div></div><div class="toll"><i class="keep"></i><i class="lose"></i><i class="gone"></i></div><div class="facts"><span>1 unit lost</span><span>No return fire</span></div></div>`;
+const kind = (id, name, cost, energy, key, { on, off } = {}) => `<button class="kind ${on ? "on" : ""}" ${off ? "disabled" : ""}>${unit(id)}<b>${name}</b><span class="cost">${icon("titanium")}${cost}${energy ? `&ensp;${icon("energy")}${energy}` : ""}</span><kbd>${key}</kbd></button>`;
+const hexTrain = `<section class="strip hex-strip train pane enter"><div class="pic">${unit("command-center")}</div><div class="who"><b>Command Center</b><p>${isPhone() ? "Tap" : "Click"} a lit tile to place the Ghostrunner</p></div><div class="kinds">${kind("scout-drone", "Scout Drone", 40, 0, 1)}${kind("ghostrunner", "Ghostrunner", 35, 1, 2, { on: true })}${kind("hornet", "Hornet", 60, 1, 3)}${kind("behemoth", "Behemoth", 110, 2, 4)}</div></section>`;
+
+const EVENTS = [["Ghostrunner", TARGET, "Hornet", "−30"], ["Behemoth", TARGET, "Turret", "−40"], ["Behemoth", "M4 12h15M13 6l6 6-6 6", "", "2 tiles"]];
+const feed = (n, live) => `<section class="feed" aria-label="What the enemy did">${EVENTS.slice(0, n).map(([who, sign, whom, what], i) => { const inner = `<span class="f">${who}</span>${glyph(sign)}${whom ? `<span class="y">${whom}</span>` : ""}<span>${what}</span>`; return live ? `<div class="pane enter">${inner}</div>` : `<button class="pane" data-place="${i}">${inner}</button>`; }).join("")}</section>`;
+const tip = (words) => `<section class="note pane enter" role="status"><span class="label">1 / 4</span><p>${words}</p>${button("Skip tips", "match", "flat")}</section>`;
+const waits = `<div class="turn"><div class="btn" role="status" style="cursor:default"><span class="dots"><i></i><i></i><i></i></span>Waiting for Bo</div></div>`;
+const gone = (text, clock) => `<section class="note pane enter" role="status" style="--who:var(--warn)"><div><b style="font-weight:600">Bo disconnected</b><p style="color:var(--dim)">${text}</p></div><span class="num" style="color:var(--warn)">${clock}</span></section>`;
+
+const pause = (ctx, items, meta) => `<section class="menu pane enter" aria-label="Menu">${brand(ctx)}<div class="meta"><b>${meta[0]}</b><p>${meta[1]}</p></div>${items.map(([word, go, key]) => `<button class="item ${word === "Main menu" || word === "Leave match" ? "last" : ""}" data-go="${go}">${word}${key ? `<kbd>${key}</kbd>` : ""}</button>`).join("")}</section>`;
+const over = (won, line, { stats = "", first = "Play again", online = false, look = "View board" } = {}) => `<section class="over pane enter" style="${won ? YOU : FOE}"><div class="head"><h2>${won ? "Victory" : "Defeat"}</h2><p>${line}</p></div>${stats}<footer>${button(first, "loading", "go")}${online ? "" : button("New map", "loading")}${button("Main menu", "menu")}<button class="btn" data-look>${look}</button></footer></section><button class="btn backto" data-look>Back to result</button>`;
+const stats = (values) => `<div class="stats">${["Time", "Titanium mined", "Units trained", "Units lost", "Units destroyed"].map((w, i) => `<div><span class="label">${w}</span><span class="num">${values[i]}</span></div>`).join("")}</div>`;
+
+/* ---------- RTS, in play ---------- */
+
+const rtsBar = (clock, titanium, units, go) => `${trigger(go)}<header class="bar pane" style="${YOU}">${cell(icon("titanium"), titanium, "Titanium")}<div class="mid"><span class="num clock">${clock}</span></div>${cell(icon("squad"), units, "Units")}</header>`;
+const minimap = (start) => {
+  const { size: span, levels, deposits, home, foe } = DATA.rtsMap, half = span / 2;
+  return `<div class="map pane"><svg viewBox="${-half} ${-half} ${span} ${span}" role="img" aria-label="Map">${levels.map(({ lines }) => `<path d="${lines.map((l) => `M${l.join(" ")}`).join("")}" fill="#3A2417" fill-opacity=".2" fill-rule="evenodd"/>`).join("")}
+    ${deposits.map(([x, y]) => `<path d="M${x - 4.5} ${y - 4.5}h9v9h-9Z" fill="#E1E6EA" stroke="#0B0E13" stroke-width="1.5"/>`).join("")}<path d="M-172 -28H-62L-78 52H-156Z" ${start ? `transform="translate(${home[0] + 117} ${home[1] - 12})"` : ""} fill="none" stroke="#fff" stroke-width="3.5"/>
+    ${(start ? [] : [[-108, 24], [-104, 28], [-100, 22], [-84, 34], [-78, 38]]).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="#45C4CF" stroke="#0B0E13" stroke-width="2"/>`).join("")}
+    ${(start ? [] : [[-122, 34], [-117, 38], [-112, 38], [-107, 38]]).map(([x, y]) => `<circle cx="${x}" cy="${y + 8}" r="4" fill="#F0584A" stroke="#0B0E13" stroke-width="1.5"/>`).join("")}
+    <path d="M${home[0] - 9} ${home[1] - 9}h18v18h-18Z" fill="#45C4CF" stroke="#0B0E13" stroke-width="3"/><path d="M${foe[0]} ${foe[1] - 13}l13 13-13 13-13-13Z" fill="#F0584A" stroke="#0B0E13" stroke-width="3"/></svg></div>`;
+};
+const command = (word, key, sign, go) => `<button class="cmd" ${go ? `data-go="${go}"` : ""}>${sign}<span>${word}${key ? ` <kbd>${key}</kbd>` : ""}</span></button>`;
+const group = (id, n) => `<button class="group" aria-label="${n} ${id}">${unit(id)}<b class="num">${n}</b></button>`;
+const army = () => `<section class="strip rts pane" aria-label="Selected units">${group("behemoth", 2)}${group("hornet", 1)}${group("ghostrunner", 5)}<i class="break tall-only"></i>${command("Attack", "A", icon("attack"), "result")}${command("Move", "M", icon("moves"))}${command("Stop", "S", icon("stop"))}${isPhone() ? command("Box select", "", `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4Z" stroke-dasharray="3.500 3"/></svg>`) : ""}</section>`;
+const rtsTrain = `<section class="strip rts train pane enter"><div class="pic">${unit("command-center")}</div><div class="who"><b>Command Center</b><div class="row"><p>Training Ghostrunner</p><span class="num" style="font-size:15px">0:07</span></div><div class="hp"><i style="width:42%;background:var(--text)"></i></div></div><div class="kinds">${kind("scout-drone", "Scout Drone", 50, 0, "Z")}${kind("ghostrunner", "Ghostrunner", 60, 0, "X")}${kind("hornet", "Hornet", 150, 0, "C")}${kind("behemoth", "Behemoth", 400, 0, "V", { off: true })}</div></section>`;
+
+/* ---------- What is laid on the board ---------- */
+
+const spot = ([x, y]) => (isPhone() ? [(x - 420) * 1.055, y * 1.055] : [x, y]);
+const at = ([x, y], html) => `<div class="at" style="left:${x}px;top:${y}px">${html}</div>`;
+const onFrame = (paths) => `<svg class="tile">${isPhone() ? `<g transform="scale(1.055) translate(-420 0)">${paths}</g>` : paths}</svg>`;
+const tag = ({ owner, count, hp, max, kind: what }, hit) => { const house = ["turret", "command-center", "solar-array"].includes(what); return `<div class="tag ${owner ? "f" : ""} ${house ? "house" : ""}" style="${owner ? FOE : YOU};--hp:${hp / max * 100}%"><b>${house ? "" : count}</b>${hp < max || !house ? "<i></i>" : ""}${hit ? `<span class="hit">${hit}</span>` : ""}</div>`; };
+// A squad cut off by a panel or the screen edge still shows whose it is: its badge slides to the nearest free spot.
+const HURT = { 83: ["−30", 105], 92: ["−40", 120] };
+const tags = (hurt = {}) => {
+  const phone = isPhone(), w = phone ? 390 : 1280, watched = ["enemy", "recap"].includes(location.hash.split("/")[1]);
+  return DATA.hex.fight.desktop.labels.filter(({ id }) => id !== 3).map((l) => ({ l, p: spot([l.x, l.y]) })).filter(({ p: [x, y] }) => x > -40 && x < w + 10 && y > -60 && !(watched && (phone ? x > 198 && y < 190 : x > 1040 && y < 130))).map(({ l, p: [x, y] }) => {
+    const roof = phone ? 76 : Math.abs(x - 640) < 250 ? 84 : 20, [hit, hp] = hurt[l.id] ?? [];
+    return at([Math.max(18, Math.min(w - 18, x)), Math.max(roof, y)], tag({ ...l, hp: hp ?? l.hp }, hit));
+  }).join("");
+};
+const route = `<path d="M795 556 795 599 690 648 566 598 572 556" stroke="#F0584A" stroke-width="2.5"/><path d="M572 556 579 512 684 468 786 512 795 556" stroke="#F0584A" stroke-opacity=".45" stroke-width="2.5"/><path d="M1072 572 754 580" stroke="#0B0E13" stroke-opacity=".5" stroke-width="7"/><path d="M1072 572 754 580" stroke="#F0584A" stroke-width="2.5" stroke-dasharray="10 6"/><circle cx="1080" cy="572" r="6" stroke="#F0584A" stroke-width="2.5"/><path d="M768 569 752 580 769 590" stroke="#F0584A" stroke-width="3"/>`;
+const aimed = `<path d="M516 172 590 145 674 179 675 251 601 283 516 222Z" fill="#F0584A" fill-opacity=".18" stroke="#F0584A" stroke-width="2.5"/><path d="M590 338 605 264" stroke="#0B0E13" stroke-opacity=".5" stroke-width="7"/><path d="M590 338 605 264M595 273l10-12 6 15" stroke="#fff" stroke-width="2.5"/>`;
+const places = [[570, 262, 580, 400], [510, 128, 510, 128], [684, 560, 684, 560]];
+const lit = (list, chosen) => { const { tiles, opening } = DATA.hexMap[size()]; return `<svg class="tile">${list.map(([q, r]) => { const i = tiles.findIndex((t) => t.q === q && t.r === r); return i < 0 ? "" : `<path d="M${opening[i].join(" ")}Z" ${chosen ? `stroke="#fff" stroke-width="2.5"` : `fill="#fff" fill-opacity=".2" stroke="#fff" stroke-opacity=".55" stroke-width="1.5"`}/>`; }).join("")}</svg>`; };
+// Ground marks run under the Command Center: its own pixels are laid back on top.
+const CUT = { hex: { desktop: [250, 300, 175], phone: [110, 325, 170] }, rts: { desktop: [540, 275, 205], phone: [95, 295, 225] } };
+const standing = (game) => { const [x, y, w] = CUT[game][size()]; return `<img src="backdrops/cut-${game}-${size()}.webp" alt="" style="position:absolute;left:${x}px;top:${y}px;width:${w}px">`; };
+const near = ([q, r]) => [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]].map(([a, b]) => [q + a, r + b]).filter(([a, b]) => !(a === -9 && [4, 5].includes(b)) && !(a === -8 && b === 3) && DATA.hexMap[size()].tiles.some((t) => t.q === a && t.r === b && t.terrain !== "mesa"));
+const openingTags = () => DATA.hex.opening[size()].labels.map((l) => at([l.x, l.y], tag(l))).join("");
+
+const board = (shot, overlay, html) => `${world(shot, overlay)}<div class="scrim"></div>${html}`;
+const fight = () => (isPhone() ? "hex-duel" : "hex-fight"), calm = () => (isPhone() ? "hex-duel-calm" : "hex-fight-calm");
+const hexOver = (html) => (ctx) => board(calm(), "", html(ctx)), rtsOver = (html) => (ctx) => board("rts-fight2", "", html(ctx));
+
+const shared = { menu: play("continue"), first: play("ai", { saved: false }), ai: play("ai"), online: play("online"), "wrong-code": play("online", { wrong: "There is no match with this code. Check it, or ask for a new link." }), lobby, loading, failed, help, settings };
+const leave = () => dialog("Leave this match?", "Leaving gives Bo the win.", [["Keep playing", "match"], ["Leave match", "menu", "stop"]]);
+const screens = {
+  hex: {
+    ...shared, two: play("two"),
+    match: () => board(fight(), (isPhone() ? "" : onFrame(aimed)) + tags() + (isPhone() ? "" : at([706, 146], `<div class="cast pane">${cast}</div>`)), `${hexBar()}${squad("hornet", "Hornet", 135, 3, [1, "/4"], 60, "1–2")}${turnButtons(9, two ? "handover" : "enemy")}`),
+    aim: () => (isPhone() ? board(fight(), onFrame(aimed) + tags(), `${hexBar()}<section class="strip aim pane"><div class="cast">${cast}</div></section><div class="turn">${button("Cancel", "match")}${button("Attack", "enemy", "go end")}</div>`) : screens.hex.match()),
+    enemy: () => board(calm(), onFrame(route) + tags(), `${hexBar({ whose: "Enemy turn", foe: true, moves: 3 })}${feed(2, true)}<div class="turn">${button("Skip", "recap", "", "Space")}</div>`),
+    recap: () => board(calm(), onFrame(route) + tags(HURT), `${hexBar({ turn: 33, titanium: 455 })}${feed(3)}${turnButtons(9, "result")}`),
+    coach: () => board("hex-opening", lit(near([-9, 5])) + lit([[-9, 5]], true) + standing("hex") + openingTags(), `${hexBar(START)}${tip(`Destroy the enemy Command Center to win. ${isPhone() ? "Tap" : "Click"} a lit tile to move your Ghostrunners.`)}${squad("ghostrunner", "Ghostrunner", 180, 3, [3, "/3"], 66, 1)}${turnButtons(3, "enemy")}`),
+    train: () => board("hex-opening", lit(near([-9, 4]).concat([[-9, 5]])) + lit([[-9, 4]], true) + standing("hex") + openingTags(), `${hexBar(START)}${hexTrain}${turnButtons(3, "enemy")}`),
+    theirs: () => board(calm(), tags(), `${hexBar({ whose: "Bo’s turn", foe: true, go: "pause-online" })}${waits}`),
+    dropped: () => board(calm(), tags(), `${hexBar({ whose: "Bo’s turn", foe: true, go: "pause-online" })}${gone("You win if they do not return.", "9:48")}${waits}`),
+    handover: hexOver(() => `<section class="band pane enter" style="${FOE}"><div><h2>Player 2</h2><p>Pass the device over.</p></div>${button("Start turn", "match", "go")}</section>`),
+    pause: hexOver((ctx) => pause(ctx, [["Resume", "match", "Esc"], ["New map", "replace"], ["How to play", "help"], ["Settings", "settings"], ["Main menu", "menu"]], [two ? "Two players" : "Against AI", "Map 2, turn 32"])),
+    "pause-online": hexOver((ctx) => pause(ctx, [["Resume", "theirs", "Esc"], ["How to play", "help"], ["Settings", "settings"], ["Leave match", "leave"]], ["Online", "Against Bo, turn 32"])),
+    replace: hexOver(() => dialog("Start a new match?", "Your match on turn 32 will be lost.", [["Keep playing", "match"], ["New match", "loading", "stop"]])), leave: hexOver(leave),
+    result: () => board("hex-end", "", over(true, "Enemy Command Center destroyed<br>on turn 54")),
+    rematch: () => board("hex-end", "", over(true, "Bo’s Command Center destroyed<br><b>Bo wants a rematch</b>", { first: "Rematch", online: true })),
+    defeat: () => board("hex-end", "", over(false, "Your Command Center fell<br>on turn 41")),
+  },
+  rts: {
+    ...shared,
+    match: () => board("rts-fight2", "", `${rtsBar("04:37", 640, 9)}${minimap()}${army()}`),
+    coach: () => board(isPhone() ? "rts-coach" : "rts-opening", `<svg class="tile">${isPhone() ? `<circle cx="276" cy="576" r="15" stroke="#fff" stroke-width="2.5"/><path d="M257 566 88 476" stroke="#0B0E13" stroke-opacity=".5" stroke-width="7"/><path d="M257 566 88 476M108 474l-21 1 11 18" stroke="#fff" stroke-width="2.5"/>` : `<circle cx="577" cy="501" r="17" stroke="#fff" stroke-width="2.5"/><path d="M557 491 262 336" stroke="#0B0E13" stroke-opacity=".5" stroke-width="7"/><path d="M557 491 262 336M284 335l-22 1 11 19" stroke="#fff" stroke-width="2.5"/>`}</svg>`, `${rtsBar("00:02", 250, 4)}${tip(`Destroy the enemy Command Center to win. Send your Scout Drone to mine: ${isPhone() ? "tap it, then tap" : "select it, then right-click"} the ore.`)}${isPhone() ? "" : minimap(true)}`),
+    train: () => board("rts-opening", `<svg class="tile"><ellipse ${isPhone() ? `cx="207" cy="428" rx="118" ry="78"` : `cx="642" cy="399" rx="106" ry="70"`} stroke="#fff" stroke-width="2" stroke-dasharray="34 14"/></svg>${standing("rts")}`, `${rtsBar("00:07", 190, 4)}${minimap(true)}${rtsTrain}`),
+    dropped: () => board("rts-fight2", "", `${rtsBar("04:37", 640, 9, "pause-online")}${gone("Match paused. You win if they do not return.", "0:48")}${isPhone() ? "" : minimap()}${army()}`),
+    pause: rtsOver((ctx) => pause(ctx, [["Resume", "match", "Esc"], ["New map", "replace"], ["How to play", "help"], ["Settings", "settings"], ["Main menu", "menu"]], ["Against AI", "Map 77, 04:37"])),
+    "pause-online": rtsOver((ctx) => pause(ctx, [["Resume", "match", "Esc"], ["How to play", "help"], ["Settings", "settings"], ["Leave match", "leave"]], ["Online", "Against Bo, 04:37"])),
+    replace: rtsOver(() => dialog("Start a new match?", "Your match against AI will be lost.", [["Keep playing", "match"], ["New match", "loading", "stop"]])), leave: rtsOver(leave),
+    result: () => board("rts-end", "", over(true, "Enemy Command Center destroyed", { stats: stats(["04:41", "1,310", 5, 0, 0]), look: "View map" })),
+    rematch: () => board("rts-end", "", over(true, "Bo’s Command Center destroyed<br><b>Bo wants a rematch</b>", { stats: stats(["04:41", "1,310", 5, 0, 0]), first: "Rematch", online: true, look: "View map" })),
+    defeat: () => board("rts-lost", "", over(false, "Your Command Center fell", { stats: stats(["12:08", "2,470", 14, 14, 9]), look: "View map" })),
+  },
+};
+window.SCREENS = Object.entries(screens).flatMap(([game, all]) => Object.keys(all).map((screen) => `${game}/${screen}`)).filter((id) => !["hex/two", "hex/ai", "rts/ai"].includes(id));
+
+const VIEW = { read: ["help", "settings"], load: ["loading", "failed"], cover: ["pause", "pause-online", "replace", "leave", "handover"], play: ["match", "aim", "enemy", "recap", "coach", "train", "theirs", "dropped"], end: ["result", "defeat", "rematch"] };
+const viewOf = (screen) => Object.keys(VIEW).find((v) => VIEW[v].includes(screen)) ?? "menu";
+let timers = [], here;
+addEventListener("hashchange", () => { const screen = location.hash.slice(1).split("/")[1]; if (screen === "pause") paused = "match"; else if (screen === "pause-online") paused = location.hash.startsWith("#hex") ? "theirs" : "match"; else if (!["help", "settings"].includes(screen)) paused = ""; }, true);
+const enter = ({ root, game, screen, previous, go }) => {
+  timers.forEach(clearTimeout); timers = []; const later = (ms, run) => timers.push(setTimeout(run, ms));
+  const html = document.documentElement; html.classList.remove("looking"); html.classList.toggle("live", !clean); html.dataset.view = screen === "failed" ? "cover" : viewOf(screen);
+  html.style.setProperty("--ui", isPhone() ? 1 : Math.min(1.6, Math.max(1, Math.min(innerWidth / 1280, innerHeight / 800))));
+  if (previous && previous !== screen && html.dataset.view === here && ["menu", "play"].includes(here) && !["menu", "online", "ai", "two"].includes(screen)) root.querySelectorAll(".enter").forEach((e) => e.classList.remove("enter"));
+  if (here && here !== html.dataset.view && !clean) root.querySelector(".world").animate({ opacity: [0, 1] }, { duration: still.matches ? 150 : 320, easing: "ease-out" });
+  here = html.dataset.view;
+  // A badge half under a panel reads as a wrong number, so it goes.
+  const panes = [...root.querySelectorAll(".bar, .feed > *, .note, .strip, .turn .btn")].map((e) => e.getBoundingClientRect());
+  root.querySelectorAll(".tag").forEach((tag) => { const t = tag.getBoundingClientRect(); if (panes.some((p) => t.left < p.right && p.left < t.right && t.top < p.bottom && p.top < t.bottom)) tag.remove(); });
+  if (clean) return;
+  if (screen === "loading") { const steps = ["Building terrain", "Placing units", "Ready"]; for (let i = 0; i <= 30; i++) later(i * 100, () => { root.querySelector("[data-count]").textContent = `${Math.round(i / .3)}%`; root.querySelector("[data-step]").textContent = steps[Math.min(2, Math.floor(i / 13))]; }); later(3200, () => go("match")); }
+  if (screen === "enemy") { for (let n = 4; n <= 7; n++) later((n - 3) * 1200, () => { root.querySelector("[data-move]").textContent = n; root.querySelectorAll(".ticks i")[n - 1].classList.add("on"); }); later(5800, () => go("recap")); }
+  root.querySelector("[data-copy]")?.addEventListener("click", (e) => { e.currentTarget.lastElementChild.textContent = "Copied"; if (game === "hex") later(3500, () => go("loading")); });
+};
+document.addEventListener("click", (event) => {
+  const press = (s) => event.target.closest(s), [game, screen] = location.hash.slice(1).split("/");
+  if (press("[data-mode]")) { const id = press("[data-mode]").dataset.mode; two = id === "two"; location.hash = `${game || "hex"}/${id === "continue" ? "menu" : id === "ai" && screen === "first" ? "first" : id}`; }
+  else if (press("[data-look]")) document.documentElement.classList.toggle("looking");
+  else if (press("[data-place]")) { const b = press("[data-place]"), on = b.classList.contains("on"), w = document.querySelector(".world"); document.querySelectorAll(".feed .on").forEach((e) => e.classList.remove("on")); b.classList.toggle("on", !on);
+    const [, , x, y] = places[b.dataset.place], p = spot([x, y]), z = 1.35, f = parseFloat(w.style.getPropertyValue("--fit")); w.style.transform = on ? "" : `translate(-50%, -50%) scale(${f * z}) translate(${Math.max(-1, Math.min(1, (w.offsetWidth / 2 - p[0]) / (w.offsetWidth * .13))) * w.offsetWidth * .13}px, ${Math.max(-1, Math.min(1, (w.offsetHeight / 2 - p[1]) / (w.offsetHeight * .13))) * w.offsetHeight * .13}px)`; }
+  else if (game === "hex" && screen === "match" && isPhone() && press(".world")) location.hash = "hex/aim";
+  else if (screen === "recap" && press(".world")) location.hash = "hex/match";
+});
+addEventListener("keydown", (event) => {
+  if (event.target.matches("input")) return; const view = viewOf(location.hash.slice(1).split("/")[1]), press = (s) => { const e = document.querySelector(s); if (e) { event.preventDefault(); e.click(); } };
+  if (event.key === "Escape") press(view === "play" ? ".trigger" : view === "read" ? ".tab" : ".menu .item, .dialog .flat"); if (event.key === " " && view === "play") press(".turn .btn:last-child[data-go]");
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key], list = [...document.querySelectorAll(".mode, .item")]; if (step && list.length) { event.preventDefault(); list.at((list.indexOf(document.activeElement) + step) % list.length).focus(); }
+});
+await Promise.all(["600 20px Saira", "500 15px Saira"].map((f) => document.fonts.load(f)));
+mount({ screens, enter });
+if (!clean && innerWidth >= 700) {
+  document.querySelector("#review").insertAdjacentHTML("beforeend", `<button type="button">Phone view</button>`);
+  document.querySelector("#review button").addEventListener("click", (event) => {
+    const open = document.querySelector("#phone"); event.currentTarget.textContent = open ? "Phone view" : "Desktop view";
+    if (open) open.remove(); else document.body.insertAdjacentHTML("beforeend", `<div id="phone"><iframe title="Phone view" src="${location.pathname}?view=phone${location.hash}"></iframe></div>`);
+  });
+}
+</script>
+</body>
+</html>
