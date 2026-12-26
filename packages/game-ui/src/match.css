@@ -220,6 +220,8 @@ dialog::backdrop { background: rgb(11 14 19 / .58); }
 }
 /* A tablet, or a phone on its side: everything on one row still, but tighter. */
 @media (min-width: 700px) and (max-width: 1019px) {
+  /* A long name takes a second line. */
+  .strip.is-wide { height: auto; }
   .pic { width: 72px; }
   .pic img { width: 60px; }
   .who { width: 176px; padding: 0 12px; }

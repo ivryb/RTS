@@ -95,7 +95,7 @@ const renderBar = ({ state, mode, viewer, rival, isOurTurn, progress }: HudModel
       <span class="num">${icon("titanium")}<span>${state.titanium[viewer]}</span><span class="gain">+${incomeOf(state, viewer)}</span></span><span class="label">Titanium</span>
     </div>
     <div id="turn" class="cell mid" data-side="${sideOf(state.active, mode, viewer)}">
-      <b>${turn}</b><span class="label">${progress ? `Move ${progress.move} of ${progress.of}` : `Turn ${state.turn}`}</span>
+      <b>${turn}</b><span class="label">${progress ? `Move ${Math.max(1, progress.move)} of ${progress.of}` : `Turn ${state.turn}`}</span>
       ${progress ? `<div class="ticks" aria-hidden="true">${Array.from({ length: progress.of }, (_, index) => `<i class="${index < progress.move ? "is-done" : ""}"></i>`).join("")}</div>` : ""}
     </div>
     <div class="cell" title="Energy limits how large your force can grow. Solar Arrays add more.">

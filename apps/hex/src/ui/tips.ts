@@ -4,7 +4,7 @@ import { requireElement } from "./shared";
 
 /** Each teaches one order, and is over once the player has given it. */
 const TIPS: readonly { readonly teaches: GameAction["type"]; readonly text: string }[] = [
-  { teaches: "move", text: "Destroy the enemy Command Center to win. Select Ghostrunners, then a lit tile to move." },
+  { teaches: "move", text: "Destroy the enemy Command Center to win. Select Ghostrunners, then a lit tile." },
   { teaches: "mine", text: "Titanium pays for everything. Move your Scout Drones beside a deposit, then press Mine." },
   { teaches: "train", text: `Select your Command Center to train a unit. A squad holds up to ${SQUAD_MAX} of one kind.` },
   { teaches: "end-turn", text: "End your turn when nobody is left to order. Then the enemy moves." },
