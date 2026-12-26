@@ -19,7 +19,7 @@ test("the match clock waits for loading, and a restart loads again from 00:00", 
 
   // A restart in the middle of a match asks first.
   await page.keyboard.press("r");
-  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "New match" }).click();
   await expect(loading).toBeVisible();
   // A second restart while the first is loading is ignored rather than replacing its world.
   await page.keyboard.press("r");

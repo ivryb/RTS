@@ -25,7 +25,7 @@ const choose = async (page: Page, item: "leave" | "new-map") => {
   await page.click(`[data-item=${item}]`);
 };
 
-test("the menu starts a new map each time, and only a match under way asks before it is left", async ({ page }) => {
+test("the menu starts a new map each time, and only a match under way asks before another takes its place", async ({ page }) => {
   await skipTips(page);
   await page.goto("./hex/?verify");
   await expect(page.locator("#modes [value=ai]")).toBeChecked();
@@ -40,7 +40,7 @@ test("the menu starts a new map each time, and only a match under way asks befor
   // Nothing has happened in it yet, so nothing is lost.
   await choose(page, "leave");
   await expect(page.locator("#play")).toBeVisible();
-  expect(new URL(page.url()).search).toBe("");
+  expect(new URL(page.url()).searchParams.has("seed")).toBe(false);
   await page.click("#play");
   await inMatch(page);
   expect(await seedOf(page)).not.toBe(first);
@@ -48,7 +48,7 @@ test("the menu starts a new map each time, and only a match under way asks befor
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.__hex!.match.turn === 2 && window.__hex!.match.isSettled);
   const second = await seedOf(page);
-  await choose(page, "leave");
+  await choose(page, "new-map");
   const question = page.getByRole("dialog");
   await expect(question).toContainText("Your match on turn 2 will be lost.");
   await page.keyboard.press("Escape");

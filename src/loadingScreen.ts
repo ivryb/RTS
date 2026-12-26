@@ -7,6 +7,7 @@ const STAGES = {
   terrain: { label: "Building terrain", from: 0 },
   assets: { label: "Loading models", from: 0.1 },
   navigation: { label: "Finding paths", from: 0.75 },
+  replay: { label: "Restoring your match", from: 0.75 },
   shaders: { label: "Preparing the view", from: 0.82 },
   ready: { label: "Ready", from: 1 },
 } as const;

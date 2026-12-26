@@ -1,13 +1,12 @@
 import {
-  findPath, hexKey, LocalTurnSession, pathTo, sameHex, type Hex, type TurnSession, type TurnUpdate,
+  findPath, hexKey, pathTo, sameHex, type Hex, type TurnUpdate,
 } from "./hex-core";
-import { chooseAction } from "./dune77/ai";
 import { forecastAttack } from "./dune77/combat";
 import { tileAt } from "./dune77/map";
 import { BUILDING_KINDS, pieceRules, UNIT_KINDS, type BuildingKind, type UnitKind } from "./dune77/pieces";
 import { damageOf, deedsOf, recapOf, type Deed } from "./dune77/recap";
 import {
-  attackOptions, buildingBlocker, buildingSites, hexSkirmish, isReady, isUnit, maxHpOf, miningOptions, moveOptions, pieceAt,
+  attackOptions, buildingBlocker, buildingSites, isReady, isUnit, maxHpOf, miningOptions, moveOptions, pieceAt,
   pieceById, stepCostFor, targetsFrom, trainingBlocker, trainingSites, transferSize,
 } from "./dune77/rules";
 import type { GameAction, GameEvent, GameState, Owner, Piece } from "./dune77/state";
@@ -15,19 +14,11 @@ import { COLORS } from "./dune77/view/look";
 import { MatchView } from "./dune77/view/matchView";
 import type { Models } from "./dune77/view/models";
 import type { OverlayArea, OverlayMark } from "./hex-render";
+import type { MatchSession } from "./localMatch";
 import type { Forecast, Hud, PieceAction, TileInspection } from "./ui/hud";
 import { PieceLabels } from "./ui/labels";
-import { PRESS, sideOf, type LocalMode, type MatchMode } from "./ui/shared";
+import { PRESS, sideOf, type MatchMode } from "./ui/shared";
 import type { Tips } from "./ui/tips";
-
-export type MatchSession = TurnSession<GameState, GameAction, GameEvent>;
-
-export const createLocalSession = (seed: number, mode: LocalMode): MatchSession => new LocalTurnSession({
-  definition: hexSkirmish,
-  setup: { seed },
-  seats: mode === "hotseat" ? [0, 1] : [0],
-  agents: mode === "hotseat" ? undefined : new Map([[1, chooseAction]]),
-});
 
 /** An order waiting for the player to pick a hex. */
 type Targeting =
@@ -167,10 +158,8 @@ export class Match {
     if (forecast && !forecast.isAimed) this.hud.placeForecast(...this.view.besidePoints(forecast.target));
   }
 
-  /** Whether leaving now gives up anything: a match that is not decided, and that has begun or has someone else in it. */
-  get isUnderWay() {
-    const { state, version } = this.session.getSnapshot();
-    return state.winner === undefined && (version > 0 || this.mode === "online");
+  get isDecided() {
+    return this.session.getSnapshot().state.winner !== undefined;
   }
 
   /** The turn on screen. */

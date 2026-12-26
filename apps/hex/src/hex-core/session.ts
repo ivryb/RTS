@@ -40,6 +40,8 @@ export type TurnAgent<State, Action> = (state: State) => Action;
 export interface LocalTurnSessionOptions<Setup, State, Action, Event> {
   readonly definition: TurnGameDefinition<Setup, State, Action, Event>;
   readonly setup: Setup;
+  /** Where to go on from, instead of from the start. */
+  readonly snapshot?: Snapshot<State>;
   /** The seats people play here. Every other seat needs an agent. */
   readonly seats: readonly Seat[];
   readonly agents?: ReadonlyMap<Seat, TurnAgent<State, Action>>;
@@ -57,11 +59,11 @@ export class LocalTurnSession<Setup, State, Action, Event> implements TurnSessio
   private readonly listeners = new Set<(update: TurnUpdate<State, Event>) => void>();
   private snapshot: Snapshot<State>;
 
-  constructor({ definition, setup, seats, agents = new Map() }: LocalTurnSessionOptions<Setup, State, Action, Event>) {
+  constructor({ definition, setup, snapshot, seats, agents = new Map() }: LocalTurnSessionOptions<Setup, State, Action, Event>) {
     this.definition = definition;
     this.seats = seats;
     this.agents = agents;
-    this.snapshot = { version: 0, state: definition.create(setup) };
+    this.snapshot = snapshot ?? { version: 0, state: definition.create(setup) };
   }
 
   getSnapshot() {

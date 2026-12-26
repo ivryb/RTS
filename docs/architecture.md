@@ -4,7 +4,7 @@
 
 The root `index.html` is the [games catalog](../apps/catalog/README.md) at `/`. The RTS is served at `/rts/` and [Dune77 Hex](../apps/hex/README.md) at `/hex/`, each from the page in the folder of that name; the build has one entry per page in `vite.config.ts`. The rest of this document is about the RTS.
 
-`rts/index.html` holds the markup of every screen and loads `src/main.ts`, which owns the renderer, the loading of a match, and which screen shows: `data-screen` on the page's root is `menu`, `loading` or `match`. The page opens on the menu with no match behind it, and comes back to it after one; `?seed=N` and `?room=CODE` go straight to a match. `src/ui/` has the menu, the drawer over a match, and the How to play and Settings pages that both show. The look comes from [Game UI](../packages/game-ui/README.md).
+`rts/index.html` holds the markup of every screen and loads `src/main.ts`, which owns the renderer, the loading of a match, and which screen shows: `data-screen` on the page's root is `menu`, `loading` or `match`. The page opens on the menu with no match behind it, and comes back to it after one; `?seed=N` and `?room=CODE` go straight to a match, and a [saved match](#saved-match) with that seed goes on where it was. `src/ui/` has the menu, the drawer over a match, and the How to play and Settings pages that both show. The look comes from [Game UI](../packages/game-ui/README.md).
 
 `src/commandStrip.ts` is the strip along the bottom of a match, with all of its markup. It is told what is selected and reports what was pressed, so another arrangement of the commands changes that file and its styles in `src/style.css` only.
 
@@ -51,6 +51,14 @@ Three.js owns presentation only. Projectiles, animations, health bars, selection
 `src/groundMarkers.ts` owns the markers drawn on the ground: the selection marker of units, buildings and Titanium Deposits, and the cursor that follows the pointer while a building is placed. [Ground markers](ground_markers.md) describes their one visual language and its capture spec.
 
 `src/deathEffects.ts` owns how a unit dies and a building is destroyed, with its pooled parts in `src/death/`: `UnitSystem` hands it each casualty's model on the frame the simulation reports the death, and gets the root back hidden once a wreck has taken its place. [Destruction and death effects](death_effects.md) describes the look, what is left behind, its cost, and its preview scene.
+
+## Saved match
+
+The browser keeps the one unfinished match against the AI (`src/savedMatch.ts`, under `dune77.match` in `localStorage`): every five seconds, and when the page is left or hidden. It is dropped once the match is decided or the player confirms a new one; an online match does not touch it.
+
+What is kept is the seed and every command with its tick, refused ones included, because even those spend planning time. `src/sim/matchRecord.ts` replays them in `matchWorker` on a simulation set up the same way, which gives the same match as long as `src/sim/` stays deterministic: never read the clock or `Math.random` there. A minute of play takes about a sixth of a second to replay.
+
+The record also has a digest of what the player saw. After a change to the rules or the map generator the replay comes to another digest, and the player is told that the match cannot go on. So such a change needs no version bump, but it ends saved matches.
 
 ## Terrain
 

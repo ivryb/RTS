@@ -49,6 +49,7 @@ With a mouse or trackpad:
 | `P`, `?` | The menu, How to play. Against the AI, any open panel pauses the match. |
 | `N` | Mute and unmute; the volume is in Settings. |
 | `R` | Restart. In the middle of a match it asks first. |
+| Reload, or leave and come back | The match against the AI goes on where it was. The menu offers it as **Last match**. |
 | `F` | Enter and leave full screen, like the button in the main menu and beside Settings. |
 
 Edge scrolling works best in full screen, where the mouse cannot leave the game. In a window the view scrolls near each edge, and once the mouse slips out through the left, right or bottom edge it glides to a stop within a second; through the top, where the browser's toolbar is, it stops at once.

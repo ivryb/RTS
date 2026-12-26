@@ -92,7 +92,7 @@ test("Escape cancels an order first, then a panel, then the selection, and then 
 
 test("R asks before it restarts a match, and leaves the browser's reload alone", async ({ page }) => {
   await openGame(page);
-  const dialog = page.getByRole("dialog", { name: "Restart this match?" });
+  const dialog = page.getByRole("dialog", { name: "Start a new match?" });
   await page.keyboard.press("Control+Shift+KeyR");
   await page.evaluate(() => {
     for (const modifier of ["metaKey", "ctrlKey"]) {
@@ -107,7 +107,7 @@ test("R asks before it restarts a match, and leaves the browser's reload alone",
   await expect(dialog).toBeHidden();
   expect((await snapshot(page)).tick).toBeGreaterThan(10);
   await page.keyboard.press("r");
-  await dialog.getByRole("button", { name: "Restart" }).click();
+  await dialog.getByRole("button", { name: "New match" }).click();
   await expect(page.locator("#loading")).toBeVisible();
   await page.evaluate(() => window.__dune77!.ready());
   expect((await snapshot(page)).tick).toBeLessThan(10);

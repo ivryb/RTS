@@ -3,6 +3,7 @@ import type {
   LocalWorkerReply,
   MatchFrame,
 } from "../matchSession";
+import { replay, type RecordedCommand } from "./matchRecord";
 import { LocalUnitSimulation, SIMULATION_TICK_SECONDS } from "./units";
 import { initializeNavigation } from "./navigation";
 
@@ -22,13 +23,15 @@ let version = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
 let previousTime = performance.now();
 let accumulator = 0;
+/** Not reported yet. */
+let commands: RecordedCommand[] = [];
 
 const stopClock = () => {
   clearInterval(timer);
   timer = undefined;
 };
 
-const publishFrame = () => {
+const publishFrame = (change: Partial<MatchFrame> = {}) => {
   if (!simulation) return;
   const frame: MatchFrame = {
     version: ++version,
@@ -37,8 +40,10 @@ const publishFrame = () => {
     ...simulation.viewOf(playerId),
     events: simulation.drainEvents().filter(({ hiddenFrom }) => !hiddenFrom?.includes(playerId)),
     matchResult: simulation.matchResult,
+    ...change,
   };
-  scope.postMessage({ type: "frame", frame });
+  scope.postMessage({ type: "frame", frame, commands });
+  commands = [];
 };
 
 const pump = () => {
@@ -66,7 +71,16 @@ scope.onmessage = async ({ data }) => {
     playerId = data.playerId;
     simulation?.dispose();
     simulation = new LocalUnitSimulation(data.units, data.buildings, data.terrain, data.options);
-    publishFrame();
+    const { record } = data;
+    if (!record) return publishFrame();
+    let reportedAt = performance.now();
+    replay(simulation, playerId, record, (tick) => {
+      if (performance.now() - reportedAt < 100) return;
+      reportedAt = performance.now();
+      scope.postMessage({ type: "replaying", share: tick / record.tick });
+    });
+    // The page has not watched the match so far, so it has to be told where the player has been.
+    publishFrame({ explored: simulation.exploredBy(playerId) });
     return;
   }
   if (!simulation) return;
@@ -80,6 +94,8 @@ scope.onmessage = async ({ data }) => {
     stopClock();
     return;
   }
+  // Its id only tells this visit's commands apart. The next one numbers its own from 1.
+  commands.push({ tick: simulation.currentTick, command: { ...data.command, commandId: undefined } });
   const result = simulation.dispatch(playerId, data.command);
   scope.postMessage({ type: "command-result", result });
   if (result.accepted && !result.duplicate) publishFrame();

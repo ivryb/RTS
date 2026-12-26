@@ -4,7 +4,8 @@ import { bindFullscreen } from "../../../src/fullscreen";
 import { nextPaint } from "../../../src/loadingScreen";
 import { loadModels, type Models } from "./dune77/view/models";
 import { createStage } from "./dune77/view/stage";
-import { createLocalSession, Match } from "./match";
+import { createLocalSession, savedMatch, type SavedMatch } from "./localMatch";
+import { Match } from "./match";
 import { createLobby } from "./online/lobby";
 import type { OnlineSession } from "./online/session";
 import { fillHelp } from "./ui/help";
@@ -39,9 +40,15 @@ let match: Match | undefined;
 const showScreen = (screen: "menu" | "loading" | "match") => { document.documentElement.dataset.screen = screen; };
 /** The address leads back to the same map or online match, also after a reload. */
 const showAddress = () => {
-  const query: Record<string, string> = lobby.code ? { room: lobby.code }
-    : round && round.mode !== "online" ? { seed: String(round.seed), mode: round.mode } : {};
-  history.replaceState(null, "", `${location.pathname}${Object.keys(query).length > 0 ? `?${new URLSearchParams(query)}` : ""}`);
+  // The rest of the address stays, such as what a verify script asks for.
+  const query = new URLSearchParams(location.search);
+  for (const name of ["room", "seed", "mode"]) query.delete(name);
+  if (lobby.code) query.set("room", lobby.code);
+  else if (round && round.mode !== "online") {
+    query.set("seed", String(round.seed));
+    query.set("mode", round.mode);
+  }
+  history.replaceState(null, "", `${location.pathname}${query.size > 0 ? `?${query}` : ""}`);
 };
 /** Short enough to read out to someone else. */
 const randomSeed = () => 1 + Math.floor(Math.random() * 9999);
@@ -67,10 +74,12 @@ const endMatch = () => {
   match = undefined;
 };
 
-const play = async (next: Round) => {
+/** Plays a round from its start, or from where it was saved. */
+const play = async (next: Round, saved?: SavedMatch) => {
   closeDialogs();
   round = next;
   endMatch();
+  if (next.mode !== "online" && !saved) savedMatch.clear();
   showAddress();
   loading.open(MODE_NAMES[next.mode], `Map ${next.mode === "online" ? next.session.getSnapshot().state.map.seed : next.seed}`);
   loading.show("Loading models", modelsShare * MODELS_SHARE);
@@ -83,7 +92,7 @@ const play = async (next: Round) => {
     await nextPaint();
     if (round !== next) return;
     const current = match = new Match({
-      session: next.mode === "online" ? next.session : createLocalSession(next.seed, next.mode),
+      session: next.mode === "online" ? next.session : createLocalSession(next.seed, next.mode, saved?.snapshot),
       mode: next.mode, rival: next.mode === "online" ? next.rival : "The enemy",
       canvas, labels: requireElement("#labels"), models: loaded, hud, tips, onHandover: handOver,
     });
@@ -107,12 +116,20 @@ const play = async (next: Round) => {
     else leave();
   }
 };
-const playMap = (mode: LocalMode, seed = randomSeed()) => void play({ mode, seed });
+/** Starts a match on this device in place of the unfinished one, if the player lets that go. */
+const playNew = async (mode: LocalMode, seed = randomSeed()) => {
+  const saved = savedMatch.read();
+  if (!saved || await ask({
+    title: "Start a new match?", text: `Your match on turn ${saved.snapshot.state.turn} will be lost.`,
+    cancel: match ? "Keep playing" : "Cancel", confirm: "New match", tone: "stop",
+  })) void play({ mode, seed });
+};
+const resume = (saved: SavedMatch) => void play({ mode: saved.mode, seed: saved.snapshot.state.map.seed }, saved);
 const newMap = () => {
-  if (round && round.mode !== "online") playMap(round.mode);
+  if (round && round.mode !== "online") void playNew(round.mode);
 };
 
-const openMenu = (mode: MatchMode = "ai") => {
+const openMenu = (mode?: MatchMode) => {
   closeDialogs();
   menu.open(mode);
   round = undefined;
@@ -126,7 +143,19 @@ const leave = () => {
   else openMenu(round?.mode);
 };
 
-const menu = createMenu((mode) => playMap(mode));
+const menu = createMenu({
+  lastMatch: () => {
+    const saved = savedMatch.read();
+    return saved && `${MODE_NAMES[saved.mode]}, turn ${saved.snapshot.state.turn}`;
+  },
+  play: (mode) => void playNew(mode),
+  resume: () => {
+    const saved = savedMatch.read();
+    if (saved) resume(saved);
+    // Another tab has finished it.
+    else menu.open();
+  },
+});
 const tips = createTips();
 const lobby = createLobby({
   play: (session, rival) => void play({ mode: "online", session, rival }),
@@ -152,8 +181,7 @@ const matchMenu = createMatchMenu({
   describe: () => match && round && {
     mode: MODE_NAMES[round.mode], isOnline: round.mode === "online",
     detail: round.mode === "online" ? `Against ${round.rival}, turn ${match.turn}` : `Map ${round.seed}, turn ${match.turn}`,
-    loss: !match.isUnderWay ? undefined
-      : round.mode === "online" ? `Leaving gives ${round.rival} the win.` : `Your match on turn ${match.turn} will be lost.`,
+    loss: round.mode === "online" && !match.isDecided ? `Leaving gives ${round.rival} the win.` : undefined,
   },
   newMap,
   leave,
@@ -227,4 +255,13 @@ if (invitation) {
   loading.open(MODE_NAMES.online, "");
   loading.show("Joining the match", 0);
   lobby.join(invitation);
-} else if (params.has("seed")) playMap(mode, Number(params.get("seed")) || undefined);
+} else {
+  openMenu();
+  if (params.has("seed")) {
+    const seed = Number(params.get("seed")) || undefined;
+    const saved = savedMatch.read();
+    // The address names the match being played, so reloading the page goes on with it.
+    if (saved?.mode === mode && saved.snapshot.state.map.seed === seed) resume(saved);
+    else void playNew(mode, seed);
+  }
+}

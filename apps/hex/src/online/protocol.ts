@@ -1,7 +1,7 @@
 import type { GameTypes, Seat } from "@dune77/multiplayer";
 import type { GameAction, GameEvent, GameState, Owner } from "../dune77/state";
 
-/** Bump it when an older page could no longer play against the server, which includes any change to `generateMap`. */
+/** Bump it when an older page could no longer play against the server, which includes any change to `generateMap`. It drops saved matches too, so bump it with any change to `GameState`. */
 export const HEX_VERSION = 1;
 
 /** Where the Worker serves this game's rooms. From the root, so it holds wherever the page itself is served. */

@@ -9,7 +9,7 @@ import { requireElement } from "./dom";
 import { bindFullscreen } from "./fullscreen";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
 import { formatClock, hideMatchOutcome, showMatchOutcome, type ShownOutcome } from "./matchOutcome";
-import type { RemoteMatchSession } from "./matchSession";
+import { OutdatedMatchError, type RemoteMatchSession } from "./matchSession";
 import { createLobby } from "./multiplayer/lobby";
 import { DUNE77_MAP_PLAYERS } from "./multiplayer/protocol";
 import { MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
@@ -21,6 +21,8 @@ import {
   PATCH_GROUND_TEXTURES,
   type GroundTextureId,
 } from "./materials";
+import { savedMatch, type SavedMatch } from "./savedMatch";
+import { SIMULATION_TICK_SECONDS } from "./sim/simulationConstants";
 import { addSkyLight } from "./skyLight";
 import "./style.css";
 import { cssColor, UI_ATTACK_COLOR } from "./uiColors";
@@ -194,7 +196,22 @@ const showAddress = () => {
 const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
 const isOnline = () => round?.mode === "online";
 
-const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
+/** Often enough that a crash costs seconds; closing or reloading the page saves on its own. */
+const SAVE_INTERVAL_MS = 5_000;
+/** Keeps the match against the AI as it stands, or drops it once it is decided. */
+const saveMatch = () => {
+  if (loading || round?.mode !== "ai") return;
+  const record = activeSystem()?.record;
+  const { x, z } = mapCamera.focusPoint;
+  if (record) savedMatch.write({ seed: round.seed, record, focus: { x, z } });
+  else savedMatch.clear();
+};
+setInterval(saveMatch, SAVE_INTERVAL_MS);
+window.addEventListener("pagehide", saveMatch);
+// A phone may close a page in the background without another word.
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveMatch(); });
+
+const loadMatch = async (seed: number, session?: RemoteMatchSession, saved?: SavedMatch) => {
   loadingScreen.show("terrain");
   // Building the ground blocks the page for a moment, so its name must be on screen before.
   await nextPaint();
@@ -211,7 +228,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
     create: () => ({ map, world: createWorld(map, {
-      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays, fogOfWar, army: verifyArmy,
+      scenery: !lightRender, session, startingTitanium: verifyStockpile, ai: enemyPlays, fogOfWar, army: verifyArmy, record: saved?.record,
     }) }),
     add: (next) => scene.add(next),
     bindInput: (next) => unitInput.setWorld(next),
@@ -226,7 +243,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   tacticalMap.setWorld(map, unitSystem);
   mapCamera.setTerrain(map);
   updateGroundStyle();
-  mapCamera.focus(world.userData.focus);
+  mapCamera.focus(saved?.focus ?? world.userData.focus);
   updateSunFocus();
   try {
     await Promise.all([world.userData.environment?.ready, unitSystem.loadModels(), downloads.settled()]);
@@ -237,8 +254,9 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
 
   // Not awaited: the match can start before its sounds are there, but not before its models.
   void sound.load();
-  loadingScreen.show("navigation");
-  await unitSystem.matchReady;
+  const waitingFor = saved ? "replay" : "navigation";
+  loadingScreen.show(waitingFor);
+  await unitSystem.matchReady((share) => loadingScreen.show(waitingFor, share));
 
   loadingScreen.show("shaders");
   // Whether there is fog decides which shaders the materials compile.
@@ -272,22 +290,37 @@ const closeDialogs = () => {
   for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
 };
 
-const play = (next: Round) => {
+/** Plays a round from its start, or from where it was saved. */
+const play = (next: Round, saved?: SavedMatch) => {
   // A second match would replace the world the first is still loading into.
   if (loading) return;
   loading = true;
   closeDialogs();
   round = next;
+  if (next.mode === "ai" && !saved) savedMatch.clear();
   showAddress();
   loadingScreen.open(MODE_NAMES[next.mode], `Map ${next.seed}`);
   showScreen("loading");
-  matchReady = loadMatch(next.seed, next.mode === "online" ? next.session : undefined).then(async () => {
+  matchReady = loadMatch(next.seed, next.mode === "online" ? next.session : undefined, saved).then(async () => {
     loading = false;
     await loadingScreen.close();
     showScreen("match");
     syncClock();
   });
   matchReady.catch(async (error: unknown) => {
+    // What is half loaded is no match to save.
+    round = undefined;
+    if (error instanceof OutdatedMatchError) {
+      savedMatch.clear();
+      const isNew = await ask({
+        title: "This match cannot go on", text: "The game has changed since you last played it.",
+        cancel: "Main menu", confirm: "New match", tone: "go",
+      });
+      loading = false;
+      if (isNew) play({ mode: "ai", seed: randomSeed() });
+      else openMenu();
+      return;
+    }
     console.error(error);
     const again = await ask({
       title: "The match did not load",
@@ -303,10 +336,20 @@ const play = (next: Round) => {
   });
 };
 /** Short enough to read out to someone else. */
-const playNewMap = () => play({ mode: "ai", seed: 1 + Math.floor(Math.random() * 9999) });
-const playAgain = () => { if (round?.mode === "ai") play(round); };
+const randomSeed = () => 1 + Math.floor(Math.random() * 9999);
+/** Starts a match against the AI in place of the unfinished one, if the player lets that go. */
+const playNew = async (seed = randomSeed()) => {
+  saveMatch();
+  if (!savedMatch.read() || await ask({
+    title: "Start a new match?", text: "Your match against AI will be lost.",
+    cancel: round ? "Keep playing" : "Cancel", confirm: "New match", tone: "stop",
+  })) play({ mode: "ai", seed });
+};
+const playAgain = () => { if (round?.mode === "ai") void playNew(round.seed); };
+const resume = (saved: SavedMatch) => play({ mode: "ai", seed: saved.seed }, saved);
 
-const openMenu = (mode: MatchMode = "ai") => {
+const openMenu = (mode?: MatchMode) => {
+  saveMatch();
   closeDialogs();
   menu.open(mode);
   round = undefined;
@@ -330,7 +373,19 @@ const leave = () => {
 drawIcons();
 fillHelp();
 const pages = createPages();
-const menu = createMenu(pages, playNewMap);
+const menu = createMenu(pages, {
+  lastMatch: () => {
+    const saved = savedMatch.read();
+    return saved && `${MODE_NAMES.ai}, ${formatClock(saved.record.tick * SIMULATION_TICK_SECONDS)}`;
+  },
+  play: () => void playNew(),
+  resume: () => {
+    const saved = savedMatch.read();
+    if (saved) resume(saved);
+    // Another tab has finished it.
+    else menu.open();
+  },
+});
 const lobby = createLobby({
   play: (session, rival) => play({ mode: "online", seed: session.seed, session, rival }),
   wait() {
@@ -348,7 +403,7 @@ const matchMenu = createMatchMenu(pages, {
     isDecided: visibleOutcome !== undefined,
   },
   restart: playAgain,
-  newMap: playNewMap,
+  newMap: () => void playNew(),
   leave,
 });
 
@@ -366,7 +421,7 @@ const updateMatchOutcome = () => {
 };
 
 requireElement("#play-again").addEventListener("click", playAgain);
-requireElement("#play-new").addEventListener("click", playNewMap);
+requireElement("#play-new").addEventListener("click", () => void playNew());
 requireElement("#leave-result").addEventListener("click", leave);
 requireElement("#view-board").addEventListener("click", () => { document.documentElement.dataset.result = "aside"; });
 requireElement("#view-result").addEventListener("click", () => { document.documentElement.dataset.result = "shown"; });
@@ -466,4 +521,13 @@ if (invitation) {
   loadingScreen.open(MODE_NAMES.online, "");
   loadingScreen.show("joining");
   lobby.join(invitation.trim().toUpperCase());
-} else if (params.get("seed")) play({ mode: "ai", seed: Number(params.get("seed")) || 77 });
+} else {
+  openMenu();
+  if (params.get("seed")) {
+    const seed = Number(params.get("seed")) || 77;
+    const saved = savedMatch.read();
+    // The address names the match being played, so reloading the page goes on with it.
+    if (saved?.seed === seed) resume(saved);
+    else void playNew(seed);
+  }
+}

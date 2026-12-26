@@ -28,6 +28,7 @@ import {
 } from "./deathEffects";
 import { sampleHeight, type GeneratedMap } from "./map";
 import { disposeModel } from "./modelAssets";
+import type { MatchRecord } from "./sim/matchRecord";
 import { createLocalMatchSession, type MatchFrame, type MatchSession } from "./matchSession";
 import {
   UNIT_CATALOG,
@@ -859,6 +860,8 @@ export class UnitSystem {
     rules: Pick<SimulationOptions, "startingTitanium" | "aiPlayerIds" | "fogOfWar"> = {},
     /** Whose side the player is on. */
     private readonly localPlayerId = LOCAL_PLAYER_ID,
+    /** Restores a local match, which then shows nothing before `matchReady`. */
+    record?: MatchRecord,
   ) {
     this.fog = rules.fogOfWar ? new FogOfWar(localPlayerId) : undefined;
     this.behemothBarrage = new BehemothBarrage(world, map);
@@ -904,6 +907,7 @@ export class UnitSystem {
         titaniumDeposits: [...this.currentDeposits.values()],
         ...(commandCenterPlayers.length > 1 ? { commandCenterElimination: commandCenterPlayers } : {}),
       },
+      record,
     );
     this.placementCursor = new PlacementCursor((kind) => createBuildingPresentation?.({ kind, ownerId: this.localPlayerId }));
     this.combinedRangeIndicator.name = "Combined attack range";
@@ -923,9 +927,16 @@ export class UnitSystem {
     this.syncSessionFrame();
   }
 
-  /** Settles once the simulation can start. */
-  get matchReady() {
-    return this.session.ready ?? Promise.resolve();
+  /** Settles once the simulation can start and what it starts with is known. */
+  async matchReady(onReplay?: (share: number) => void) {
+    this.session.onReplay = onReplay;
+    await this.session.ready;
+    this.syncSessionFrame();
+  }
+
+  /** All it takes to restore this match as it stands, if it can be and is not decided. */
+  get record() {
+    return this.session.record;
   }
 
   /** Starts the match clock, or lets it run on after `pauseMatch`. */
@@ -951,7 +962,8 @@ export class UnitSystem {
   /** A match opens with few kinds; the rest load now too, or the first of each would pop in late. */
   private async loadModelsToCome() {
     const kinds = new Set([...this.current.values(), ...this.currentBuildings.values()].map(({ kind }) => kind));
-    if (!kinds.has("command-center")) return;
+    // Nothing is known yet of a match that is still being restored.
+    if (this.frameVersion > 0 && !kinds.has("command-center")) return;
     const load = async <Kind extends UnitKind | BuildingKind>(
       models: Map<Kind, THREE.Object3D>, kind: Kind, create: () => Promise<THREE.Object3D | undefined>,
     ) => {

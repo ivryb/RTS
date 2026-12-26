@@ -8,6 +8,7 @@
     "./title": "./src/title.ts",
     "./icons": "./src/icons.ts",
     "./ask": "./src/ask.ts",
+    "./save": "./src/save.ts",
     "./game-ui.css": "./src/game-ui.css"
   }
 }

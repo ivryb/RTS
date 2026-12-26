@@ -33,23 +33,30 @@ export const createMatchMenu = (pages: Pages, { describe, restart, newMap, leave
     item("leave").textContent = isOnline ? "Leave match" : "Main menu";
     menu.showModal();
   };
-  /** Asks first, but only when there is something to lose. */
-  const leaveBy = async (title: string, confirm: string, go: () => void) => {
+  /** Only a match online is lost by leaving it. */
+  const requestLeave = async () => {
     menu.close();
     const match = describe();
     if (!match) return;
-    const text = match.rival === undefined ? "Your match against AI will be lost." : `Leaving gives ${match.rival} the win.`;
     // The question may outlive the match it is about, which closes it and counts as a no.
-    if (match.isDecided || await ask({ title, text, cancel: "Keep playing", confirm, tone: "stop" })) go();
+    if (match.isDecided || match.rival === undefined || await ask({
+      title: "Leave this match?", text: `Leaving gives ${match.rival} the win.`,
+      cancel: "Keep playing", confirm: "Leave match", tone: "stop",
+    })) leave();
   };
   const requestRestart = () => {
-    if (describe()?.rival === undefined) void leaveBy("Restart this match?", "Restart", restart);
+    if (describe()?.rival !== undefined) return;
+    menu.close();
+    restart();
   };
   requireElement("#open-menu").addEventListener("click", open);
   item("resume").addEventListener("click", () => menu.close());
   item("restart").addEventListener("click", requestRestart);
-  item("new-map").addEventListener("click", () => leaveBy("Start a new match?", "New match", newMap));
-  item("leave").addEventListener("click", () => leaveBy("Leave this match?", "Leave match", leave));
+  item("new-map").addEventListener("click", () => {
+    menu.close();
+    newMap();
+  });
+  item("leave").addEventListener("click", requestLeave);
   for (const page of ["help", "settings"] as const) {
     item(page).addEventListener("click", () => {
       menu.close();

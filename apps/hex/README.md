@@ -4,6 +4,8 @@ An experimental turn-based 1v1 on a hex board, fought with squads, in Dune77's w
 
 The page opens on its menu, and every match from there gets a new map. `?seed=77&mode=ai` goes straight to a map and an opponent (`ai` or `hotseat`), which is also what the address says during a match; `?room=CODE` joins a match [online](#online).
 
+`src/localMatch.ts` saves the state of a match on this device after every order, one match at a time and until someone has won. Reloading the page goes on with it, a new visit offers it as Last match, and starting another asks first. An online match leaves it alone.
+
 Click to select, move, attack and mine; drag, WASD or the arrow keys pan; the wheel or two fingers zoom, all the way out to the whole board. `N` goes to the next ready unit, `1` to `5` press the strip's buttons, `Space` or `Enter` ends the turn or skips the opponent's playback, `Esc` steps back and then opens the menu. `Tab` walks the buttons as on any page. A finger's first tap on an enemy only shows the forecast; the Attack button strikes.
 
 ## Map
@@ -20,6 +22,7 @@ Click to select, move, attack and mine; drag, WASD or the arrow keys pan; the wh
 | `src/dune77/view/` | Models, scenery, and playing events on the board | the above, `src/modelAssets.ts` |
 | `src/ui/` | Menu, loading screen, HUD, piece labels, tips | `dune77`, `@dune77/game-ui` |
 | `src/online/` | Online matches: protocol, session, lobby | `dune77`, `ui`, `@dune77/multiplayer` |
+| `src/localMatch.ts` | A match this browser runs itself, and keeping the unfinished one | `dune77`, `hex-core`, `@dune77/game-ui` |
 | `src/match.ts` | One match: pointer and keys to actions, session updates to animation | all of them |
 | `src/main.ts` | The way from the menu through loading into a match and back | all of them |
 
@@ -50,7 +53,7 @@ Two players at one screen pass the device between turns: a band covers the board
 
 `?room=CODE` opens a room, also after a reload in the middle of a match. Whoever opens an invite link joins with the name they last used, without being asked anything. A match starts as soon as both players are there, and chance decides who moves first. Turns have no time limit. A player who is disconnected for ten minutes in all forfeits; matches survive a deploy. After missed actions the board jumps to the present instead of playing them.
 
-Bump `HEX_VERSION` with any change to the map generator or to the state: older pages are then told to reload.
+Bump `HEX_VERSION` with any change to the map generator or to the state: older pages are then told to reload, and matches saved in a browser are dropped.
 
 ## Checks
 
@@ -61,6 +64,6 @@ box 'bun run dev >/tmp/vite-hex.log 2>&1 & sleep 5; bun run preview:capture:hex 
 box pull art/workbench/renders/hex-track3/
 ```
 
-`tools/verify/specs/hex-menu.spec.ts` covers the menu, leaving a match, the keys, the tips and attacking by touch; `hex-enemy-turn.spec.ts` ending turns, skipping the opponent's and passing the device. `tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
+`tools/verify/specs/hex-menu.spec.ts` covers the menu, replacing a match, the keys, the tips and attacking by touch; `hex-enemy-turn.spec.ts` ending turns, skipping the opponent's and passing the device; `saved-match.spec.ts` the saved match of both games. `tools/verify/specs/hex-multiplayer.spec.ts` plays an online match between two browsers; the `verify-dune77` skill has the command.
 
 Both captures fail on console errors and on clicks that do not do what they should. Run them one after the other: Boat draws in software, and two pages at once starve each other.

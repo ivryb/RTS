@@ -117,7 +117,7 @@ test("buildings look the same in every presentation state", async ({ page }) => 
 
   // A restart frees the first match's shared models and loads them again for the next one.
   await page.keyboard.press("KeyR");
-  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "New match" }).click();
   await page.waitForTimeout(2_000);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.__dune77!.ready());

@@ -16,6 +16,7 @@ import {
 import type { TitaniumDepositState } from "./sim/harvesting";
 import type { ExploredRows } from "./sim/fogOfWar";
 import type { ConstructionTerrain } from "./sim/construction";
+import { digestOf, type MatchRecord, type RecordedCommand } from "./sim/matchRecord";
 
 export interface MatchFrame {
   version: number;
@@ -53,8 +54,15 @@ export interface MatchSession {
   advance(deltaSeconds: number): void;
   readFrame(afterVersion: number): MatchFrame | undefined;
   commandResult?(commandId: string): CommandResult | undefined;
+  /** All it takes to restore the match as it stands; undefined once it is decided. */
+  readonly record?: MatchRecord;
+  /** Reports how much of a restored match has been replayed, from 0 to 1. */
+  onReplay?: (share: number) => void;
   dispose?(): void;
 }
+
+/** The game has changed since the match was saved, so it cannot be restored. */
+export class OutdatedMatchError extends Error {}
 
 export class LocalMatchSession implements MatchSession {
   private accumulator = 0;
@@ -117,7 +125,9 @@ export class LocalMatchSession implements MatchSession {
 }
 
 export type LocalWorkerReply =
-  | { type: "frame"; frame: MatchFrame }
+  /** With the commands that came since the last one. */
+  | { type: "frame"; frame: MatchFrame; commands: readonly RecordedCommand[] }
+  | { type: "replaying"; share: number }
   | { type: "command-result"; result: DispatchResult };
 
 /** This many frames waiting is a second's worth: nothing draws the match, as in a hidden tab or while it loads. */
@@ -250,17 +260,24 @@ export type LocalWorkerMessage =
     buildings: readonly BuildingState[];
     terrain?: ConstructionTerrain;
     options?: SimulationOptions;
+    record?: MatchRecord;
   }
   | { type: "start" }
   | { type: "pause" }
   | { type: "command"; command: PlayerCommand };
 
-/** Runs the match in a Worker. Its clock stands still until `start`, so loading costs no match time. */
+/**
+ * Runs the match in a Worker. Its clock stands still until `start`, so loading costs no match time.
+ * With a record it goes on from there, and has no frame to show before it is ready.
+ */
 export class WorkerMatchSession implements MatchSession {
   readonly ready: Promise<void>;
+  onReplay?: (share: number) => void;
   private sequence = 0;
   private readonly frames: MatchFrame[];
-  private latestVersion = 1;
+  private latestVersion: number;
+  private latestFrame?: MatchFrame;
+  private readonly commands: RecordedCommand[];
   private readonly results = new Map<string, DispatchResult>();
   private readonly worker = new Worker(new URL("./sim/matchWorker.ts", import.meta.url), {
     type: "module",
@@ -272,24 +289,37 @@ export class WorkerMatchSession implements MatchSession {
     buildings: readonly BuildingState[],
     terrain?: ConstructionTerrain,
     options?: SimulationOptions,
+    record?: MatchRecord,
   ) {
     const known = ({ ownerId }: UnitState | BuildingState) => !options?.fogOfWar || ownerId === playerId;
-    this.frames = [{
+    this.latestVersion = record ? 0 : 1;
+    this.commands = [...record?.commands ?? []];
+    this.frames = record ? [] : [{
       version: 1, tick: 0, full: true, units: units.filter(known), buildings: buildings.filter(known), events: [],
       titaniumDeposits: options?.titaniumDeposits ?? [],
       playerTitanium: options?.startingTitanium ?? {},
     }];
     let settleReady = () => {};
+    let failReady = (_error: Error) => {};
     this.ready = new Promise((resolve, reject) => {
       settleReady = resolve;
+      failReady = reject;
       this.worker.onerror = (event) => reject(new Error(`The match failed to start: ${event.message}`));
     });
     this.worker.onmessage = ({ data }: MessageEvent<LocalWorkerReply>) => {
-      // The Worker reports its first frame once it has built the navigation mesh.
-      settleReady();
-      if (data.type === "frame" && data.frame.version > this.latestVersion) {
-        this.latestVersion = data.frame.version;
-        this.frames.push(data.frame);
+      if (data.type === "replaying") return this.onReplay?.(data.share);
+      if (data.type === "frame") {
+        if (record && !this.latestFrame && digestOf(data.frame) !== record.digest) {
+          return failReady(new OutdatedMatchError("Replaying the saved match led elsewhere"));
+        }
+        this.latestFrame = data.frame;
+        this.commands.push(...data.commands);
+        // The Worker reports its first frame once it has built the navigation mesh, and replayed the record.
+        settleReady();
+        if (data.frame.version > this.latestVersion) {
+          this.latestVersion = data.frame.version;
+          this.frames.push(data.frame);
+        }
       }
       if (data.type === "command-result" && data.result.commandId) {
         this.results.set(data.result.commandId, data.result);
@@ -302,6 +332,7 @@ export class WorkerMatchSession implements MatchSession {
       buildings,
       terrain,
       options,
+      record,
     } satisfies LocalWorkerMessage);
   }
 
@@ -333,6 +364,12 @@ export class WorkerMatchSession implements MatchSession {
     return this.results.get(commandId);
   }
 
+  get record(): MatchRecord | undefined {
+    const frame = this.latestFrame;
+    if (!frame || frame.matchResult) return undefined;
+    return { tick: frame.tick, commands: this.commands, digest: digestOf(frame) };
+  }
+
   dispose() {
     this.worker.terminate();
   }
@@ -344,9 +381,10 @@ export const createLocalMatchSession = (
   buildings: readonly BuildingState[],
   terrain?: ConstructionTerrain,
   options?: SimulationOptions,
+  record?: MatchRecord,
 ): MatchSession => !("window" in globalThis)
   ? new LocalMatchSession(playerId, new LocalUnitSimulation(units, buildings, terrain, options))
-  : new WorkerMatchSession(playerId, units, buildings, terrain, options);
+  : new WorkerMatchSession(playerId, units, buildings, terrain, options, record);
 
 const submission = (commandId: string, result: DispatchResult): CommandSubmission => ({
   commandId,
