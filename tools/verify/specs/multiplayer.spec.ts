@@ -14,50 +14,63 @@ test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => 
 const shoot = (page: Page, name: string) =>
   page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
 
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+
 /** A player with a browser of their own, which is what makes them someone else to the server. */
-const enter = async (browser: Browser, query: string, viewport = { width: 1280, height: 720 }) => {
+const enter = async (browser: Browser, query: string, viewport = DESKTOP, name = "") => {
   const context = await browser.newContext({ viewport });
+  await context.addInitScript((own) => {
+    // As if they had played online here before. A page that is gone, about:blank, has no storage.
+    if (own && location.origin !== "null") localStorage.setItem("dune77.player-name", own);
+  }, name);
   const page = await context.newPage();
   await page.goto(`./rts/?verify=1&render=light&${query}`);
   return page;
 };
 
 const inMatch = async (page: Page) => {
-  await expect(page.locator("body")).toHaveAttribute("data-match", "multiplayer", { timeout: LOAD_MS });
-  await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
+  await expect(page.locator("#hud")).toBeVisible({ timeout: LOAD_MS });
+};
+
+/** Opens a room from the main menu and returns its code. */
+const host = async (page: Page, name: string) => {
+  await page.locator("#modes [value=online]").check();
+  await page.fill("#player-name", name);
+  await page.click("#create-match");
+  await expect(page.locator("#room-status")).toHaveText("Send the link. You start the match once they are here.");
+  return (await page.locator("#match-code").textContent())!;
+};
+
+const giveUp = async (page: Page) => {
+  await page.click("#open-menu");
+  await page.click("[data-item=leave]");
+  await page.getByRole("dialog", { name: "Leave this match?" }).getByRole("button", { name: "Leave match" }).click();
 };
 
 test("two players meet through an invite link, fight, drop out, return, and play again", async ({ browser }) => {
-  // The room is opened from a skirmish, which waits behind the lobby.
-  const ana = await enter(browser, "seed=77&ai=off");
-  await ana.waitForFunction(() => Boolean(window.__dune77));
-  await ana.evaluate(() => window.__dune77!.ready());
-  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
-  await ana.click("#open-multiplayer");
+  const ana = await enter(browser, "");
+  await ana.locator("#modes [value=online]").check();
   await shoot(ana, "entry");
-  await ana.fill("#player-name", "Ana");
-  await ana.click("#create-room");
-  await expect(ana.locator("#room-status")).toContainText("Send the link");
-  const held = (await snapshot(ana)).tick;
+  const code = await host(ana, "Ana");
+  await expect(ana.locator("#start-match")).toBeDisabled();
   await shoot(ana, "lobby-alone");
-  const invite = await ana.inputValue("#invite-link");
-  const code = new URL(invite).searchParams.get("room")!;
-  expect(ana.url()).toBe(invite);
-  await expect(ana.locator("#room-code")).toHaveText(code);
+  expect(new URL(ana.url()).searchParams.get("room")).toBe(code);
 
-  const bo = await enter(browser, `room=${code}`, { width: 390, height: 844 });
-  await expect(bo.locator("#room-code-input")).toHaveValue(code);
-  await shoot(bo, "invited-phone");
-  await bo.fill("#player-name", "Bo");
-  await bo.click("#join-button");
-  await expect(bo.locator("#seats")).toContainText("Ana");
-  await bo.click("#toggle-ready");
-  await expect(ana.locator("#seats li", { hasText: "Bo" }).locator("b")).toHaveText("Ready");
-  await shoot(ana, "lobby-opponent-ready");
+  // The link is all Bo needs: nothing to type, and nobody to tell that they are ready.
+  const bo = await enter(browser, `room=${code}`, PHONE, "Bo");
+  await expect(bo.locator("#room-status")).toHaveText("Ana starts the match.");
+  await expect(bo.locator("#start-match")).toBeHidden();
+  await expect(ana.locator("#rival")).toContainText("Bo");
+  await expect(ana.locator("#rival")).toContainText("Ready");
+  await expect(ana.locator("#room-status")).toHaveText("Bo is here. Start when you are.");
+  await shoot(ana, "lobby-opponent-here");
   await shoot(bo, "lobby-phone");
-  expect((await snapshot(ana)).tick).toBe(held);
+  // It is the host who starts, and nothing happens before.
+  await ana.waitForTimeout(1_500);
+  await expect(ana.locator("#hud")).toBeHidden();
 
-  await ana.click("#toggle-ready");
+  await ana.click("#start-match");
   await Promise.all([inMatch(ana), inMatch(bo)]);
   for (const [page, owner, name] of [[ana, "player-1", "seat-1"], [bo, "player-2", "seat-2"]] as const) {
     // The view opens on the player's own base.
@@ -82,57 +95,61 @@ test("two players meet through an invite link, fight, drop out, return, and play
   const { units, buildings } = await snapshot(ana);
   expect(new Set([...units, ...buildings].map(({ ownerId }) => ownerId))).toEqual(new Set(["player-1"]));
 
+  // The other player goes on, so a panel does not stop the clock here.
+  await ana.click("#open-menu");
+  await expect(ana.locator("[data-item=restart]")).toBeHidden();
+  const { tick } = await snapshot(ana);
+  await waitForSnapshot(ana, (later) => later.tick > tick + 10);
+  await shoot(ana, "menu-online");
+  await ana.keyboard.press("Escape");
+
   await bo.goto("about:blank");
   await expect(ana.locator("#match-notice")).toBeVisible({ timeout: 30_000 });
-  await expect(ana.locator("#match-notice-countdown")).toHaveText(/0[01]:\d\d/);
+  await expect(ana.locator("#match-notice-title")).toHaveText("Bo disconnected");
+  await expect(ana.locator("#match-notice-countdown")).toHaveText(/[01]:\d\d/);
   await shoot(ana, "opponent-away");
   await bo.goto(`./rts/?verify=1&render=light&room=${code}`);
   await inMatch(bo);
   await expect(ana.locator("#match-notice")).toBeHidden();
 
-  await ana.click("#surrender-match");
-  await shoot(ana, "surrender");
-  await ana.click("#keep-fighting");
-  await bo.click("#surrender-match");
-  await bo.click("#confirm-surrender");
+  await ana.click("#open-menu");
+  await ana.click("[data-item=leave]");
+  await expect(ana.getByRole("dialog")).toContainText("Leaving gives Bo the win.");
+  await shoot(ana, "leave-question");
+  await ana.getByRole("button", { name: "Keep playing" }).click();
+  await giveUp(bo);
   await expect(ana.locator("#match-outcome-title")).toHaveText("Victory");
-  await expect(ana.locator("#match-outcome-detail")).toHaveText("Your opponent left the match.");
-  await expect(ana.locator("#rematch-status")).toHaveText("Bo has left the room.");
+  await expect(ana.locator("#match-outcome-detail")).toHaveText("Bo left the match");
+  await expect(ana.locator("#rematch-status")).toHaveText("Bo has left");
   await expect(ana.locator("#match-stats div")).toHaveCount(5);
   await shoot(ana, "victory");
-  // The one who gave up goes back to a skirmish.
-  await expect(bo.locator("body")).toHaveAttribute("data-match", "skirmish", { timeout: LOAD_MS });
-  await expect(bo).toHaveURL(/\?seed=77$/);
+  // The one who gave up is back in the menu, with no match they did not ask for.
+  await expect(bo.locator("#create-match")).toBeVisible();
+  await bo.waitForTimeout(1_000);
+  expect(await snapshot(bo)).toBeNull();
+  expect(new URL(bo.url()).search).toBe("");
 
-  await ana.click("#rematch");
-  await expect(ana.locator("#seats .is-you b")).toHaveText("Ready");
   await bo.goto(`./rts/?verify=1&render=light&room=${code}`);
-  await bo.click("#toggle-ready");
-  await expect(ana.locator("#match-outcome")).toBeHidden({ timeout: LOAD_MS });
+  await expect(ana.locator("#rematch")).toBeVisible();
+  await ana.click("#rematch");
   await Promise.all([inMatch(ana), inMatch(bo)]);
+  await expect(ana.locator("#match-outcome")).toBeHidden({ timeout: LOAD_MS });
   expect((await snapshot(ana)).outcome).toBeUndefined();
 
-  await ana.click("#surrender-match");
-  await ana.click("#confirm-surrender");
-  await expect(ana.locator("body")).toHaveAttribute("data-match", "skirmish", { timeout: LOAD_MS });
-  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
-  await waitForSnapshot(ana, ({ tick, units }) => tick > 5 && units.some(({ ownerId }) => ownerId === "local-player"));
-  await expect(ana.locator("#pause-match")).toBeEnabled();
+  await giveUp(ana);
+  await expect(ana.locator("#create-match")).toBeVisible();
+  await expect(bo.locator("#match-outcome-title")).toHaveText("Victory");
+  await shoot(bo, "victory-phone");
+  await bo.click("#leave-result");
+  await expect(bo.locator("#create-match")).toBeVisible();
+  expect(await snapshot(bo)).toBeNull();
 });
 
 test("an attack-move and a rally onto ore work online, and the opponent does not see where they lead", async ({ browser }) => {
-  const ana = await enter(browser, "seed=77&ai=off");
-  await ana.waitForFunction(() => Boolean(window.__dune77));
-  await expect(ana.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
-  await ana.click("#open-multiplayer");
-  await ana.fill("#player-name", "Ana");
-  await ana.click("#create-room");
-  await expect(ana.locator("#room-status")).toContainText("Send the link");
-  const bo = await enter(browser, `room=${new URL(ana.url()).searchParams.get("room")}`, { width: 390, height: 844 });
-  await bo.fill("#player-name", "Bo");
-  await bo.click("#join-button");
-  await bo.click("#toggle-ready");
-  await ana.click("#toggle-ready");
+  const ana = await enter(browser, "");
+  const code = await host(ana, "Ana");
+  const bo = await enter(browser, `room=${code}`, PHONE, "Bo");
+  await ana.click("#start-match");
   await Promise.all([inMatch(ana), inMatch(bo)]);
 
   // Seat 1 sends a soldier on an attack-move and rallies onto its ore, and a new Scout mines there
@@ -165,15 +182,31 @@ test("an attack-move and a rally onto ore work online, and the opponent does not
   expect((await snapshot(bo)).buildings.some(({ id }) => id === base.id)).toBe(false);
 });
 
-test("a room that does not exist says so, and the skirmish is one click away", async ({ browser }) => {
-  const page = await enter(browser, "room=ABC234", { width: 390, height: 844 });
-  await page.fill("#player-name", "Ana");
-  await page.click("#join-button");
-  await expect(page.locator("#multiplayer-error")).toContainText("There is no room with this code");
-  await expect(page.locator("#create-room")).toBeVisible();
-  await shoot(page, "room-not-found");
-  await page.click("#close-multiplayer");
-  await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
-  await waitForSnapshot(page, ({ tick }) => tick > 5);
-  await shoot(page, "skirmish-phone");
+test("a code that leads nowhere says so in the menu, where it can be corrected", async ({ browser }) => {
+  const page = await enter(browser, "room=ABC234", PHONE);
+  await expect(page.locator("#online-error")).toContainText("There is no match with this code");
+  await expect(page.locator("#code-input")).toHaveValue("ABC234");
+  await expect(page.locator("#create-match")).toBeVisible();
+  await shoot(page, "match-not-found");
+  await page.fill("#code-input", "XYZ789");
+  await expect(page.locator("#online-error")).toBeHidden();
+  await page.click("#join-match");
+  await expect(page.locator("#online-error")).toContainText("There is no match with this code");
+});
+
+test("a guest who hosts only while the host is away does not start the match", async ({ browser }) => {
+  const ana = await enter(browser, "");
+  const code = await host(ana, "Ana");
+  const bo = await enter(browser, `room=${code}`, PHONE, "Bo");
+  await expect(ana.locator("#start-match")).toBeEnabled();
+  await ana.goto("about:blank");
+  await expect(bo.locator("#room-status")).toHaveText("Ana is away.", { timeout: 30_000 });
+  await expect(bo.locator("#start-match")).toBeDisabled();
+  await shoot(bo, "host-away");
+  await ana.goto(`./rts/?verify=1&render=light&room=${code}`);
+  await expect(ana.locator("#start-match")).toBeEnabled({ timeout: 30_000 });
+  await ana.waitForTimeout(1_500);
+  await expect(ana.locator("#hud")).toBeHidden();
+  await ana.click("#start-match");
+  await Promise.all([inMatch(ana), inMatch(bo)]);
 });

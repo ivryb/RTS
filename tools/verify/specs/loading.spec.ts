@@ -17,10 +17,9 @@ test("the match clock waits for loading, and a restart loads again from 00:00", 
   await expect(loading).toBeHidden();
   await waitForSnapshot(page, ({ tick }) => tick > 15);
 
-  // A restart in the middle of a match asks first; the second press confirms it.
+  // A restart in the middle of a match asks first.
   await page.keyboard.press("r");
-  await expect(page.locator("#restart-confirm")).toBeVisible();
-  await page.keyboard.press("r");
+  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
   await expect(loading).toBeVisible();
   // A second restart while the first is loading is ignored rather than replacing its world.
   await page.keyboard.press("r");
@@ -37,7 +36,7 @@ test("a match that cannot load says so and offers another try", async ({ page })
   await page.goto("./rts/?seed=77&verify=1&render=light");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("status").first()).toContainText("could not load");
+  await expect(page.getByRole("dialog", { name: "The match did not load" })).toBeVisible();
   await page.screenshot({ path: `${evidenceDir}/loading-failed.png` });
   await page.unroute(/titanium-deposit.*\.glb/);
   await page.getByRole("button", { name: "Try again" }).click();
@@ -48,6 +47,11 @@ test("an async match-worker failure surfaces the retry screen instead of hanging
   await context.route(/wasm-compat/, (route) => route.abort());
   await page.goto("./rts/?seed=77&verify=1&render=light");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("status").first()).toContainText("could not load");
+  await expect(page.getByRole("dialog", { name: "The match did not load" })).toBeVisible();
   await context.unroute(/wasm-compat/);
+  // The other way out is the menu, from which a match loads again.
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await expect(page.locator("#play")).toBeVisible();
+  await page.click("#play");
+  await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
 });

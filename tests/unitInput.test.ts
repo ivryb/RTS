@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import {
-  formatAttackDamage,
   pickSurface,
   resolveAttackTarget,
   selectableEntityId,
@@ -59,10 +58,6 @@ describe("attack target resolution", () => {
     expect(resolveAttackTarget(system, "attack")).toBe(false);
     expect(commands).toEqual([]);
   });
-});
-
-test("formats attack damage for the unit toolbar", () => {
-  expect(formatAttackDamage(140)).toBe("Attack 140");
 });
 
 test("resolves unit, building and ore selections from nested model meshes", () => {

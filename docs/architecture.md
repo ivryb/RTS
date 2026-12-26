@@ -4,7 +4,9 @@
 
 The root `index.html` is the [games catalog](../apps/catalog/README.md) at `/`. The RTS is served at `/rts/` and [Dune77 Hex](../apps/hex/README.md) at `/hex/`, each from the page in the folder of that name; the build has one entry per page in `vite.config.ts`. The rest of this document is about the RTS.
 
-`rts/index.html` paints the loading screen and loads `src/main.ts`, which owns the renderer, input and the loading of a match.
+`rts/index.html` holds the markup of every screen and loads `src/main.ts`, which owns the renderer, the loading of a match, and which screen shows: `data-screen` on the page's root is `menu`, `loading` or `match`. The page opens on the menu with no match behind it, and comes back to it after one; `?seed=N` and `?room=CODE` go straight to a match. `src/ui/` has the menu, the drawer over a match, and the How to play and Settings pages that both show. The look comes from [Game UI](../packages/game-ui/README.md).
+
+`src/commandStrip.ts` is the strip along the bottom of a match, with all of its markup. It is told what is selected and reports what was pressed, so another arrangement of the commands changes that file and its styles in `src/style.css` only.
 
 A match loads in the stages the screen names, each finished before the next is shown:
 
@@ -13,7 +15,7 @@ A match loads in the stages the screen names, each finished before the next is s
 3. **Building navigation.** `matchWorker` has been building the navigation mesh since the world was created; this waits for its first frame.
 4. **Preparing shaders.** `UnitSystem.prepareRendering` compiles and draws everything the match can show, a part at a time, and lets the page paint in between.
 
-Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. `pauseMatch` stops the same clock: no tick runs until `startMatch` lets it go on, and `main.ts` holds the camera and the effects still meanwhile. Until then nothing else draws the scene.
+Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. `pauseMatch` stops the same clock: no tick runs until `startMatch` lets it go on, and `main.ts` holds the camera and the effects still meanwhile. In a match against the AI the clock stops for as long as any `<dialog>` is open, which `main.ts` watches for, so a new panel needs no code to pause.
 
 `src/audio.ts` plays every sound from the files in `assets/sounds/`, which [`build_sounds.py`](assets.md#sounds) has already balanced against each other. `loadMatch` starts their download after the models' and does not wait for it, so a sound that has not arrived is silent. Callers name what happened, and where for things on the map: `sound.play("hornet-shot", position)`. The module decides whether it is heard, from the player's volume, the distance to the view and how much is already playing. It stays silent until the player's first click or key, and wherever there is no `AudioContext`, as in tests.
 
@@ -82,7 +84,7 @@ multiplayer/lobby.ts ---> joinRoom <--- WebSocket ---> Dune77Room, one Durable O
 
 Each game's rooms have a path of their own, which `routeRooms` and `joinRoom` take as `prefix`: `/api/mp/rts/rooms` here, and `/api/mp/hex/rooms` for the hex game, whose `HexRoom` runs `server/hex.ts` ([online play](../apps/hex/README.md#online)). Another game adds its room class, binding, migration and one `routeRooms` line; the comment in `server/worker.ts` shows where. Clients call these paths from the root, so they work wherever the page is served.
 
-The skirmish against the AI stays the default and never contacts the server. `?room=CODE` opens that room instead, also after a reload in the middle of a match. The match starts as soon as both players are ready, so each loads the map while it is running, and the presentation then skips to the present.
+A match against the AI never contacts the server. `?room=CODE` opens that room, also after a reload in the middle of a match. A room starts its match once both players are ready: a guest's page says so on arrival, and the host's when they press Start match. Each then loads the map while it is running, and the presentation then skips to the present.
 
 To play locally, run `bun run build` once, then `bunx wrangler dev` beside `bun run dev`, which passes `/api` on to port 8787 or to `MP_WORKER_URL`. A deploy restarts the rooms: players keep their seats, but an RTS match being played is interrupted.
 

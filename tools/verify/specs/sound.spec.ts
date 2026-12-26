@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { EFFECT_FILES } from "../../../src/audio";
 import { VOICE_FILES } from "../../../src/unitVoices";
-import { clickEntity, clickWorld, openGame, snapshot } from "../helpers";
+import { clickEntity, clickWorld, openGame, openMatchPage, snapshot } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/sound";
 
@@ -45,7 +45,7 @@ test("sound starts with the first click, units answer, and Settings and N turn i
   await expect.poll(() => page.evaluate(() => (window as unknown as { __decoded: number }).__decoded), { timeout: 20_000 })
     .toBe(EFFECT_FILES.length + VOICE_FILES.length);
   // The first click opens the audio device; from then on a selection is heard.
-  await page.mouse.click(300, 23);
+  await page.mouse.click(640, 40);
   await page.waitForTimeout(500);
   const center = (await snapshot(page)).buildings.find(({ ownerId }) => ownerId === "local-player")!;
   await clickEntity(page, center.id);
@@ -59,7 +59,7 @@ test("sound starts with the first click, units answer, and Settings and N turn i
   await clickWorld(page, scout.x + 4, scout.z + 4);
   await expect.poll(spoken).toBe(2);
 
-  await page.click(".settings summary");
+  await openMatchPage(page, "settings");
   const volume = page.getByRole("slider", { name: "Sound" });
   const mute = page.getByRole("button", { name: "Mute", exact: true });
   await volume.fill("30");
@@ -76,7 +76,7 @@ test("sound starts with the first click, units answer, and Settings and N turn i
   expect(await starts()).toBe(silent);
 
   await openGame(page);
-  await page.click(".settings summary");
+  await openMatchPage(page, "settings");
   await expect(mute).toHaveAttribute("aria-pressed", "true");
   await expect(volume).toHaveValue("30");
   await page.keyboard.press("n");

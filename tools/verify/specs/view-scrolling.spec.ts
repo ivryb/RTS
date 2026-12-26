@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { clickEntity, openGame, screenPoint, snapshot } from "../helpers";
+import { clickEntity, openGame, openMatchPage, screenPoint, snapshot } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/view-scrolling";
 const WIDTH = 1280;
@@ -26,7 +26,6 @@ const rest = (page: Page, ms = 900) => travel(page, () => page.waitForTimeout(ms
 const STILL = { x: 0, y: 0 };
 
 const inFullscreen = (page: Page) => page.evaluate(() => Boolean(document.fullscreenElement));
-const barButton = (page: Page) => page.locator(".bar-button[data-fullscreen]");
 const enterFullscreen = async (page: Page) => {
   await page.keyboard.press("f");
   await expect.poll(() => inFullscreen(page)).toBe(true);
@@ -45,10 +44,15 @@ const paintedAt = async (page: Page, x: number, y: number) => {
     return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
   }, picture);
 };
-const DIALOG_COLOR = [0x16, 0x16, 0x16];
-const expectPainted = async (page: Page, dialog: string) => {
+/** Runs `act` and expects the dialog still painted on top after it, where it was before. */
+const expectStillPainted = async (page: Page, dialog: string, act: () => Promise<unknown>) => {
   const box = (await page.locator(dialog).boundingBox())!;
-  await expect.poll(() => paintedAt(page, Math.round(box.x) + 8, Math.round(box.y) + 8)).toEqual(DIALOG_COLOR);
+  const color = () => paintedAt(page, Math.round(box.x) + 60, Math.round(box.y) + 8);
+  // Its entrance has to be over for the two colours to compare.
+  await page.waitForTimeout(400);
+  const before = await color();
+  await act();
+  await expect.poll(async () => Math.max(...(await color()).map((channel, index) => Math.abs(channel - before[index]!)))).toBeLessThan(6);
 };
 
 const RIGHT = WIDTH - 1;
@@ -57,12 +61,12 @@ const BOTTOM = HEIGHT - 1;
 test("in full screen every edge and corner scrolls the view, over the bar and the HUD too", async ({ page }) => {
   await openGame(page);
   await enterFullscreen(page);
-  const minimap = (await page.locator(".minimap-panel").boundingBox())!;
+  const minimap = (await page.locator("#map").boundingBox())!;
   for (const [x, y, right, down] of [
     [0, 400, -1, 0], [RIGHT, 300, 1, 0], [640, 0, 0, -1], [640, BOTTOM, 0, 1],
     [0, 0, -1, -1], [RIGHT, 0, 1, -1], [0, BOTTOM, -1, 1], [RIGHT, BOTTOM, 1, 1],
-    // Beside the minimap and under the selection panel.
-    [RIGHT, minimap.y + 100, 1, 0], [200, BOTTOM, 0, 1],
+    // Beside the minimap and under it.
+    [0, minimap.y + 100, -1, 0], [200, BOTTOM, 0, 1],
   ] as const) {
     await centre(page);
     await page.mouse.move(x, y);
@@ -83,25 +87,26 @@ test("in full screen every edge and corner scrolls the view, over the bar and th
   await centre(page);
   await page.mouse.move(RIGHT, 300);
   await page.keyboard.press("r");
-  await expect(page.locator("#restart-confirm")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Restart this match?" })).toBeVisible();
   expect(await rest(page, 500)).toEqual(STILL);
 });
 
 test("reaching for a button does not move the view", async ({ page }) => {
   await openGame(page);
   await enterFullscreen(page);
-  const settings = (await page.locator(".settings summary").boundingBox())!;
-  const target = [settings.x + settings.width / 2, settings.y + settings.height / 2] as const;
-  // Up through the band below the bar.
-  await page.mouse.move(target[0], 200);
+  const menu = (await page.locator("#open-menu").boundingBox())!;
+  const target = [menu.x + menu.width / 2, menu.y + menu.height / 2] as const;
+  // Up along the left edge, clear of its band.
+  await page.mouse.move(target[0] + 60, 200);
   const reach = await travel(page, async () => {
     await page.mouse.move(...target, { steps: 6 });
     await page.waitForTimeout(500);
   });
   // The software renderer stretches the move, so the last of it may count for a few pixels.
   expect(Math.hypot(reach.x, reach.y)).toBeLessThan(6);
-  // Every control in the bar and beside the bottom edge holds still under a resting mouse.
-  for (const button of await page.locator(".match-bar :is(button, summary):visible, #minimap, .empty-selection").all()) {
+  await clickEntity(page, "ghostrunner-1");
+  // Every control at the top and beside the bottom edge holds still under a resting mouse.
+  for (const button of await page.locator("#open-menu, .bar, #minimap, #unit-panel .cmd:visible").all()) {
     await button.hover();
     expect(await rest(page, 300)).toEqual(STILL);
   }
@@ -177,7 +182,7 @@ test("scroll speed changes the edge and the arrow keys at once, and is remembere
   const slider = page.locator("#scroll-speed");
   const readout = page.locator("#scroll-speed-level");
   const setSpeed = async (value: string) => {
-    await page.click(".settings summary");
+    await openMatchPage(page, "settings");
     await slider.fill(value);
     await expect(readout).toHaveText(`${value}%`);
     await page.keyboard.press("Escape");
@@ -223,14 +228,16 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
       async (codes) => { locks.push(codes); };
   });
   await openGame(page);
-  const button = barButton(page);
+  // In a match it stands beside the settings.
+  const button = page.locator("#match-page [data-fullscreen]");
+  await openMatchPage(page, "settings");
   await expect(button).toHaveAttribute("aria-label", "Full screen");
-  await expect(page.locator("#loading")).toBeHidden();
-  await shoot(page, "desktop-window");
   await button.click();
   await expect(button).toHaveAttribute("aria-label", "Leave full screen");
   expect(await inFullscreen(page)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { locks: string[][] }).locks)).toEqual([["Escape"]]);
+  await expect(page.locator("#match-page")).toBeVisible();
+  await page.click("#close-page");
   await page.mouse.move(...MIDDLE);
   await shoot(page, "desktop-fullscreen");
 
@@ -241,9 +248,9 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
   await expect(page.locator("#game")).not.toHaveClass(/is-targeting/);
   // It closes a dialog and nothing behind it.
   await page.keyboard.press("p");
-  await expect(page.locator("#pause-menu")).toBeVisible();
+  await expect(page.locator("#match-menu")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator("#pause-menu")).toBeHidden();
+  await expect(page.locator("#match-menu")).toBeHidden();
   expect((await snapshot(page)).selected.unitIds).toEqual(["ghostrunner-1"]);
   expect(await inFullscreen(page)).toBe(true);
   // Safari leaves full screen on a press that the page has not prevented.
@@ -255,15 +262,16 @@ test("the button and F enter and leave full screen, and Escape there cancels ord
 
   // Going full screen behind the pause menu leaves the menu in front and the match paused.
   await page.keyboard.press("p");
-  await page.keyboard.press("f");
-  await expect.poll(() => inFullscreen(page)).toBe(true);
-  await expectPainted(page, "#pause-menu");
+  await expectStillPainted(page, "#match-menu", async () => {
+    await page.keyboard.press("f");
+    await expect.poll(() => inFullscreen(page)).toBe(true);
+  });
   await shoot(page, "desktop-pause-fullscreen");
   const { tick } = await snapshot(page);
   await page.waitForTimeout(500);
   expect((await snapshot(page)).tick).toBe(tick);
   await page.keyboard.press("Escape");
-  await expect(page.locator("#pause-menu")).toBeHidden();
+  await expect(page.locator("#match-menu")).toBeHidden();
   await page.keyboard.press("f");
   await expect(button).toHaveAttribute("aria-label", "Full screen");
   // The browser can end it too, and the button follows.
@@ -283,90 +291,58 @@ test("a refused keyboard lock wish still enters full screen", async ({ page }) =
   await enterFullscreen(page);
 });
 
-test("full screen is offered before a match, and stays on through loading", async ({ page }) => {
-  await page.goto("./rts/?room=ABCDEF&verify=1&render=light");
-  const lobby = page.locator("#multiplayer [data-fullscreen]");
-  await expect(lobby).toBeVisible();
-  await expect(page.locator("#player-name")).toBeFocused();
-  await shoot(page, "desktop-lobby");
-  await lobby.click();
-  await expect(lobby).toHaveAttribute("aria-label", "Leave full screen");
-  await expectPainted(page, "#multiplayer");
-  await shoot(page, "desktop-lobby-fullscreen");
-  await page.click("#close-multiplayer");
-  const loading = page.locator("#loading [data-fullscreen]");
-  await expect(loading).toHaveText("Leave full screen");
-  await shoot(page, "desktop-loading-fullscreen");
-  await page.waitForFunction(() => Boolean(window.__dune77));
+test("full screen is offered in the main menu, and stays on through loading and the match", async ({ page }) => {
+  await page.goto("./rts/?verify=1&render=light");
+  const button = page.locator("#menu [data-fullscreen]");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-label", "Leave full screen");
+  await shoot(page, "menu-fullscreen");
+  await page.click("#play");
+  await expect(page.locator("#loading")).toBeVisible();
   await page.evaluate(() => window.__dune77!.ready());
   expect(await inFullscreen(page)).toBe(true);
 });
 
 const PICTURED = [390, 768, 844, 1100, 1280];
 const SCREENS = {
-  touch: [[390, 844], [844, 390], [360, 740], [430, 900], [431, 900], [520, 900], [521, 900], [700, 900], [768, 1024], [820, 1180], [821, 1180]],
+  touch: [[390, 844], [844, 390], [360, 740], [430, 900], [520, 900], [699, 900], [700, 900], [768, 1024], [820, 1180]],
   mouse: [[390, 844], [1001, 768], [1100, 800], [1280, 800], [1440, 900]],
 } as const;
 
 for (const supported of [true, false]) for (const [pointer, sizes] of Object.entries(SCREENS)) {
-  test(`the bar holds together on every ${pointer} screen ${supported ? "with" : "without"} full screen`, async ({ browser }) => {
+  test(`the bar and Settings hold together on every ${pointer} screen ${supported ? "with" : "without"} full screen`, async ({ browser }) => {
     const touch = pointer === "touch";
     const context = await browser.newContext({ viewport: { width: sizes[0][0], height: sizes[0][1] }, hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
     // An iPhone, whose Safari has no full screen for web pages.
     if (!supported) await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
     await openGame(page, 77, { stockpile: 12_345 });
-    await expect(page.locator("#loading")).toBeHidden();
-    if (!supported) await expect(page.locator(":is([data-fullscreen], [data-fullscreen-hint]):not([hidden])")).toHaveCount(0);
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
       const name = `${supported ? "bar" : "unsupported"}-${pointer}-${width}x${height}`;
-      await expect(barButton(page)).toBeVisible({ visible: supported && width > 430 });
-      const boxes = await page.locator(".match-bar :is(.wordmark, #open-multiplayer, #match-clock, .titanium-stockpile, .force-count, #pause-match, summary, .bar-button[data-fullscreen]):visible")
-        .evaluateAll((elements) => elements.map((element) => {
+      const inRow = async (selector: string) => {
+        const boxes = await page.locator(selector).evaluateAll((elements) => elements.map((element) => {
           const { left, right } = element.getBoundingClientRect();
-          return { name: element.id || element.className || element.getAttribute("aria-label"), left, right };
+          return { name: element.id || element.textContent!.trim() || element.getAttribute("aria-label"), left, right, spills: element.scrollWidth > element.clientWidth + 1 };
         }));
-      for (const [index, box] of boxes.entries()) {
-        expect(box.right, `${name}: ${box.name} is on the screen`).toBeLessThanOrEqual(width);
-        if (index) expect(box.left, `${name}: ${box.name} overlaps`).toBeGreaterThanOrEqual(boxes[index - 1]!.right - 0.5);
-      }
+        for (const [index, box] of boxes.entries()) {
+          expect(box.spills, `${name}: ${box.name} fits`).toBe(false);
+          expect(box.right, `${name}: ${box.name} is on the screen`).toBeLessThanOrEqual(width);
+          if (index) expect(box.left, `${name}: ${box.name} overlaps`).toBeGreaterThanOrEqual(boxes[index - 1]!.right - 0.5);
+        }
+      };
       const picture = PICTURED.includes(width) ? shoot : async () => {};
+      await inRow("#open-menu, .bar .cell");
       await picture(page, name);
-      await page.click(".settings summary");
+      await openMatchPage(page, "settings");
+      await inRow("#match-page .tab:visible");
       await expect(page.locator("#scroll-speed")).toBeVisible({ visible: !touch });
-      await expect(page.locator(".narrow-fullscreen")).toBeVisible({ visible: supported && width <= 430 });
+      await expect(page.locator("#match-page [data-fullscreen]")).toBeVisible({ visible: supported });
       await picture(page, `${name}-settings`);
-      await page.click(".help summary");
-      await picture(page, `${name}-controls`);
-      await page.click(".help summary");
+      await page.click("#match-page [data-page=help]");
+      await picture(page, `${name}-help`);
+      await page.click("#close-page");
     }
-    if (supported && touch) {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.click(".settings summary");
-      await page.click(".narrow-fullscreen");
-      await expect(page.locator(".narrow-fullscreen")).toHaveText("Leave full screen");
-      await shoot(page, "bar-touch-390x844-settings-fullscreen");
-    }
-    await context.close();
-  });
-}
-
-for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false]] as const) {
-  test(`the loading screen and the lobby offer full screen, ${width} wide`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
-    const page = await context.newPage();
-    // Holds the load at its second step for the picture.
-    let release = () => {};
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    await page.route(/\.glb/, async (route) => { await held; await route.continue(); });
-    await page.goto("./rts/?seed=77&verify=1&render=light");
-    await expect(page.locator("#loading [data-fullscreen]")).toBeVisible();
-    await shoot(page, `loading-${width}x${height}`);
-    release();
-    await page.evaluate(() => window.__dune77!.ready());
-    await page.click("#open-multiplayer");
-    await shoot(page, `lobby-${width}x${height}`);
     await context.close();
   });
 }

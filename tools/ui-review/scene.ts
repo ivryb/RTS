@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { drawIcons } from "@dune77/game-ui/icons";
+import { GAME_TITLE } from "@dune77/game-ui/title";
 import template from "../../rts/index.html?raw";
 import "../../src/style.css";
 import { UnitInput } from "../../src/unitInput";
@@ -8,18 +10,23 @@ import { generateMap } from "../../src/map";
 import { MapCamera } from "../../src/camera";
 import { bindFullscreen } from "../../src/fullscreen";
 import { showMatchOutcome } from "../../src/matchOutcome";
+import { fillHelp } from "../../src/ui/help";
+import { createMatchMenu } from "../../src/ui/matchMenu";
+import { createPages } from "../../src/ui/pages";
+import { bindSettings } from "../../src/ui/settings";
 import { TacticalMap } from "../../src/tacticalMap";
-import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "../../src/uiColors";
 import type { MatchFrame, MatchSession } from "../../src/matchSession";
 import { POSITION_SCALE, type UnitState, type BuildingState } from "../../src/sim/units";
 import { states } from "./states";
 
 const state = states.find((value) => value === new URLSearchParams(location.search).get("state")) ?? "empty";
-const parsed = new DOMParser().parseFromString(template, "text/html");
+// Imported as text, so the page has not been through the build that fills in the title.
+const parsed = new DOMParser().parseFromString(template.replaceAll("%GAME_TITLE%", GAME_TITLE), "text/html");
 parsed.querySelectorAll("script, #loading").forEach((element) => element.remove());
 document.body.replaceChildren(...parsed.body.childNodes);
-document.documentElement.style.setProperty("--attack-color", cssColor(UI_ATTACK_COLOR));
-document.documentElement.style.setProperty("--ore-color", cssColor(UI_ORE_COLOR));
+document.documentElement.dataset.screen = "match";
+drawIcons();
+fillHelp();
 // The background is intentionally cheap; production HUD markup and styles are unchanged.
 document.head.insertAdjacentHTML("beforeend", `<style>body{background:#91623a}#game{background:radial-gradient(ellipse at 65% 25%,#d5a16350,transparent 70%),repeating-linear-gradient(165deg,#ffffff03 0 2px,transparent 2px 7px)}.review-note{position:fixed;top:110px;left:22px;color:#fff9;font:12px system-ui;pointer-events:none}</style>`);
 bindFullscreen();
@@ -63,7 +70,7 @@ for (const unit of units) {
 }
 for (const building of buildings) system.attachBuilding(building.id, new THREE.Group());
 const camera = new MapCamera(canvas, map.size);
-const input = new UnitInput(canvas, camera, document.querySelector("#unit-panel")!, document.querySelector("#selection-box")!, document.querySelector("#box-select")!);
+const input = new UnitInput(canvas, camera, document.querySelector("#unit-panel")!, document.querySelector("#selection-box")!);
 input.setWorld(world);
 const buildingStates = ["command-center", "turret", "enemy-building", "training", "queue-full", "construction", "construction-paused", "rally"];
 const ids = state === "empty" || state === "settings" || state === "controls" ? []
@@ -76,12 +83,17 @@ const action = state === "build-menu" ? "build" : ["move", "attack", "attack-gro
 if (action) document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
 if (state === "rally") document.querySelector<HTMLButtonElement>("[data-set-rally]")!.click();
 input.update();
-document.querySelector<HTMLElement>(".empty-selection")!.hidden = ids.length > 0;
 const minimap = new TacticalMap(document.querySelector("#minimap")!, camera, document.querySelector("#match-clock")!, document.querySelector("#force-count")!, input);
 minimap.setWorld(map, system);
 minimap.update(0);
-if (state === "settings" || state === "controls") document.querySelector<HTMLDetailsElement>(state === "settings" ? ".settings" : ".help")!.open = true;
-if (state === "paused") document.querySelector<HTMLDialogElement>("#pause-menu")!.showModal();
+const pages = createPages();
+bindSettings(camera);
+if (state === "settings") pages.openOverMatch("settings");
+if (state === "controls") pages.openOverMatch("help");
+if (state === "paused") {
+  const nothing = () => {};
+  createMatchMenu(pages, { describe: () => ({ detail: "Map 77, 02:00", isDecided: false }), restart: nothing, newMap: nothing, leave: nothing }).open();
+}
 if (state === "victory" || state === "defeat") {
   showMatchOutcome(document.querySelector<HTMLElement>("#match-outcome")!, state, {
     seconds: 754, titaniumMined: 5_480, unitsTrained: 46, unitsLost: 31, enemyUnitsDestroyed: 38,

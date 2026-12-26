@@ -1619,6 +1619,10 @@ export class UnitSystem {
     return true;
   }
 
+  get hasSelection() {
+    return this.selectedIds.size > 0;
+  }
+
   selectedUnits() {
     return this.selectedUnitFrames;
   }

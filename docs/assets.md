@@ -7,7 +7,7 @@
 - `assets/models/` contains runtime GLBs loaded by the game.
 - `assets/textures/` contains runtime terrain textures.
 - `assets/sounds/` contains the runtime effects and unit voices.
-- `assets/ui/` contains runtime portraits and interface images.
+- `assets/ui/` contains the pictures the interfaces show.
 - `assets/source/` contains the current editable or original inputs for shipped assets.
 - `tools/assets/` contains repeatable inspection and conversion scripts.
 
@@ -35,11 +35,7 @@ Terrain models and vegetation follow the same rule from a different start: CC0 P
 
 ### Existing units
 
-The Scout Drone, Ghostrunner, Hornet, and Behemoth predate the generators: they were made in Meshy, and `assets/models/meshy-manifest.json` records their source exports under `assets/source/meshy/`. A replacement follows the model workflow above. HUD portraits are generated images; `assets/source/ui/portraits/generation.json` records each prompt and reference.
-
-## Loading screen pictures
-
-`assets/ui/loading-wide.webp` and `loading-tall.webp` are renders of the game's own units, terrain and rock textures from `tools/loading-art/`, whose `capture.mjs` has the command. After a unit's look changes, render them again, copy both files over, and update two things in `rts/index.html`: the inlined 32-pixel copies (`*-blur.webp` in the same output folder), and the unit positions the script prints, which place the brackets around each unit.
+The Scout Drone, Ghostrunner, Hornet, and Behemoth predate the generators: they were made in Meshy, and `assets/models/meshy-manifest.json` records their source exports under `assets/source/meshy/`. A replacement follows the model workflow above.
 
 ## Sounds
 
@@ -75,7 +71,7 @@ Every Titanium Deposit is one of four variants of the **Three knuckles** outcrop
 The games' interfaces show pictures of the real models, so a changed model needs its picture again:
 
 - `assets/ui/units/` has one per unit and building. `tools/unit-pictures/capture.mjs` renders them; its header has the commands.
-- `assets/ui/hex/` has the backdrops of Hex's menu and loading screen and the pictures of its modes, renders of its board from the design sketch. The scripts that made them are under `prototypes/game-ux/art/` in commit `2164bc0`.
+- `assets/ui/rts/` and `assets/ui/hex/` have the backdrops of each game's menu and loading screen and the pictures of its modes, renders of the game itself from the design sketch. The scripts that made them are under `prototypes/game-ux/art/` in commit `2164bc0`.
 
 ## Team colors
 
@@ -89,7 +85,7 @@ The approved New terrain is used by both the main game and terrain hub. Its envi
 
 ## Licensing
 
-- The project-created concepts, portraits, models, and model textures were generated for Dune77 with AI-assisted tools.
+- The project-created concepts, models, and model textures were generated for Dune77 with AI-assisted tools.
 - Code and documentation use AGPL-3.0-or-later under the root [`LICENSE`](../LICENSE).
 - Project-created 2D concepts, UI images, textures, 3D models, and model source files use CC BY-SA 4.0 under [`ASSET-LICENSE`](../ASSET-LICENSE), to the extent that copyright applies.
 - Poly Haven source images and their derived runtime textures remain CC0.

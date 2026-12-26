@@ -1,9 +1,9 @@
 # Match outcome and restart
 
-The match ends when a side's final Command Center is destroyed: a banner
-announces Victory, Defeat, or (simultaneous loss) Draw with the match time,
+The match ends when a side's final Command Center is destroyed: a banner over the
+final board announces Victory, Defeat, or (simultaneous loss) Draw with the match time,
 Titanium mined, units trained and lost, and enemy units destroyed, and input
-freezes until the user restarts. Restart (`R`, the banner button, or `New map`) rebuilds the
+freezes until the user restarts. Restart (`R`, `Play again`, or `New map`) rebuilds the
 encounter cleanly.
 
 ## Sub-features
@@ -12,11 +12,13 @@ encounter cleanly.
   banner.
 - `outcome-defeat` losing the player Command Center shows Defeat.
 - `outcome-stats` the banner lists the numbers of the player's match.
-- `pause` `P` or the Pause button stops the match; `P`, `Escape` or Resume goes on.
+- `pause` any panel over a match against the AI stops it: the menu (`P`, its button),
+  Settings, How to play, a question. Closing the panel goes on.
+- `outcome-board` `Look at the board` puts the banner aside, `Back to result` returns it.
 - `outcome-input-lock` after resolution, orders are ignored.
 - `restart-key` `R` restarts the same seed with a fresh match.
 - `restart-button` the banner button restarts too.
-- `new-map` the HUD button generates a random new seed and match.
+- `new-map` in the menu and on the banner generates a random new seed and match.
 - `outcome-draw` simultaneous CC destruction shows Draw (practically only
   reachable in simulation tests).
 
@@ -25,8 +27,8 @@ encounter cleanly.
 - Play the objective: train, build, siege the enemy Command Center → Victory.
 - Lose your Command Center to enemy fire → Defeat.
 - Press `R` anytime (it asks first in the middle of a match), click `Play again`
-  in the banner, or click `New map` in Settings.
-- Press `P` or click `Pause` in the top bar.
+  or `New map` in the banner, or choose either in the menu.
+- Press `P` or click the menu button in the top left corner.
 
 ## Driving it with the tools/verify Playwright harness
 
@@ -50,22 +52,18 @@ Preconditions:
   `Victory`. Screenshot the banner.
 - **Input lock.** With the banner visible, attempt a move order —
   `selected.unitIds` stays empty and units never report `moving: true`.
-- **Restart button.** `page.click("#restart-match")` — the banner hides, tick
+- **Restart button.** `page.click("#play-again")` — the banner hides, tick
   resets, full health everywhere.
-- **New map.** `page.click("#new-map")` — `#seed` changes to a new seed value
-  and the encounter respawns for that seed.
+- **New map.** `page.click("#play-new")` — `?seed=` in the URL changes and the
+  encounter respawns for that seed. The menu's `[data-item="new-map"]` asks first.
 - **Defeat.** Open with `{ ai: true }`, do nothing, and wait up to six minutes
   for `inspect().outcome === "defeat"`.
 - **Draw.** Covered headless by `tests/unitSimulation.test.ts`.
 
 ## Gotchas
 
-- `R` is handled globally: pressing it while the page has focus restarts even
-  mid-proof — never send `KeyR` accidentally (it is also not `S`/`A`; a stray
-  keypress can silently reset the match and void earlier evidence).
+- `R` is handled globally, and after the result it restarts without asking.
 - After resolution the input system ignores orders but the animation loop keeps
   running; `inspect()` keeps ticking — assert on `outcome`, not on tick freeze.
-- The banner focuses the restart button when shown; a subsequent
-  `page.keyboard` proof may hit the focused button instead of the game.
 - `#match-outcome` uses `aria-live="assertive"`; the title element
   `#match-outcome-title` is the stable handle for the result text.

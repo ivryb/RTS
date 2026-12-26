@@ -8,6 +8,13 @@ Dune77 is a fast browser RTS whose gameplay is developed through focused playabl
 The playable match: two sides with equal openings mine Titanium, build, train and fight until one has no Command Center left. The code that lays out its opening still carries the earlier name, combat proof.
 _Avoid_: MVP match, full game loop
 
+**Match**:
+One game from its opening to its result, against the AI or online. The interface says Match everywhere.
+_Avoid_: Room, game, battle
+
+**Host**:
+The player who created an online match, and starts it. The other is the guest, who is ready on arrival.
+
 **Computer opponent**:
 The player the game controls. It gives the same orders as a person, under the same prices and limits.
 _Avoid_: Bot, enemy guards

@@ -8,28 +8,29 @@ export type { UnitKind } from "./sim/unitDefinitions";
 
 export interface UnitPresentationDefinition extends UnitDefinition {
   name: string;
-  portrait: string;
+  /** A cut-out picture of the model, which `tools/unit-pictures/` renders. */
+  picture: string;
 }
 
 export const UNIT_CATALOG: Record<UnitKind, UnitPresentationDefinition> = {
   ghostrunner: {
     ...UNIT_DEFINITIONS.ghostrunner,
     name: "Ghostrunner",
-    portrait: new URL("../assets/ui/ghostrunner-portrait.webp", import.meta.url).href,
+    picture: new URL("../assets/ui/units/ghostrunner.webp", import.meta.url).href,
   },
   "scout-drone": {
     ...UNIT_DEFINITIONS["scout-drone"],
     name: "Scout Drone",
-    portrait: new URL("../assets/ui/scout-drone-portrait.webp", import.meta.url).href,
+    picture: new URL("../assets/ui/units/scout-drone.webp", import.meta.url).href,
   },
   behemoth: {
     ...UNIT_DEFINITIONS.behemoth,
     name: "Behemoth",
-    portrait: new URL("../assets/ui/behemoth-portrait.webp", import.meta.url).href,
+    picture: new URL("../assets/ui/units/behemoth.webp", import.meta.url).href,
   },
   hornet: {
     ...UNIT_DEFINITIONS.hornet,
     name: "Hornet",
-    portrait: new URL("../assets/ui/hornet-portrait.webp", import.meta.url).href,
+    picture: new URL("../assets/ui/units/hornet.webp", import.meta.url).href,
   },
 };

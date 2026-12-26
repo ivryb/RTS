@@ -47,7 +47,7 @@ The launch command runs it before driving — it answers "is this instance worth
 driving?" without changing anything.
 
 It loads `/rts/?seed=77&verify=1&ai=off&fog=off` in headless Chromium, waits for the match to load,
-and prints JSON: `{"ok":true,"seed":"Seed 77 · ...","units":8,"buildings":2,"clock":"00:00","tick":0}`.
+and prints JSON: `{"ok":true,"zoom":1,"units":8,"buildings":2,"clock":"00:00","tick":0}`.
 The match clock starts only when loading is done, so `clock` reads `00:00`.
 Non-zero exit or `"ok":false` means: wrong server, stale build, or a runtime
 error on the page — fix that first. `units: 8, buildings: 2` is the expected
@@ -63,6 +63,7 @@ regression proofs and are cheap to keep). The helpers encode everything that
 broke the first time — use them instead of raw Playwright calls:
 
 - `openGame(page, seed?, { render?, titanium?, stockpile?, army?, ai?, fog? })` — opens `/rts/?seed=N&verify=1`,
+  which skips the main menu, and
   waits until the match has loaded and its clock runs. Before that, raycast
   picking silently misses buildings. It opens the light
   render mode unless the spec passes `{ render: "full" }`; see "Render modes"
@@ -98,6 +99,9 @@ broke the first time — use them instead of raw Playwright calls:
 - `screenPoint(page, x, z, y?)` — raw projection for custom gestures.
 - `window.__dune77.view(x, z, zoom?)` in `page.evaluate` — centres the camera
   on a ground point for a screenshot; zoom 1 is the default view, 3 the closest.
+- `openMatchPage(page, "settings" | "help")` — opens that page over a match, which
+  pauses it; `Escape` or `#close-page` closes it.
+- `zoomLevel(page)` — 1 as a match opens.
 - `minimapPoint(page, x, z)` — page pixels of a world point on `#minimap`,
   from the minimap's own mapping and the map's real size. Click it with
   `page.mouse`: a right click orders the selection there, a left click gives the
@@ -108,8 +112,16 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-build-kind="turret|command-center"]`,
 `[data-train-kind="scout-drone|ghostrunner|hornet|behemoth"]`,
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
-`[data-deselect]` and `#box-select` (touch only), `#open-multiplayer`, `#surrender-match`, `#confirm-restart`, `#pause-match`, `#resume-match`, `#mute-sound`, `#sound-volume`, `#scroll-speed`, `.bar-button[data-fullscreen]`; readouts `#unit-roster`, `#unit-status`,
-`#production-queue`, `#titanium-count`, `#match-outcome-title`, `#match-stats`, `#seed`, `#zoom-level`.
+`[data-deselect]` and `#box-select` (touch only), `#open-menu` and in it
+`[data-item="resume|restart|new-map|help|settings|leave"]`, `#sound-volume`, `#scroll-speed`;
+readouts `#unit-roster`, `#unit-status`, `#production-queue`, `#titanium-count`,
+`#match-outcome-title`, `#match-stats`. After a match: `#play-again`, `#play-new`,
+`#rematch`, `#leave-result`, `#view-board`, `#view-result`. The main menu: `#modes [value=ai|online]`,
+`#play`, `#create-match`, `#code-input`, `#join-match`, and in the lobby `#match-code`,
+`#start-match`, `#cancel-room`. A question before something is lost is a
+`getByRole("dialog", { name })` with two buttons. `[data-mute]` and `[data-fullscreen]` exist
+once in the menu and once over a match, so scope them to `#menu` or `#match-page`.
+`data-screen` on the root says which of `menu`, `loading` and `match` shows.
 
 The `?verify=1` hook (`window.__dune77.inspect/project` in `src/main.ts`) is
 read-only diagnostics and inert without the URL param — keep it that way; never
@@ -120,9 +132,9 @@ Keyboard shortcuts on `page.keyboard`: `A` attack (on the ground: attack-move), 
 stop; `Z` `X` `C` `V` train a Scout Drone, Ghostrunner, Hornet, Behemoth with a
 Command Center selected; `Control+Digit1` sets a control group, `1` recalls it,
 twice centres on it; arrows, middle drag and a mouse resting within 32 px of the edge of
-the map view pan; `P` pauses and resumes; `N` mutes; `F` toggles full screen. `Escape` cancels the armed
-order, else closes a menu, else deselects. `R` restarts at once after the match
-is resolved; during a match it opens a confirmation, so press it twice.
+the map view pan; `P` opens and closes the menu, `?` How to play; `N` mutes; `F` toggles full screen. `Escape` cancels the armed
+order, else closes a panel, else deselects, else opens the menu. `R` restarts at once
+after the match is resolved; during a match it asks first.
 
 `page.mouse.wheel` always reports whole notches, so the game takes it for a mouse
 and zooms toward the cursor. A trackpad's two-finger pan needs a dispatched
@@ -138,7 +150,7 @@ testing). Each spec picks one of two modes through `openGame`.
 
 - **Light** (`openGame`'s default, URL `&render=light`): no shadows, rocks,
   vegetation or antialiasing. About 13 frames per second at 1280 × 720 instead
-  of 2 to 3. A "Light render" tag under the match bar shows the mode in every
+  of 2 to 3. A "Light render" tag in the bottom right corner shows the mode in every
   full-page screenshot. The game honours the flag only together with
   `verify=1`, so players never get it.
 - **Full** (`openGame(page, seed, { render: "full" })`): what players see, at
@@ -209,7 +221,7 @@ never delete it during teardown). Standards:
 - A train or build button the player cannot use has `aria-disabled="true"`, and
   `page.click` waits until that clears. Use the hotkey to see the message it gives.
 - A pointer parked near the edge of the page pans the view. Park it on the top
-  bar: `page.mouse.move(300, 23)`.
+  bar: `page.mouse.move(640, 40)`.
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
 - `loadMatch` rewrites the URL to `?seed=N`, or `?room=CODE` in a multiplayer match, dropping every other param but `dev` — anything

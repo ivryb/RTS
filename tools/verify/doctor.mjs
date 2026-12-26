@@ -16,8 +16,7 @@ try {
     const snap = window.__dune77.inspect();
     return {
       ok: true,
-      seed: document.querySelector("#seed")?.textContent ?? null,
-      zoom: document.querySelector("#zoom-level")?.textContent ?? null,
+      zoom: window.__dune77.zoom(),
       units: snap.units.length,
       buildings: snap.buildings.length,
       clock: document.querySelector("#match-clock")?.textContent ?? null,

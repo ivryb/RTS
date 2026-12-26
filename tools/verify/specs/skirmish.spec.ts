@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { clickEntity, clickWorld, dragSelectUnits, openGame, snapshot, waitForSnapshot } from "../helpers";
+import { clickEntity, clickWorld, dragSelectUnits, openGame, openMatchPage, snapshot, waitForSnapshot } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/skirmish";
 const HOME = "local-command-center";
@@ -20,7 +20,7 @@ test("units and buildings show their price, take it, give it back, and say what 
   await openGame(page, 77, { render: "full" });
   await expect(titanium(page)).toHaveText("250");
   await clickEntity(page, HOME);
-  await expect(page.locator("[data-train-kind] b")).toHaveText(["50 Ti", "60 Ti", "150 Ti", "400 Ti"]);
+  await expect(page.locator("[data-train-kind] .cost > span")).toHaveText(["50", "60", "150", "400"]);
   await expect(page.locator("[data-train-kind] small")).toHaveText(["8s", "12s", "20s", "35s"]);
   const behemoth = page.locator('[data-train-kind="behemoth"]');
   await expect(behemoth).toHaveAttribute("aria-disabled", "true");
@@ -31,14 +31,14 @@ test("units and buildings show their price, take it, give it back, and say what 
   await page.keyboard.press("v");
   await expect(page.locator("#unit-status")).toHaveText("Behemoth needs 300 more Titanium");
   await shoot(page, "command-center-shortfall");
-  await expect(page.locator("#unit-status")).toHaveText("", { timeout: 15_000 });
+  await expect(page.locator("#unit-status")).not.toContainText("needs", { timeout: 15_000 });
   await page.locator(".production-slot").first().click();
   await expect(titanium(page)).toHaveText("250");
 
   const drone = (await snapshot(page)).units.find(({ id }) => id === "scout-drone-1")!;
   await clickEntity(page, drone.id);
   await page.keyboard.press("b");
-  await expect(page.locator("[data-build-kind] b")).toHaveText(["150 Ti", "600 Ti"]);
+  await expect(page.locator("[data-build-kind] .cost > span")).toHaveText(["150", "600"]);
   await page.keyboard.press("c");
   await expect(page.locator("#unit-status")).toHaveText("Command Center needs 350 more Titanium");
   await expect(page.locator("#game")).not.toHaveClass(/is-targeting/);
@@ -49,46 +49,52 @@ test("units and buildings show their price, take it, give it back, and say what 
   await expect(titanium(page)).toHaveText("100");
 });
 
-test("P and the Pause button stop the match, and P, Escape and Resume carry on", async ({ page }) => {
-  await openGame(page, 77, { render: "full" });
-  const menu = page.locator("#pause-menu");
+test("every panel over a match stops its clock at once, and closing it carries on", async ({ page }) => {
+  await openGame(page);
+  const panel = page.locator("dialog[open]");
   const stopped = async () => {
-    await expect(menu).toBeVisible();
-    // Frames on their way when the match stopped still arrive, slowly in the full render.
-    await page.waitForTimeout(3_000);
+    await expect(panel).toHaveCount(1);
+    // Frames on their way when the match stopped still arrive.
+    await page.waitForTimeout(1_000);
     const { tick } = await snapshot(page);
-    await page.waitForTimeout(1_500);
+    await page.waitForTimeout(1_000);
     expect((await snapshot(page)).tick).toBe(tick);
     return tick;
   };
   const running = async (from: number) => {
-    await expect(menu).toBeHidden();
+    await expect(panel).toHaveCount(0);
     // It carries on from where it stopped rather than catching up.
     expect((await snapshot(page)).tick - from).toBeLessThan(40);
     await waitForSnapshot(page, ({ tick }) => tick > from + 5);
   };
+  const press = (key: string) => () => page.keyboard.press(key);
+  const click = (selector: string) => () => page.click(selector);
   await waitForSnapshot(page, ({ tick }) => tick > 20);
   await dragSelectUnits(page, RUNNERS);
+
   await page.keyboard.press("p");
   const first = await stopped();
-  await shoot(page, "paused");
-  // Orders and restarts wait until the match goes on.
+  await shoot(page, "menu-over-match");
+  // Orders wait until the match goes on.
   await page.keyboard.press("m");
-  await page.keyboard.press("r");
   await expect(page.locator("#game")).not.toHaveClass(/is-targeting/);
-  await expect(page.locator("#restart-confirm")).toBeHidden();
   await page.keyboard.press("p");
   await running(first);
 
-  await page.click("#pause-match");
-  const second = await stopped();
-  await page.click("#resume-match");
-  await running(second);
-
-  await page.click("#pause-match");
-  const third = await stopped();
-  await page.keyboard.press("Escape");
-  await running(third);
+  const ways: [name: string, open: () => Promise<void>, close: () => Promise<void>][] = [
+    ["the menu's button", click("#open-menu"), click('[data-item="resume"]')],
+    ["How to play by its key", press("?"), click("#close-page")],
+    ["Settings", () => openMatchPage(page, "settings"), press("Escape")],
+    ["the question before a restart", press("r"), () => page.getByRole("button", { name: "Keep playing" }).click()],
+  ];
+  for (const [name, open, close] of ways) {
+    await test.step(name, async () => {
+      await open();
+      const at = await stopped();
+      await close();
+      await running(at);
+    });
+  }
   expect((await snapshot(page)).selected.unitIds.sort()).toEqual(RUNNERS);
 });
 
@@ -120,14 +126,18 @@ test("destroying the enemy Command Center shows the victory and its numbers, and
   await expect(stat(page, "Titanium mined")).not.toHaveText("0");
   await expect(stat(page, "Units trained")).toHaveText("1");
   await expect(stat(page, "Units lost")).toHaveText("0");
-  await expect(stat(page, "Enemy units destroyed")).toHaveText("1");
-  await expect(stat(page, "Match time")).toHaveText((await page.locator("#match-clock").textContent())!);
-  await expect(page.locator("#pause-match")).toBeDisabled();
-  await page.keyboard.press("p");
-  await expect(page.locator("#pause-menu")).toBeHidden();
+  await expect(stat(page, "Units destroyed")).toHaveText("1");
+  await expect(stat(page, "Time")).toHaveText((await page.locator("#match-clock").textContent())!);
   await shoot(page, "victory");
+  // The board stays to be looked at, and the result comes back.
+  await page.click("#view-board");
+  await expect(page.locator("#match-outcome")).toBeHidden();
+  await shoot(page, "victory-board");
+  await page.click("#view-result");
+  await expect(page.locator("#match-outcome")).toBeVisible();
 
-  await page.click("#restart-match");
+  // Nothing is lost any more, so nobody asks.
+  await page.click("#play-again");
   await expect(page.locator("#loading")).toBeVisible();
   await page.evaluate(() => window.__dune77!.ready());
   await expect(page.locator("#match-outcome")).toBeHidden();

@@ -22,7 +22,7 @@ bun install
 bun run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`. It shows the games catalog; the RTS is at `/rts/`.
+Open the URL printed by Vite, normally `http://localhost:5173`. It shows the games catalog; the RTS is at `/rts/`, where `?seed=77` skips the menu and starts that map.
 
 No environment variables are required to run the games. Add `?dev=1` to the RTS's URL for the terrain texture controls in Settings.
 
@@ -45,11 +45,11 @@ With a mouse or trackpad:
 | Arrow keys, screen edge, middle drag | Pan. **Settings → Scroll speed** sets how fast the arrow keys and the edge go. |
 | Wheel | Zoom toward the cursor. |
 | Trackpad | Two fingers pan, a pinch zooms. **Settings → Wheel and trackpad** overrides the choice if a mouse is mistaken for a trackpad. |
-| `Esc` | Cancel the order, close a menu, or deselect. |
-| `P` | Pause and resume, like the Pause button in the top bar. |
+| `Esc` | Cancel the order, close a panel, deselect, or open the menu. |
+| `P`, `?` | The menu, How to play. Against the AI, any open panel pauses the match. |
 | `N` | Mute and unmute; the volume is in Settings. |
 | `R` | Restart. In the middle of a match it asks first. |
-| `F` | Enter and leave full screen, like the button at the right end of the top bar. |
+| `F` | Enter and leave full screen, like the button in the main menu and beside Settings. |
 
 Edge scrolling works best in full screen, where the mouse cannot leave the game. In a window the view scrolls near each edge, and once the mouse slips out through the left, right or bottom edge it glides to a stop within a second; through the top, where the browser's toolbar is, it stops at once.
 
@@ -59,7 +59,7 @@ On a tablet or phone, tap to select. With units selected, tap the ground to move
 
 Select the starting Scout and right-click a Titanium Deposit to begin harvesting; the minimap marks every deposit with a triangle. Loaded Scouts automatically deliver to the nearest reachable completed friendly Command Center. Build another Command Center near fresh ore to shorten later trips. The Titanium counter in the top bar is what you can spend.
 
-Both sides start with one Command Center, one Scout, three Ghostrunners and 250 Titanium. Every button shows its price; pressing one you cannot pay for yet says how much is missing. A unit is paid for when it is queued, and cancelling it refunds all of it. A building is paid for when it is placed. The enemy plays by the same rules and prices: it mines, trains, builds Turrets and expands, and its first small wave sets out after three and a half minutes, with larger ones to follow.
+Both sides start with one Command Center, one Scout, three Ghostrunners and 250 Titanium. Every unit and building shows its price; pressing one you cannot pay for yet says how much is missing. A unit is paid for when it is queued, and cancelling it refunds all of it. A building is paid for when it is placed. The enemy plays by the same rules and prices: it mines, trains, builds Turrets and expands, and its first small wave sets out after three and a half minutes, with larger ones to follow.
 
 ## Checks
 
