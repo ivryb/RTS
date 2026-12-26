@@ -74,7 +74,7 @@ const openScene = async (page: Page) => {
     await look(page, centre);
     if (attack) await page.keyboard.press("a");
     await clickWorld(page, target.x, target.z, { y, button: attack ? "left" : "right" });
-    await page.mouse.move(300, 23);
+    await page.mouse.move(640, 40);
     await shoot(page, `${name}-click`, centre);
     await page.waitForTimeout(4500);
     await shoot(page, name, centre);

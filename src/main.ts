@@ -383,8 +383,13 @@ window.addEventListener("keydown", (event) => {
   if (document.documentElement.dataset.screen !== "match") return;
   const panel = document.querySelector<HTMLDialogElement>("dialog[open]");
   if (panel) {
+    // The menu names these keys beside what they do.
+    if (panel.id === "match-menu" && event.code === "KeyR") matchMenu.requestRestart();
+    else if (panel.id === "match-menu" && event.key === "?") {
+      panel.close();
+      pages.openOverMatch("help");
     // Both keys close as well as open. A question waits for its answer, and Escape is the browser's.
-    if ((event.code === "KeyP" || event.key === "?") && !panel.matches(".question")) panel.close();
+    } else if ((event.code === "KeyP" || event.key === "?") && !panel.matches(".question")) panel.close();
     return;
   }
   if (event.code === "KeyP") matchMenu.open();

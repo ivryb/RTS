@@ -10,10 +10,10 @@ The root `index.html` is the [games catalog](../apps/catalog/README.md) at `/`. 
 
 A match loads in the stages the screen names, each finished before the next is shown:
 
-1. **Generating terrain.** `src/mapLoader.ts` runs `generateMap` in a Web Worker and keeps the latest map, so restarting a match reuses it.
-2. **Downloading assets.** `createWorld` starts every model and texture the match can draw; `src/loadingScreen.ts` counts the files.
-3. **Building navigation.** `matchWorker` has been building the navigation mesh since the world was created; this waits for its first frame.
-4. **Preparing shaders.** `UnitSystem.prepareRendering` compiles and draws everything the match can show, a part at a time, and lets the page paint in between.
+1. **Building terrain.** `src/mapLoader.ts` runs `generateMap` in a Web Worker and keeps the latest map, so restarting a match reuses it.
+2. **Loading models.** `createWorld` starts every model and texture the match can draw; `src/loadingScreen.ts` counts the files.
+3. **Finding paths.** `matchWorker` has been building the navigation mesh since the world was created; this waits for its first frame.
+4. **Preparing the view.** `UnitSystem.prepareRendering` compiles and draws everything the match can show, a part at a time, and lets the page paint in between.
 
 Only then does `UnitSystem.startMatch` start the match clock, so loading never costs match time. `pauseMatch` stops the same clock: no tick runs until `startMatch` lets it go on, and `main.ts` holds the camera and the effects still meanwhile. In a match against the AI the clock stops for as long as any `<dialog>` is open, which `main.ts` watches for, so a new panel needs no code to pause.
 

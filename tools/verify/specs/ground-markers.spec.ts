@@ -24,7 +24,7 @@ const look = (page: Page, { x, z }: Ground) =>
 
 const shoot = async (page: Page, name: string, centre: Ground, crop = WIDE) => {
   // Park the pointer on the top bar, so no hover state lands in the picture and no edge pans the view.
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await shootUnderPointer(page, name, centre, crop);
 };
 

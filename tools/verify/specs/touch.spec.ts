@@ -11,6 +11,8 @@ const SCREENS = {
   "ipad-landscape": { width: 1180, height: 820 },
   "ipad-portrait": { width: 820, height: 1180 },
   "phone-portrait": { width: 390, height: 844 },
+  "small-phone-landscape": { width: 667, height: 375 },
+  "wide-touch-screen": { width: 1536, height: 900 },
   "phone-landscape": { width: 844, height: 390 },
 };
 

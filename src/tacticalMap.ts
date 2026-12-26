@@ -180,7 +180,7 @@ export class TacticalMap {
     ctx.restore();
     ctx.beginPath();
     this.traceMap(inset, size);
-    ctx.strokeStyle = "rgb(255 255 255 / .3)";
+    ctx.strokeStyle = "rgb(255 255 255 / .5)";
     ctx.lineWidth = 2;
     ctx.stroke();
   }

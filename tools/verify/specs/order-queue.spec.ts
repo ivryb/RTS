@@ -22,7 +22,7 @@ const open = async (page: Page) => {
 const look = (page: Page, x: number, z: number) =>
   page.evaluate(([viewX, viewZ]) => window.__dune77!.view(viewX, viewZ, 1), [x, z] as const);
 const shoot = async (page: Page, name: string) => {
-  await page.mouse.move(300, 23);
+  await page.mouse.move(640, 40);
   await page.screenshot({ path: `${evidenceDir}/${name}.png`, timeout: 120_000 });
 };
 

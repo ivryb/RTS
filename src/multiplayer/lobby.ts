@@ -80,7 +80,7 @@ export const createLobby = (events: LobbyEvents) => {
     return shared?.seats.find((other) => other.seat !== seat);
   };
   const opponentName = () => opponent()?.name ?? "Your opponent";
-  const isHost = ({ room: shared, seat }: ClientState<Dune77Types>) => shared?.hostSeat === seat;
+  const isHost = ({ room: shared, seat }: ClientState<Dune77Types>) => shared !== undefined && shared.hostSeat === seat;
   const isReady = ({ room: shared, seat }: ClientState<Dune77Types>) =>
     shared?.seats.find((own) => own.seat === seat)?.ready ?? false;
 
@@ -96,7 +96,7 @@ export const createLobby = (events: LobbyEvents) => {
     if (state.room.phase === "starting") return "Starting the match…";
     const other = opponent();
     if (!other) return "Send the link. You start the match once they are here.";
-    if (!other.connected) return `${other.name} is away.`;
+    if (!other.connected) return `${other.name} is away. The match can start once they return.`;
     if (!isHost(state)) return `${other.name} starts the match.`;
     return room!.wantsMatch ? `Waiting for ${other.name}…` : `${other.name} is here. Start when you are.`;
   };
@@ -142,13 +142,15 @@ export const createLobby = (events: LobbyEvents) => {
     // Someone whose connection only dropped comes back, and so does the button.
     rematchButton.hidden = !room || connection === "closed" || !other?.connected;
     rematchStatus.textContent = "";
+    // Without a rematch the way on is the menu.
+    requireElement("#leave-result").classList.toggle("go", room !== undefined && rematchButton.hidden);
     if (!room) return;
-    const { wantsMatch } = room;
+    const wantsMatch = room.wantsMatch || room.client.state.room?.phase === "starting";
     rematchButton.disabled = wantsMatch;
     rematchButton.textContent = wantsMatch ? `Waiting for ${opponentName()}` : "Rematch";
     rematchStatus.textContent = connection === "closed" ? ""
       : connection !== "connected" ? "Connection lost. Reconnecting…"
-      : !other?.connected ? `${opponentName()} has left`
+      : !other?.connected ? `${opponentName()} is not here for a rematch`
       : other.ready ? `${other.name} wants a rematch` : "";
   };
 
@@ -180,10 +182,11 @@ export const createLobby = (events: LobbyEvents) => {
       leave();
       return showError(refusalText(reason), reason === "not-found");
     }
+    // The press is spent, also when this start fails: another one takes another press.
+    if (shared?.phase === "starting") current.wantsMatch = false;
     const isBetween = !session || session.outcome !== undefined;
     if (isBetween && connection === "connected" && shared) {
       if (shared.phase === "playing" && state.view) {
-        current.wantsMatch = false;
         current.session = new RemoteMatchSession(client);
         // Listens after the session does, which then knows about its end before this shows it.
         current.unsubscribe();

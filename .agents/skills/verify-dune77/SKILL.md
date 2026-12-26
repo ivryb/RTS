@@ -114,7 +114,7 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-set-rally]`, `[data-cancel]` (shown while an order waits for a target),
 `[data-deselect]` and `#box-select` (touch only), `#open-menu` and in it
 `[data-item="resume|restart|new-map|help|settings|leave"]`, `#sound-volume`, `#scroll-speed`;
-readouts `#unit-roster`, `#unit-status`, `#production-queue`, `#titanium-count`,
+readouts `#unit-roster`, `#unit-activity` (what it does), `#unit-status` (the armed order, or why one was refused), `#production-queue`, `#titanium-count`,
 `#match-outcome-title`, `#match-stats`. After a match: `#play-again`, `#play-new`,
 `#rematch`, `#leave-result`, `#view-board`, `#view-result`. The main menu: `#modes [value=ai|online]`,
 `#play`, `#create-match`, `#code-input`, `#join-match`, and in the lobby `#match-code`,
@@ -224,5 +224,5 @@ never delete it during teardown). Standards:
   bar: `page.mouse.move(640, 40)`.
 - Match resolution is terminal: after victory/defeat the input system ignores
   orders until `R` restarts the match.
-- `loadMatch` rewrites the URL to `?seed=N`, or `?room=CODE` in a multiplayer match, dropping every other param but `dev` — anything
+- `play` in `src/main.ts` rewrites the URL to `?seed=N`, or `?room=CODE` in a multiplayer match, dropping every other param but `dev` — anything
   reading `location.search` at init must run before it (the verify hook does).
