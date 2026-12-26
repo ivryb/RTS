@@ -206,7 +206,8 @@ const saveMatch = () => {
   if (record) savedMatch.write({ seed: round.seed, record, focus: { x, z } });
   else savedMatch.clear();
 };
-setInterval(saveMatch, SAVE_INTERVAL_MS);
+// Out of sight the match plays on, and must not take the place of one in another tab.
+setInterval(() => { if (!document.hidden) saveMatch(); }, SAVE_INTERVAL_MS);
 window.addEventListener("pagehide", saveMatch);
 // A phone may close a page in the background without another word.
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveMatch(); });
