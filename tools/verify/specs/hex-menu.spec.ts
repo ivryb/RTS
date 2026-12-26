@@ -93,7 +93,7 @@ test("an invite link leads back to the menu when the server cannot be reached", 
   await expect(page.locator("#create-match")).toBeVisible();
 });
 
-test("Space ends the turn after a click on a command", async ({ page }) => {
+test("Space ends the turn after a click on a command or the menu", async ({ page }) => {
   await skipTips(page);
   await page.goto("./hex/?verify&seed=77");
   await inMatch(page);
@@ -104,6 +104,9 @@ test("Space ends the turn after a click on a command", async ({ page }) => {
   const command = page.locator("#strip [data-action='1']");
   await command.click();
   await expect(command).toHaveAttribute("aria-pressed", "true");
+  await page.click("#open-menu");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#match-menu")).toBeHidden();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.__hex!.match.turn === 2 && window.__hex!.match.isSettled);
 });

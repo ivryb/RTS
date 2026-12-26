@@ -180,7 +180,7 @@
 @media (min-width: 700px) and (max-height: 480px) {
   .trigger, .bar { top: 8px; }
   .strip { bottom: 8px; height: 60px; }
-  .strip.is-wide { bottom: 64px; height: 92px; }
+  .strip.is-wide { bottom: 64px; height: 98px; }
   .turn { bottom: 8px; }
   .turn .btn { height: 48px; padding: 0 16px; }
   .tile { bottom: 64px; }
