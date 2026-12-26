@@ -12,6 +12,7 @@ declare global {
       inspect: () => MatchSnapshot | null;
       /** Centres the camera on a ground point; zoom 1 is the default view. Framing only, never an order. */
       view: (x: number, z: number, zoom?: number) => void;
+      zoom: () => number;
       programs: () => string[];
       project: (x: number, z: number, y?: number) => {
         x: number;
@@ -27,7 +28,7 @@ declare global {
  * Waits until the match has loaded, otherwise raycast picking silently misses buildings that
  * have no presentation yet.
  * `light` draws no shadows, rocks, vegetation or antialiasing and shows a "Light render" tag
- * under the match bar; the verify-dune77 skill says when a spec needs `{ render: "full" }`.
+ * in the bottom right corner; the verify-dune77 skill says when a spec needs `{ render: "full" }`.
  * `titanium` starts every Titanium Deposit at that amount, so a spec can mine one out, and
  * `stockpile` starts the player with that much to spend. `army` gives both sides that many more
  * Ghostrunners at the start. The enemy only stands there unless the
@@ -49,6 +50,15 @@ export async function openGame(
   await page.goto(`./rts/?${query}`);
   await page.waitForFunction(() => Boolean(window.__dune77));
   await page.evaluate(() => window.__dune77!.ready());
+}
+
+/** How far the view is zoomed in, where 1 is how a match opens. */
+export const zoomLevel = (page: Page) => page.evaluate(() => window.__dune77!.zoom());
+
+/** Opens Settings or How to play over a match, the way a mouse does. */
+export async function openMatchPage(page: Page, name: "settings" | "help") {
+  await page.click("#open-menu");
+  await page.click(`[data-item="${name}"]`);
 }
 
 export const snapshot = (page: Page) =>

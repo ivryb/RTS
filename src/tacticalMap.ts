@@ -1,4 +1,3 @@
-import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
 import * as THREE from "three";
 import type { MapCamera } from "./camera";
 import { formatClock } from "./matchOutcome";
@@ -18,9 +17,11 @@ export const mapToWorld = (x: number, y: number, size: number) => ({
 });
 
 // Canvas pixels between the canvas edge and the drawn map.
-const MAP_INSET = 18;
+const MAP_INSET = 10;
 /** A click this close to a deposit's triangle, in canvas pixels, means the deposit. */
 const DEPOSIT_REACH = 10;
+/** The ground at its most common brightness, as red, green and blue. */
+const SAND = [150, 106, 66];
 /** Red, green, blue and opacity over an unexplored, an explored and a visible cell. */
 const FOG_PIXELS = [[14, 11, 9, 255], [14, 11, 9, 140], [14, 11, 9, 0]];
 
@@ -35,6 +36,8 @@ export class TacticalMap {
   private fogImage?: ImageData;
   private fogRevision = -1;
   private nextUpdate = 0;
+  private readonly allyColor: string;
+  private readonly enemyColor: string;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -46,6 +49,10 @@ export class TacticalMap {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Tactical map requires a 2D canvas");
     this.context = context;
+    // The interface's own colours for the two sides, which its stylesheet defines.
+    const tokens = getComputedStyle(document.documentElement);
+    this.allyColor = tokens.getPropertyValue("--you").trim();
+    this.enemyColor = tokens.getPropertyValue("--foe").trim();
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 && event.button !== 2) return;
@@ -85,10 +92,8 @@ export class TacticalMap {
         if (Math.max(Math.abs(point.x), Math.abs(point.z)) > map.size / 2) continue;
         const height = sampleHeight(map, point.x, point.z);
         const slope = sampleHeight(map, point.x - 1, point.z - 1) - height;
-        const shade = THREE.MathUtils.clamp(62 + height * 4 + slope * 14, 24, 145);
-        const index = (y * size + x) * 4;
-        image.data[index] = image.data[index + 1] = image.data[index + 2] = shade;
-        image.data[index + 3] = 255;
+        const shade = THREE.MathUtils.clamp(1 + height * 0.05 + slope * 0.22, 0.45, 1.4);
+        image.data.set([...SAND.map((part) => part * shade), 255], (y * size + x) * 4);
       }
     }
     context.putImageData(image, 0, 0);
@@ -112,28 +117,21 @@ export class TacticalMap {
     ctx.drawImage(this.terrain, inset, inset, extent, extent);
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(size / 2, inset);
-    ctx.lineTo(size - inset, size / 2);
-    ctx.lineTo(size / 2, size - inset);
-    ctx.lineTo(inset, size / 2);
-    ctx.closePath();
-    ctx.strokeStyle = "#949494";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    this.traceMap(inset, size);
     ctx.clip();
     // Under the ore, whose triangle would be cut where the fog begins.
     if (system.fog) this.drawFog(system.fog, map.size, inset, extent);
-    // Under the units: a quiet ore-coloured triangle, hollow once the deposit is mined out.
+    // Under the units: a pale triangle, hollow once the deposit is mined out.
     for (const deposit of state.deposits) {
       const p = project(deposit.x, deposit.z);
       ctx.beginPath();
-      ctx.moveTo(p.x, p.y - 6);
-      ctx.lineTo(p.x + 6, p.y + 5);
-      ctx.lineTo(p.x - 6, p.y + 5);
+      ctx.moveTo(p.x, p.y - 9);
+      ctx.lineTo(p.x + 9, p.y + 7);
+      ctx.lineTo(p.x - 9, p.y + 7);
       ctx.closePath();
-      ctx.strokeStyle = deposit.exhausted ? cssColor(UI_ORE_COLOR) : "#1a1712";
-      ctx.fillStyle = cssColor(UI_ORE_COLOR);
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = deposit.exhausted ? "#e1e6ea" : "#0b0e13";
+      ctx.fillStyle = "#e1e6ea";
+      ctx.lineWidth = 2.5;
       ctx.globalAlpha = deposit.exhausted ? 0.5 : 1;
       if (!deposit.exhausted) ctx.fill();
       ctx.stroke();
@@ -141,23 +139,22 @@ export class TacticalMap {
     }
     for (const entity of state.entities) {
       const p = project(entity.x, entity.z);
-      const radius = entity.building ? 5 : 3;
+      const radius = entity.building ? 11 : 6;
       ctx.save();
       ctx.translate(p.x, p.y);
       if (entity.remembered) ctx.globalAlpha = 0.55;
-      const color = entity.friendly ? "#f5f5f5" : cssColor(UI_ATTACK_COLOR);
-      ctx.strokeStyle = color;
+      const color = entity.friendly ? this.allyColor : this.enemyColor;
+      ctx.strokeStyle = "#0b0e13";
       ctx.fillStyle = color;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 4;
       if (!entity.friendly) ctx.rotate(Math.PI / 4);
-      if (entity.selected) {
-        ctx.strokeRect(-radius - 3, -radius - 3, (radius + 3) * 2, (radius + 3) * 2);
-      }
+      // Selected ones are ringed white, as they are on the ground.
+      if (entity.selected) ctx.strokeStyle = "#fff";
       ctx.beginPath();
       if (entity.building || !entity.friendly) ctx.rect(-radius, -radius, radius * 2, radius * 2);
       else ctx.arc(0, 0, radius, 0, Math.PI * 2);
-      ctx.fill();
       ctx.stroke();
+      ctx.fill();
       ctx.restore();
     }
     ctx.beginPath();
@@ -178,9 +175,23 @@ export class TacticalMap {
     ctx.fillStyle = "#ffffff12";
     ctx.fill();
     ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
+    ctx.beginPath();
+    this.traceMap(inset, size);
+    ctx.strokeStyle = "rgb(255 255 255 / .3)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  private traceMap(inset: number, size: number) {
+    const { context: ctx } = this;
+    ctx.moveTo(size / 2, inset);
+    ctx.lineTo(size - inset, size / 2);
+    ctx.lineTo(size / 2, size - inset);
+    ctx.lineTo(inset, size / 2);
+    ctx.closePath();
   }
 
   /** Lays the fog over the ground, turned from the world's axes to the map's. */

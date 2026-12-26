@@ -63,6 +63,9 @@ try {
   const restartMs = await page.evaluate(async () => {
     const start = performance.now();
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyR" }));
+    // The question before a restart answers itself.
+    [...document.querySelectorAll("dialog[open] button")].at(-1).click();
+    await new Promise((resolve) => setTimeout(resolve));
     await window.__dune77.ready();
     return Math.round(performance.now() - start);
   });
@@ -75,7 +78,7 @@ try {
       blockedMs: loading.reduce((sum, { ms }) => sum + ms, 0),
       longTasks: loading,
       stages: window.__load.stages,
-      overlayGone: document.querySelector("#loading")?.hidden ?? true,
+      overlayGone: document.documentElement.dataset.screen === "match",
       transferredMB: Math.round(performance.getEntriesByType("resource").reduce((sum, { transferSize }) => sum + transferSize, 0) / 1e5) / 10,
     };
   }, ready);

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { clickEntity, clickWorld, dragSelectUnits, minimapPoint, openGame, screenPoint, snapshot, waitForSnapshot } from "../helpers";
+import { clickEntity, clickWorld, dragSelectUnits, minimapPoint, openGame, openMatchPage, screenPoint, snapshot, waitForSnapshot, zoomLevel } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/controls";
 const HOME = "local-command-center";
@@ -11,7 +11,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const home = async (page: Page) => (await snapshot(page)).buildings.find((building) => building.id === HOME)!;
-const zoomLevel = async (page: Page) => parseFloat((await page.locator("#zoom-level").textContent())!);
 /** Input is applied when it arrives, but the page may still be drawing the last frame. */
 const settle = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const near = (value: number, wanted: number, tolerance = 2) =>
@@ -33,11 +32,11 @@ test("the opening shows the base in the middle, its units in front, and the ore 
   const deposit = [...titaniumDeposits].sort((a, b) =>
     Math.hypot(a.x - base.x, a.z - base.z) - Math.hypot(b.x - base.x, b.z - base.z))[0]!;
   const ore = await screenPoint(page, deposit.x, deposit.z);
-  const objective = (await page.locator(".objective").boundingBox())!;
-  expect(ore.y - 70).toBeGreaterThan(objective.y + objective.height);
+  const bar = (await page.locator(".bar").boundingBox())!;
+  expect(ore.y - 70).toBeGreaterThan(bar.y + bar.height);
   expect(ore.x).toBeGreaterThan(0);
 
-  // The minimap marks the deposit in the ore colour, #d0b57c, a little lighter inside the view outline.
+  // The minimap marks the deposit in the ore's pale grey, #e1e6ea.
   const marker = await minimapPoint(page, deposit.x, deposit.z);
   const [red, green, blue] = await page.evaluate(({ x, y }) => {
     const map = document.querySelector<HTMLCanvasElement>("#minimap")!;
@@ -45,9 +44,9 @@ test("the opening shows the base in the middle, its units in front, and the ore 
     const scale = map.width / box.width;
     return [...map.getContext("2d")!.getImageData((x - box.left) * scale, (y - box.top) * scale, 1, 1).data];
   }, marker);
-  near(red!, 0xd0, 12);
-  near(green!, 0xb5, 12);
-  near(blue!, 0x7c, 12);
+  near(red!, 0xe1, 12);
+  near(green!, 0xe6, 12);
+  near(blue!, 0xea, 12);
   await page.screenshot({ path: `${evidenceDir}/opening.jpg`, type: "jpeg", quality: 90 });
 });
 
@@ -63,7 +62,7 @@ test("right-clicking the ground sets a selected Command Center's rally point", a
   });
 });
 
-test("Escape cancels an order first, then a menu, then the selection", async ({ page }) => {
+test("Escape cancels an order first, then a panel, then the selection, and then opens the menu", async ({ page }) => {
   await openGame(page);
   await clickEntity(page, "ghostrunner-1");
   await page.keyboard.press("m");
@@ -77,19 +76,23 @@ test("Escape cancels an order first, then a menu, then the selection", async ({ 
   await page.click("[data-cancel]");
   await expect(page.locator("#game")).not.toHaveClass(/is-targeting/);
 
-  await page.click(".settings summary");
+  await openMatchPage(page, "settings");
+  await expect(page.locator("#scroll-speed")).toBeVisible();
   await expect(page.locator("#developer-settings")).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".settings-panel")).toBeHidden();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   expect((await snapshot(page)).selected.unitIds).toEqual(["ghostrunner-1"]);
 
   await page.keyboard.press("Escape");
   expect((await snapshot(page)).selected.unitIds).toEqual([]);
+  await expect(page.locator("#match-menu")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#match-menu")).toBeVisible();
 });
 
 test("R asks before it restarts a match, and leaves the browser's reload alone", async ({ page }) => {
   await openGame(page);
-  const dialog = page.locator("#restart-confirm");
+  const dialog = page.getByRole("dialog", { name: "Restart this match?" });
   await page.keyboard.press("Control+Shift+KeyR");
   await page.evaluate(() => {
     for (const modifier of ["metaKey", "ctrlKey"]) {
@@ -104,7 +107,7 @@ test("R asks before it restarts a match, and leaves the browser's reload alone",
   await expect(dialog).toBeHidden();
   expect((await snapshot(page)).tick).toBeGreaterThan(10);
   await page.keyboard.press("r");
-  await page.click("#confirm-restart");
+  await dialog.getByRole("button", { name: "Restart" }).click();
   await expect(page.locator("#loading")).toBeVisible();
   await page.evaluate(() => window.__dune77!.ready());
   expect((await snapshot(page)).tick).toBeLessThan(10);
@@ -195,9 +198,9 @@ test("the ground follows a middle drag and two fingers, and zoom holds the point
   near(after.y, before.y);
 
   await page.waitForTimeout(300);
-  await page.click(".settings summary");
-  await page.selectOption("#scroll-mode", "pan");
-  await page.click(".settings summary");
+  await openMatchPage(page, "settings");
+  await page.locator("#scroll-mode").getByText("Move the view").click();
+  await page.click("#close-page");
   await page.mouse.move(before.x, before.y);
   await page.mouse.wheel(0, -120);
   await settle(page);
@@ -229,7 +232,7 @@ test("the screen's edge pans the view, and letters and the HUD do not", async ({
     expect(await point()).toEqual(before);
   };
   const start = await point();
-  for (const [x, y, axis, sign] of [[1438, 300, "x", -1], [2, 300, "x", 1], [720, 48, "y", 1], [720, 898, "y", -1]] as const) {
+  for (const [x, y, axis, sign] of [[1438, 300, "x", -1], [2, 300, "x", 1], [1000, 10, "y", 1], [720, 898, "y", -1]] as const) {
     const before = (await point())[axis];
     await page.mouse.move(x, y);
     await expect.poll(async () => ((await point())[axis] - before) * sign).toBeGreaterThan(15);
@@ -238,7 +241,7 @@ test("the screen's edge pans the view, and letters and the HUD do not", async ({
   }
 
   // The bar at the top and a held button leave the view alone; so does a mouse that left the page.
-  await page.mouse.move(300, 23);
+  await page.mouse.move(720, 40);
   await still();
   await page.mouse.move(720, 300);
   await page.mouse.down();

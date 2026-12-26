@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { openGame, screenPoint, snapshot, waitForSnapshot } from "../helpers";
+import { openGame, openMatchPage, screenPoint, snapshot, waitForSnapshot, zoomLevel } from "../helpers";
 
 const evidenceDir = "art/workbench/verify/touch";
 const HOME = "local-command-center";
 const SCOUT = "scout-drone-1";
 
 const SCREENS = {
+  "ipad-pro-landscape": { width: 1366, height: 1024 },
   "ipad-landscape": { width: 1180, height: 820 },
   "ipad-portrait": { width: 820, height: 1180 },
   "phone-portrait": { width: 390, height: 844 },
@@ -69,12 +70,11 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       const shown = (selector: string) => [...document.querySelectorAll(selector)]
         .filter((element) => element.getClientRects().length).map(box);
       return {
-        bar: shown(".wordmark, #match-clock, .titanium-stockpile, .force-count, .match-bar summary, .bar-button"),
-        targets: shown(".match-bar summary, .bar-button, .action-grid button, #box-select, .production-slot"),
-        // The clock and the panels, none of which may cover another.
-        panels: shown(".match-bar, .objective, .minimap-panel, .unit-panel, .empty-selection, #box-select"),
-        // A command's icon and its label, unless the picture fills the button.
-        labels: [...document.querySelectorAll(".action-grid button:not(:has(.command-portrait))")]
+        bar: shown("#open-menu, .bar .cell"),
+        targets: shown("#open-menu, #unit-panel button"),
+        panels: shown("#open-menu, .bar, #map, #unit-panel"),
+        parts: shown("#unit-panel button, .summary"),
+        labels: [...document.querySelectorAll("#unit-panel .cmd")]
           .filter((button) => button.getClientRects().length)
           .map((button) => ({
             icon: box(button.querySelector("svg")!), label: box(button.querySelector("span")!), button: box(button),
@@ -82,8 +82,8 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       };
     });
     const check = async () => {
-      const { bar, targets, panels, labels } = await layout();
-      for (const group of [bar, panels]) {
+      const { bar, targets, panels, parts, labels } = await layout();
+      for (const group of [bar, panels, parts]) {
         for (const [index, a] of group.entries()) {
           expect(a.left, `${a.name} starts on screen`).toBeGreaterThanOrEqual(0);
           expect(a.right, `${a.name} ends on screen`).toBeLessThanOrEqual(viewport.width);
@@ -111,18 +111,17 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
     await shoot("scout-build-menu");
     await page.tap("[data-cancel]");
     await page.tap("[data-deselect]");
-    await expect(page.locator("#unit-panel")).toBeHidden();
+    await expect(page.locator("#unit-roster")).toBeHidden();
+    await expect(page.locator("#box-select")).toBeVisible();
     await look(page, (await snapshot(page)).buildings.find(({ id }) => id === HOME)!);
     await tapEntity(page, HOME);
     for (const kind of ["ghostrunner", "ghostrunner", "hornet"]) await page.tap(`[data-train-kind="${kind}"]`);
     await expect(page.locator(".production-slot").first()).toBeVisible();
     await check();
     await shoot("command-center");
-    await page.tap(".help summary");
-    await expect(page.locator(".for-touch")).toBeVisible();
-    const panel = (await page.locator(".help-panel").boundingBox())!;
-    expect(panel.x).toBeGreaterThanOrEqual(0);
-    expect(panel.y + panel.height).toBeLessThanOrEqual(viewport.height);
+    await openMatchPage(page, "help");
+    await expect(page.getByText("Double-tap")).toBeVisible();
+    await expect(page.locator("#close-page")).toBeInViewport({ ratio: 1 });
     await shoot("controls");
   });
 }
@@ -157,7 +156,7 @@ test("one finger pans, two pan and pinch, and Box select turns the drag into a s
     [{ x: middle.x + 50, y: middle.y }, { x: middle.x + 100, y: middle.y }],
   ]));
   expect(Math.hypot(spread.x, spread.y)).toBeLessThanOrEqual(3);
-  await expect(page.locator("#zoom-level")).toHaveText("2.00×");
+  await expect.poll(() => zoomLevel(page)).toBeCloseTo(2, 2);
   expect(await page.evaluate(() => window.visualViewport!.scale)).toBe(1);
 
   await look(page, base);

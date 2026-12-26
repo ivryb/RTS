@@ -2,17 +2,12 @@ import * as THREE from "three";
 import { sound } from "./audio";
 import { BUILDING_CATALOG } from "./buildingCatalog";
 import type { MapCamera } from "./camera";
-import { healthMeter, hudIcon } from "./hudIcons";
-import {
-  TRAIN_HOTKEYS,
-  UNIT_ACTIONS,
-  type ActionTargetMode,
-  type UnitActionId,
-} from "./unitActions";
+import { CommandStrip, trainingText, type StripStatus } from "./commandStrip";
+import { ACTION_HOTKEYS, TRAIN_HOTKEYS, type ActionTargetMode, type UnitActionId } from "./unitActions";
 import type { UnitSystem } from "./unitSystem";
-import { POSITION_SCALE, type BuildingKind } from "./sim/units";
+import type { BuildingKind } from "./sim/units";
 import { BUILDING_DEFINITIONS } from "./sim/construction";
-import { TRAINING_SECONDS, type TrainingBlocker } from "./sim/production";
+import type { TrainingBlocker } from "./sim/production";
 import { UNIT_DEFINITIONS } from "./sim/unitDefinitions";
 import { UNIT_CATALOG, type UnitKind } from "./unitCatalog";
 
@@ -59,7 +54,15 @@ export function resolveAttackTarget(
 const titaniumShortfall = (name: string, cost: number, titanium: number) =>
   `${name} needs ${(cost - titanium).toLocaleString()} more Titanium`;
 
-export const formatAttackDamage = (damage: number) => `Attack ${damage}`;
+const ORDER_NAMES: Record<TargetMode, string> = {
+  attack: "Attack", move: "Move", "attack-ground": "Attack ground", rally: "Rally point",
+};
+const ORDER_HINTS: Record<TargetMode, string> = {
+  attack: "Choose an enemy or a destination",
+  move: "Choose a destination",
+  "attack-ground": "Choose ground to shell",
+  rally: "Choose ground, or Titanium to mine",
+};
 
 export const selectableEntityId = (picked?: THREE.Object3D) => {
   let object = picked;
@@ -100,16 +103,7 @@ export class UnitInput {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly worldPosition = new THREE.Vector3();
-  private readonly roster: HTMLElement;
-  private readonly status: HTMLElement;
-  private readonly actionGrid: HTMLElement;
-  private readonly buttons: Record<UnitActionId, HTMLButtonElement>;
-  private readonly buildKindButtons: Record<BuildingKind, HTMLButtonElement>;
-  private readonly trainButtons: Record<UnitKind, HTMLButtonElement>;
-  private readonly rallyButton: HTMLButtonElement;
-  private readonly cancelButton: HTMLButtonElement;
-  private readonly deselectButton: HTMLButtonElement;
-  private readonly productionQueue: HTMLElement;
+  private readonly strip: CommandStrip;
   private world?: THREE.Group;
   private pointerId?: number;
   private targetMode?: TargetMode;
@@ -134,9 +128,6 @@ export class UnitInput {
   private lastGroupPress?: { group: string; time: number };
   /** Entity ids by the digit key that recalls them. */
   private readonly controlGroups = new Map<string, readonly string[]>();
-  private rosterSignature = "";
-  private productionQueueSignature = "";
-  private productionQueueSlots: { button: HTMLButtonElement; label: HTMLSpanElement }[] = [];
   private renderedHudState = "";
   /** Why the last order was refused; it takes the status line for a moment. */
   private notice?: { text: string; until: number; aboutTitanium: boolean };
@@ -144,95 +135,23 @@ export class UnitInput {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly view: MapCamera,
-    private readonly panel: HTMLElement,
+    strip: HTMLElement,
     private readonly selectionBox: HTMLElement,
-    private readonly boxSelectButton: HTMLButtonElement,
   ) {
+    this.strip = new CommandStrip(strip, {
+      act: (action) => this.act(action),
+      build: (kind) => this.setPlacementKind(kind),
+      train: (kind) => this.train(kind),
+      setRally: () => this.setTargetMode("rally"),
+      cancelTraining: (itemId) => {
+        this.unitSystem()?.cancelTrainingSelected(itemId);
+        this.update();
+      },
+      cancelOrder: () => this.cancelOrder(),
+      deselect: () => void this.deselect(),
+      toggleBoxSelect: () => this.setTouchDrag(this.touchDrag === "pan" ? "box-select" : "pan"),
+    });
     view.oneFingerPans = () => this.touchDrag === "pan" && !this.aiming;
-    this.setTouchDrag(DEFAULT_TOUCH_DRAG);
-    boxSelectButton.prepend(hudIcon("box-select"));
-    boxSelectButton.addEventListener("click", () =>
-      this.setTouchDrag(this.touchDrag === "pan" ? "box-select" : "pan"));
-    this.roster = panel.querySelector("#unit-roster")!;
-    this.status = panel.querySelector("#unit-status")!;
-    this.actionGrid = panel.querySelector(".action-grid")!;
-    this.productionQueue = panel.querySelector("#production-queue")!;
-    this.buttons = {
-      move: panel.querySelector('[data-action="move"]')!,
-      stop: panel.querySelector('[data-action="stop"]')!,
-      attack: panel.querySelector('[data-action="attack"]')!,
-      "attack-ground": panel.querySelector('[data-action="attack-ground"]')!,
-      build: panel.querySelector('[data-action="build"]')!,
-    };
-    this.buildKindButtons = {
-      turret: panel.querySelector('[data-build-kind="turret"]')!,
-      "command-center": panel.querySelector('[data-build-kind="command-center"]')!,
-    };
-    this.trainButtons = {
-      "scout-drone": panel.querySelector('[data-train-kind="scout-drone"]')!,
-      ghostrunner: panel.querySelector('[data-train-kind="ghostrunner"]')!,
-      hornet: panel.querySelector('[data-train-kind="hornet"]')!,
-      behemoth: panel.querySelector('[data-train-kind="behemoth"]')!,
-    };
-    this.rallyButton = panel.querySelector("[data-set-rally]")!;
-    this.rallyButton.prepend(hudIcon("rally"));
-    this.rallyButton.title = "Set rally point · Right-click the ground, or Titanium to mine it";
-    this.cancelButton = panel.querySelector("[data-cancel]")!;
-    this.cancelButton.prepend(hudIcon("cancel"));
-    this.cancelButton.addEventListener("click", () => this.cancelOrder());
-    this.deselectButton = panel.querySelector("[data-deselect]")!;
-    this.deselectButton.prepend(hudIcon("cancel"));
-    this.deselectButton.addEventListener("click", () => this.deselect());
-    for (let index = 0; index < 12; index++) {
-      const slot = document.createElement("span");
-      slot.className = "action-slot";
-      slot.setAttribute("aria-hidden", "true");
-      slot.style.gridArea = `${Math.floor(index / 4) + 1} / ${index % 4 + 1}`;
-      this.actionGrid.prepend(slot);
-    }
-    for (const [id, action] of Object.entries(UNIT_ACTIONS) as [UnitActionId, typeof UNIT_ACTIONS[UnitActionId]][]) {
-      this.buttons[id].prepend(hudIcon(id));
-      this.buttons[id].title = `${this.buttons[id].querySelector("span")?.textContent} · ${action.hotkey.replace("Key", "")}`;
-      this.buttons[id].addEventListener("click", () => {
-        if (id === "stop") this.stopSelected();
-        else if (id === "build") this.toggleBuildMenu();
-        else this.setTargetMode(action.target);
-      });
-    }
-    for (const [kind, button] of Object.entries(this.buildKindButtons) as [
-      BuildingKind,
-      HTMLButtonElement,
-    ][]) {
-      const portrait = document.createElement("img");
-      portrait.src = BUILDING_CATALOG[kind].portrait;
-      portrait.alt = "";
-      portrait.className = "command-portrait";
-      button.prepend(portrait);
-      const { titaniumCost } = BUILDING_DEFINITIONS[kind];
-      button.querySelector("b")!.textContent = `${titaniumCost} Ti`;
-      button.title = `Build ${BUILDING_CATALOG[kind].name} · ${button.querySelector("kbd")?.textContent} · ${titaniumCost} Titanium`;
-      button.addEventListener("click", () => this.setPlacementKind(kind));
-    }
-    for (const [kind, button] of Object.entries(this.trainButtons) as [
-      UnitKind,
-      HTMLButtonElement,
-    ][]) {
-      const portrait = document.createElement("img");
-      portrait.src = UNIT_CATALOG[kind].portrait;
-      portrait.alt = "";
-      portrait.className = "command-portrait";
-      button.prepend(portrait);
-      const key = document.createElement("kbd");
-      key.textContent = TRAIN_HOTKEYS[kind].replace("Key", "");
-      button.append(key);
-      const { titaniumCost } = UNIT_DEFINITIONS[kind];
-      button.querySelector("b")!.textContent = `${titaniumCost} Ti`;
-      button.title = `Train ${UNIT_CATALOG[kind].name} · ${key.textContent} · ${titaniumCost} Titanium · ${TRAINING_SECONDS[kind]} seconds`;
-      const duration = button.querySelector("small");
-      if (duration) duration.textContent = `${TRAINING_SECONDS[kind]}s`;
-      button.addEventListener("click", () => this.train(kind));
-    }
-    this.rallyButton.addEventListener("click", () => this.setTargetMode("rally"));
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointerenter", this.onPointerEnter);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -244,14 +163,13 @@ export class UnitInput {
     window.addEventListener("keyup", this.onKeyUp, true);
   }
 
-  setWorld(world: THREE.Group) {
+  /** Between matches there is no world, and nothing here answers to the keys. */
+  setWorld(world?: THREE.Group) {
     this.unitSystem()?.select();
     this.world = world;
     this.controlGroups.clear();
     this.cancelOrder();
-    this.panel.hidden = true;
-    this.rosterSignature = "";
-    this.renderedHudState = "";
+    this.strip.render();
   }
 
   update() {
@@ -276,267 +194,111 @@ export class UnitInput {
     ].join(":");
     if (hudState === this.renderedHudState) return;
     this.renderedHudState = hudState;
-    if (system?.matchResult) {
+    if (!system) return;
+    if (system.matchResult) {
       this.cancelOrder();
       this.cancelSelection();
-      this.panel.hidden = true;
+      this.strip.render();
       return;
     }
-    const units = system?.selectedUnits() ?? [];
-    const groups = system?.selectedGroups() ?? [];
-    const commandable = system?.selectedCommandableUnits() ?? [];
-    const buildings = system?.selectedBuildings() ?? [];
-    const deposits = system?.selectedDeposits() ?? [];
-    this.panel.hidden = units.length === 0 && buildings.length === 0 && deposits.length === 0;
-    if (!units.length && !buildings.length && !deposits.length) return;
-
-    const signature = JSON.stringify([...groups.map((group) => [
-      group.kind,
-      group.count,
-      group.health,
-      group.maxHealth,
-      group.speed,
-      group.attackDamage,
-      group.attackMinRange,
-      group.attackRange,
-      group.cargoTitanium,
-      group.cargoCapacity,
-    ]), ...buildings.map((building) => [
-      building.id,
-      building.kind,
-      building.friendly,
-      building.lifecycle,
-      building.constructionProgress,
-      building.working,
-      building.health,
-      building.maxHealth,
-      building.productionQueue,
-      building.rallyPoint,
-    ]), ...deposits.map(deposit => [deposit.id, deposit.amount])]);
-    if (signature !== this.rosterSignature) {
-      const unitCards = groups.map((group) => {
-        const card = document.createElement("article");
-        card.className = "unit-card";
-        const portrait = document.createElement("div");
-        portrait.className = "unit-portrait";
-        const image = document.createElement("img");
-        image.src = group.portrait;
-        image.alt = group.name;
-        portrait.append(image);
-        if (group.count > 1) {
-          const count = document.createElement("strong");
-          count.className = "unit-count";
-          count.textContent = `×${group.count}`;
-          portrait.append(count);
-        }
-        const details = document.createElement("div");
-        const name = document.createElement("strong");
-        name.textContent = group.name;
-        const health = document.createElement("span");
-        health.textContent = `Health ${group.health} / ${group.maxHealth}`;
-        const speed = document.createElement("span");
-        speed.textContent = `Speed ${group.speed.toFixed(2)}`;
-        details.append(name, health, healthMeter(group.health, group.maxHealth), speed);
-        if (group.cargoCapacity) {
-          const cargo = document.createElement("span");
-          cargo.className = "cargo-count";
-          cargo.textContent = `Titanium carried ${group.cargoTitanium} / ${group.cargoCapacity}`;
-          details.append(cargo);
-        }
-        if (group.attackDamage) {
-          const attackDamage = document.createElement("span");
-          attackDamage.textContent = formatAttackDamage(group.attackDamage);
-          details.append(attackDamage);
-        }
-        if (group.attackRange) {
-          const formatRange = (value: number) => Number.isInteger(value)
-            ? String(value)
-            : value.toFixed(1);
-          const attackRange = document.createElement("span");
-          attackRange.textContent = `Attack range ${group.attackMinRange
-            ? `${formatRange(group.attackMinRange)}–`
-            : ""}${formatRange(group.attackRange)}`;
-          details.append(attackRange);
-        }
-        card.append(portrait, details);
-        return card;
-      });
-      const buildingCards = buildings.map((building) => {
-        const card = document.createElement("article");
-        card.className = "unit-card building-card";
-        const emblem = document.createElement("div");
-        emblem.className = "unit-portrait";
-        const image = document.createElement("img");
-        image.src = BUILDING_CATALOG[building.kind].portrait;
-        image.alt = building.name;
-        emblem.append(image);
-        const details = document.createElement("div");
-        const name = document.createElement("strong");
-        name.textContent = building.name;
-        const health = document.createElement("span");
-        health.textContent = `Health ${building.health} / ${building.maxHealth}`;
-        const allegiance = document.createElement("span");
-        allegiance.textContent = building.friendly ? "Friendly building" : "Enemy building";
-        details.append(name, health, healthMeter(building.health, building.maxHealth));
-        if (!building.friendly) details.append(allegiance);
-        if (building.lifecycle === "active" && building.weapon) {
-          const attackDamage = document.createElement("span");
-          attackDamage.textContent = formatAttackDamage(building.weapon.damage);
-          details.append(attackDamage);
-          const attackRange = document.createElement("span");
-          attackRange.textContent = `Attack range ${building.weapon.range / POSITION_SCALE}`;
-          details.append(attackRange);
-        }
-        if (building.lifecycle === "constructing") {
-          const progress = document.createElement("span");
-          progress.textContent = `Construction ${Math.round(building.constructionProgress * 100)}% · ${
-            building.working ? "working" : "paused"
-          }`;
-          details.append(progress);
-        }
-        card.append(emblem, details);
-        return card;
-      });
-      const depositCards = deposits.map(deposit => {
-        const card = document.createElement("article");
-        card.className = "unit-card resource-card";
-        const emblem = document.createElement("div");
-        emblem.className = "resource-emblem";
-        emblem.textContent = "Ti";
-        emblem.setAttribute("aria-hidden", "true");
-        const details = document.createElement("div");
-        const name = document.createElement("strong");
-        name.textContent = "Titanium deposit";
-        const amount = document.createElement("span");
-        amount.textContent = `${deposit.amount.toLocaleString()} remaining`;
-        const hint = document.createElement("span");
-        hint.textContent = deposit.amount > 0 ? "Scout Drones carry ore to a Command Center" : "Deposit exhausted";
-        details.append(name, amount, hint);
-        card.append(emblem, details);
-        return card;
-      });
-      this.roster.replaceChildren(...unitCards, ...buildingCards, ...depositCards);
-      this.rosterSignature = signature;
-    }
-
-    const attacks = new Set(commandable.map((unit) => UNIT_CATALOG[unit.kind].attack));
-    const commandCenter = system?.selectedCommandCenter();
-    if (this.targetMode && (this.targetMode === "rally" ? !commandCenter : !commandable.length)) {
-      this.setTargetMode();
-    }
-    this.buttons.attack.hidden = !attacks.has("direct") && !attacks.has("ground");
-    this.buttons["attack-ground"].hidden = !attacks.has("ground");
-    this.buttons.move.hidden = commandable.length === 0;
-    this.buttons.stop.hidden = commandable.length === 0;
-    const hasScout = system?.canSelectedBuild() ?? false;
-    if (!hasScout && (this.placementKind || this.buildMenuOpen)) this.cancelBuild();
-    this.buttons.build.hidden = !hasScout;
-    this.buttons.build.setAttribute("aria-pressed", String(this.buildMenuOpen));
-    for (const [kind, button] of Object.entries(this.buildKindButtons) as [BuildingKind, HTMLButtonElement][]) {
-      button.hidden = !hasScout || !this.buildMenuOpen;
-      this.setBlocked(button, this.canAfford(kind) ? undefined : "titanium");
-    }
-    for (const [kind, button] of Object.entries(this.trainButtons) as [
-      UnitKind,
-      HTMLButtonElement,
-    ][]) {
-      button.hidden = !commandCenter;
-      this.setBlocked(button, system?.trainingBlockerSelected(kind));
-    }
-    this.rallyButton.hidden = !commandCenter;
-    this.rallyButton.setAttribute("aria-pressed", String(this.targetMode === "rally"));
-    this.cancelButton.hidden = !this.aiming && !this.buildMenuOpen;
-    this.deselectButton.hidden = !this.cancelButton.hidden;
-    this.productionQueue.hidden = !commandCenter?.productionQueue?.length;
-    if (commandCenter) {
-      const queue = commandCenter.productionQueue ?? [];
-      const queueSignature = `${commandCenter.id}:${queue.map((item) => item.id).join(",")}`;
-      // Rebuild slot buttons only when queued items change, so progress ticks never drop an active click/tap.
-      if (queueSignature !== this.productionQueueSignature) {
-        this.productionQueueSlots = queue.map((item) => {
-          const button = document.createElement("button");
-          button.className = "production-slot";
-          const image = document.createElement("img");
-          image.src = UNIT_CATALOG[item.kind].portrait;
-          image.alt = "";
-          const label = document.createElement("span");
-          button.append(image, label);
-          button.setAttribute("aria-label", `Cancel ${UNIT_CATALOG[item.kind].name}`);
-          button.addEventListener("click", () => {
-            this.unitSystem()?.cancelTrainingSelected(item.id);
-            this.update();
-          });
-          return { button, label };
-        });
-        this.productionQueue.replaceChildren(...this.productionQueueSlots.map(({ button }) => button));
-        this.productionQueueSignature = queueSignature;
-      }
-      queue.forEach((item, index) => {
-        const slot = this.productionQueueSlots[index];
-        if (!slot) return;
-        const progress = Math.round(item.progressTicks / item.totalTicks * 100);
-        const waitingForExit = index === 0 && item.progressTicks === item.totalTicks;
-        slot.button.style.setProperty("--progress", `${progress}%`);
-        slot.label.textContent = waitingForExit ? "Exit" : index === 0 ? `${progress}%` : String(index + 1);
-        slot.button.title = `${UNIT_CATALOG[item.kind].name} · ${waitingForExit ? "Waiting for exit" : `${progress}%`} · Click to cancel`;
-      });
-    } else if (this.productionQueueSignature) {
-      this.productionQueue.replaceChildren();
-      this.productionQueueSlots = [];
-      this.productionQueueSignature = "";
-    }
-    this.actionGrid.hidden = !commandable.length && !commandCenter;
-    const attacking = units.filter((unit) => unit.attacking).length;
-    const moving = units.filter((unit) => unit.moving).length;
-    const advancing = units.filter((unit) => unit.moving && unit.attackMoveTarget && unit.order === "attack-move").length;
-    const constructing = units.filter((unit) => unit.order === "build" && !unit.moving).length;
-    const harvestActivities: [number, string][] = [
-      [units.filter(unit => unit.harvest?.phase === "extracting").length, "mining"],
-      [units.filter(unit => unit.harvest?.phase === "to-dropoff").length, "returning titanium"],
-      [units.filter(unit => unit.harvest?.phase === "to-deposit").length, "approaching ore"],
-      [units.filter(unit => unit.harvest?.phase === "waiting-dropoff").length, "awaiting a reachable Command Center"],
-      [units.filter(unit => unit.harvest?.phase === "waiting-deposit").length, "waiting for access to ore"],
-    ];
-    const harvestStatus = harvestActivities.filter(([count]) => count > 0)
-      .map(([count, activity]) => `${count} ${activity}`).join(" · ");
-    const activity = this.buildPending
-      ? "Submitting construction order"
-      : this.placementKind
-      ? this.placementUnseen
-        ? UNSEEN_SITE
-        : `Place ${this.placementKind === "turret" ? "Turret" : "Command Center"}`
-      : this.targetMode
-      ? this.targetMode === "move"
-        ? "Choose a destination"
-        : this.targetMode === "rally"
-          ? "Choose ground, or Titanium to mine"
-          : this.targetMode === "attack"
-            ? "Choose an enemy or a destination"
-            : "Choose ground to shell"
-      : units.length && !commandable.length
-        ? "Enemy units"
-      : attacking || advancing
-        ? [attacking && `${attacking} attacking`, advancing && `${advancing} advancing`].filter(Boolean).join(" · ")
-        : harvestStatus
-          ? harvestStatus
-        : moving
-          ? `${moving} moving`
-          : constructing
-            ? `${constructing} constructing`
-          : "";
-    this.status.textContent = this.notice?.text
-      ?? [activity, this.selectedControlGroup()].filter(Boolean).join(" · ");
-    this.status.classList.toggle("is-notice", Boolean(this.notice));
-    this.status.classList.toggle("is-shortfall", Boolean(this.notice?.aboutTitanium));
-    // Status changes must not resize the selection panel when orders start or finish.
-    this.status.hidden = false;
+    const units = system.selectedUnits();
+    const groups = system.selectedGroups();
+    const buildings = system.selectedBuildings();
+    const deposits = system.selectedDeposits();
+    const commandable = system.selectedCommandableUnits();
+    const commandCenter = system.selectedCommandCenter();
+    if (this.targetMode && (this.targetMode === "rally" ? !commandCenter : !commandable.length)) this.setTargetMode();
+    if (!system.canSelectedBuild() && (this.placementKind || this.buildMenuOpen)) this.cancelBuild();
+    // The two lines above may have put an order away; that is now what is shown.
+    this.renderedHudState = hudState;
+    if (!units.length && !buildings.length && !deposits.length) return this.strip.render();
+    this.strip.render({
+      groups, buildings, deposits,
+      isEnemy: units.length > 0 ? !commandable.length : buildings.some(({ friendly }) => !friendly),
+      actions: this.availableActions(system),
+      offer: commandCenter ? "train" : this.buildMenuOpen ? "build" : undefined,
+      armed: this.targetMode ?? this.placementKind,
+      blockerOf: (kind) => (kind === "turret" || kind === "command-center"
+        ? this.canAfford(kind) ? undefined : "titanium"
+        : system.trainingBlockerSelected(kind)),
+      queue: commandCenter?.productionQueue ?? [],
+      status: this.status(system),
+    });
   }
 
-  /** Clears the selection; an armed order goes with it. */
+  private availableActions(system: UnitSystem) {
+    const attacks = new Set(system.selectedCommandableUnits().map(({ kind }) => UNIT_CATALOG[kind].attack));
+    const actions = new Set<UnitActionId>();
+    if (attacks.size === 0) return actions;
+    actions.add("move").add("stop");
+    if (attacks.has("direct") || attacks.has("ground")) actions.add("attack");
+    if (attacks.has("ground")) actions.add("attack-ground");
+    if (system.canSelectedBuild()) actions.add("build");
+    return actions;
+  }
+
+  private status(system: UnitSystem): StripStatus {
+    const order = this.targetMode ? ORDER_NAMES[this.targetMode]
+      : this.placementKind ? BUILDING_CATALOG[this.placementKind].name
+      : this.buildMenuOpen ? "Build" : undefined;
+    if (this.notice) return { text: this.notice.text, order, refusal: this.notice.aboutTitanium ? "titanium" : "other" };
+    if (order) {
+      return {
+        order,
+        text: this.targetMode ? ORDER_HINTS[this.targetMode]
+          : this.buildPending ? "Giving the order"
+          : this.placementUnseen ? UNSEEN_SITE
+          : this.placementKind ? "Choose where to build it" : "Choose a building",
+      };
+    }
+    return { text: [this.activity(system), this.selectedControlGroup()].filter(Boolean).join(" · ") };
+  }
+
+  /** What the selection is doing, or what it is. */
+  private activity(system: UnitSystem) {
+    const units = system.selectedUnits();
+    const [building] = system.selectedBuildings();
+    const [deposit] = system.selectedDeposits();
+    if (!units.length && building) {
+      if (building.lifecycle === "constructing") {
+        return `Construction ${Math.round(building.constructionProgress * 100)}% · ${building.working ? "working" : "paused"}`;
+      }
+      return building.friendly ? trainingText(building.productionQueue ?? []) : "Enemy building";
+    }
+    if (!units.length && deposit) {
+      return deposit.amount > 0 ? `${deposit.amount.toLocaleString()} Titanium left` : "Deposit exhausted";
+    }
+    if (!system.selectedCommandableUnits().length) return "Enemy units";
+    const say = (activity: string, matches: (unit: typeof units[number]) => boolean) => {
+      const count = units.filter(matches).length;
+      return count > 0 ? `${count} ${activity}` : "";
+    };
+    // The first line with something to say; the rest would only repeat it less exactly.
+    return [
+      [
+        say("attacking", (unit) => unit.attacking),
+        say("advancing", (unit) => unit.moving && Boolean(unit.attackMoveTarget) && unit.order === "attack-move"),
+      ],
+      [
+        say("mining", (unit) => unit.harvest?.phase === "extracting"),
+        say("returning titanium", (unit) => unit.harvest?.phase === "to-dropoff"),
+        say("approaching ore", (unit) => unit.harvest?.phase === "to-deposit"),
+        say("awaiting a reachable Command Center", (unit) => unit.harvest?.phase === "waiting-dropoff"),
+        say("waiting for access to ore", (unit) => unit.harvest?.phase === "waiting-deposit"),
+      ],
+      [say("moving", (unit) => unit.moving)],
+      [say("constructing", (unit) => unit.order === "build" && !unit.moving)],
+    ].map((line) => line.filter(Boolean).join(" · ")).find(Boolean) ?? "";
+  }
+
+  /** Clears the selection, and an armed order with it. False when there was none. */
   deselect() {
+    const system = this.unitSystem();
     this.cancelOrder();
-    this.unitSystem()?.select();
+    if (!system || system.matchResult || !system.hasSelection) return false;
+    system.select();
     this.update();
+    return true;
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
@@ -567,29 +329,22 @@ export class UnitInput {
     }
     const system = this.unitSystem();
     if (!system?.selectedCommandableUnits().length) return;
-    const unitAction = Object.values(UNIT_ACTIONS)
-      .some((action) => action.hotkey === event.code);
-    const buildChoice = this.buildMenuOpen && (event.code === "KeyT" || event.code === "KeyC");
-    if (!unitAction && !buildChoice) return;
+    const action = (Object.keys(ACTION_HOTKEYS) as UnitActionId[]).find((id) => ACTION_HOTKEYS[id] === event.code);
+    const building = !this.buildMenuOpen ? undefined
+      : event.code === "KeyT" ? "turret" : event.code === "KeyC" ? "command-center" : undefined;
+    if (!action && !building) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    if (event.code === UNIT_ACTIONS.stop.hotkey) this.stopSelected();
-    if (event.code === UNIT_ACTIONS.move.hotkey) this.setTargetMode("move");
-    if (event.code === UNIT_ACTIONS.build.hotkey
-      && system.canSelectedBuild()) {
-      this.toggleBuildMenu();
-    }
-    if (this.buildMenuOpen && event.code === "KeyT") this.setPlacementKind("turret");
-    if (this.buildMenuOpen && event.code === "KeyC") this.setPlacementKind("command-center");
-    const attacks = new Set(system.selectedCommandableUnits().map((unit) => UNIT_CATALOG[unit.kind].attack));
-    if (event.code === UNIT_ACTIONS.attack.hotkey && (attacks.has("direct") || attacks.has("ground"))) {
-      this.setTargetMode("attack");
-    }
-    if (event.code === UNIT_ACTIONS["attack-ground"].hotkey && attacks.has("ground")) {
-      this.setTargetMode("attack-ground");
-    }
+    if (building) this.setPlacementKind(building);
+    else if (action && this.availableActions(system).has(action)) this.act(action);
   };
+
+  private act(action: UnitActionId) {
+    if (action === "stop") this.stopSelected();
+    else if (action === "build") this.toggleBuildMenu();
+    else this.setTargetMode(action);
+  }
 
   private onKeyUp = (event: KeyboardEvent) => {
     if (event.key !== "Shift" || !this.armedByShift) return;
@@ -790,12 +545,6 @@ export class UnitInput {
     return (this.unitSystem()?.titanium ?? 0) >= BUILDING_DEFINITIONS[kind].titaniumCost;
   }
 
-  /** Dims a button but leaves it clickable, because pressing it says what is missing. */
-  private setBlocked(button: HTMLButtonElement, blocker?: TrainingBlocker) {
-    button.setAttribute("aria-disabled", String(Boolean(blocker)));
-    button.classList.toggle("is-unaffordable", blocker === "titanium");
-  }
-
   /** With `aboutTitanium` the stockpile turns red too. */
   private showNotice(text: string, aboutTitanium = false) {
     this.notice = { text, until: performance.now() + NOTICE_MS, aboutTitanium };
@@ -841,7 +590,7 @@ export class UnitInput {
 
   private setTouchDrag(mode: TouchDrag) {
     this.touchDrag = mode;
-    this.boxSelectButton.setAttribute("aria-pressed", String(mode === "box-select"));
+    this.strip.setBoxSelect(mode === "box-select");
   }
 
   /** An order or a building waits for a point on the map. */
@@ -972,10 +721,6 @@ export class UnitInput {
     this.armedByShift = false;
     this.canvas.classList.toggle("is-attacking", Boolean(mode?.startsWith("attack")));
     this.canvas.classList.toggle("is-targeting", Boolean(mode));
-    this.buttons && Object.entries(this.buttons).forEach(([action, button]) => {
-      button.setAttribute("aria-pressed", String(mode === action));
-    });
-    this.rallyButton?.setAttribute("aria-pressed", String(mode === "rally"));
     this.showAttackGroundPreview();
   }
 

@@ -1,14 +1,16 @@
 import * as THREE from "three";
+import { ask } from "@dune77/game-ui/ask";
+import { drawIcons } from "@dune77/game-ui/icons";
 import { sound } from "./audio";
-import { DEFAULT_ZOOM, MapCamera, SCROLL_MODES } from "./camera";
+import { DEFAULT_ZOOM, MapCamera } from "./camera";
 import { replaceCombatProofWorld } from "./combatProofRuntime";
 import { FogOfWarLayer, SHROUD_COLOR } from "./fogOfWarRendering";
+import { requireElement } from "./dom";
 import { bindFullscreen } from "./fullscreen";
-import { hudIcon } from "./hudIcons";
 import { createLoadingScreen, nextPaint, trackDownloads } from "./loadingScreen";
-import { showMatchOutcome, type ShownOutcome } from "./matchOutcome";
+import { formatClock, hideMatchOutcome, showMatchOutcome, type ShownOutcome } from "./matchOutcome";
 import type { RemoteMatchSession } from "./matchSession";
-import { createMultiplayer } from "./multiplayer/lobby";
+import { createLobby } from "./multiplayer/lobby";
 import { DUNE77_MAP_PLAYERS } from "./multiplayer/protocol";
 import { MAP_SIZE, sampleHeight, type GeneratedMap } from "./map";
 import { loadMap } from "./mapLoader";
@@ -21,38 +23,29 @@ import {
 } from "./materials";
 import { addSkyLight } from "./skyLight";
 import "./style.css";
-import { cssColor, UI_ATTACK_COLOR, UI_ORE_COLOR } from "./uiColors";
+import { cssColor, UI_ATTACK_COLOR } from "./uiColors";
 import { TacticalMap } from "./tacticalMap";
+import { fillHelp } from "./ui/help";
+import { createMatchMenu } from "./ui/matchMenu";
+import { createMenu, MODE_NAMES, type MatchMode } from "./ui/menu";
+import { createPages } from "./ui/pages";
+import { bindSettings } from "./ui/settings";
 import { UnitInput } from "./unitInput";
 import type { UnitSystem } from "./unitSystem";
 import { createWorld, disposeWorld, updateWorld } from "./world";
 
+/** What is being played: a map in this browser, or a match that a server runs. */
+type Round =
+  | { readonly mode: "ai"; readonly seed: number }
+  | { readonly mode: "online"; readonly seed: number; readonly session: RemoteMatchSession; readonly rival: string };
+
 const attackColor = cssColor(UI_ATTACK_COLOR);
-document.documentElement.style.setProperty("--attack-color", attackColor);
-document.documentElement.style.setProperty("--ore-color", cssColor(UI_ORE_COLOR));
 const attackCursor = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M16 2v8m0 12v8M2 16h8m12 0h8" stroke="black" stroke-width="4"/><path d="M16 2v8m0 12v8M2 16h8m12 0h8" stroke="${attackColor}" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="${attackColor}"/></svg>`;
 document.documentElement.style.setProperty("--attack-cursor", `url('data:image/svg+xml,${encodeURIComponent(attackCursor)}') 16 16`);
 
-const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
-const seedLabel = document.querySelector<HTMLElement>("#seed")!;
-const zoomLevel = document.querySelector<HTMLOutputElement>("#zoom-level")!;
-const titaniumCount = document.querySelector<HTMLElement>("#titanium-count")!;
-const newMapButton = document.querySelector<HTMLButtonElement>("#new-map")!;
-const unitPanel = document.querySelector<HTMLElement>("#unit-panel")!;
-const selectionBox = document.querySelector<HTMLElement>("#selection-box")!;
-const matchOutcome = document.querySelector<HTMLElement>("#match-outcome")!;
-const restartMatchButton = document.querySelector<HTMLButtonElement>("#restart-match")!;
-const pauseMenu = document.querySelector<HTMLDialogElement>("#pause-menu")!;
-const pauseButton = document.querySelector<HTMLButtonElement>("#pause-match")!;
-const restartConfirm = document.querySelector<HTMLDialogElement>("#restart-confirm")!;
-const menus = [...document.querySelectorAll<HTMLDetailsElement>(".match-bar details")];
-const helpMenu = document.querySelector<HTMLDetailsElement>(".help")!;
-const scrollMode = document.querySelector<HTMLSelectElement>("#scroll-mode")!;
-const scrollSpeed = document.querySelector<HTMLInputElement>("#scroll-speed")!;
-const scrollSpeedLevel = document.querySelector<HTMLOutputElement>("#scroll-speed-level")!;
-const muteButton = document.querySelector<HTMLButtonElement>("#mute-sound")!;
-const soundVolume = document.querySelector<HTMLInputElement>("#sound-volume")!;
-const soundLevel = document.querySelector<HTMLOutputElement>("#sound-level")!;
+const canvas = requireElement<HTMLCanvasElement>("#game");
+const titaniumCount = requireElement("#titanium-count");
+const matchOutcome = requireElement("#match-outcome");
 const groundTexture =
   document.querySelector<HTMLSelectElement>("#ground-texture")!;
 const groundSecondaryTexture = document.querySelector<HTMLSelectElement>(
@@ -83,7 +76,7 @@ groundTint.value = `#${new THREE.Color(groundStyle.tint).getHexString(
 )}`;
 groundTintValue.value = groundTint.value;
 
-// Read before the match loads: that rewrites the URL to ?seed=N and drops the rest.
+// Read before the match loads: that rewrites the URL and drops the rest.
 const params = new URLSearchParams(location.search);
 const verifyEnabled = params.has("verify");
 // Behavioral verify specs add render=light: Boat has no GPU, and shadows, rocks, vegetation
@@ -144,26 +137,21 @@ const mapCamera = new MapCamera(canvas, MAP_SIZE);
 const unitInput = new UnitInput(
   canvas,
   mapCamera,
-  unitPanel,
-  selectionBox,
-  document.querySelector<HTMLButtonElement>("#box-select")!,
+  requireElement("#unit-panel"),
+  requireElement("#selection-box"),
 );
 const tacticalMap = new TacticalMap(
-  document.querySelector<HTMLCanvasElement>("#minimap")!, mapCamera,
-  document.querySelector<HTMLElement>("#match-clock")!,
-  document.querySelector<HTMLElement>("#force-count")!,
-  unitInput,
+  requireElement<HTMLCanvasElement>("#minimap"), mapCamera,
+  requireElement("#match-clock"), requireElement("#force-count"), unitInput,
 );
 let world: THREE.Group | undefined;
 let activeMap: GeneratedMap | undefined;
-let currentSeed = Number(params.get("seed")) || 77;
-/** The match in a multiplayer room, if that is what is being played. `currentSeed` keeps the skirmish's map. */
-let remote: RemoteMatchSession | undefined;
+let round: Round | undefined;
 let visibleOutcome: ShownOutcome | undefined;
 let matchReady = Promise.resolve();
 /** Nothing draws the scene or runs the match until everything it needs is ready. */
 let loading = false;
-const loadingScreen = createLoadingScreen(document.querySelector<HTMLElement>("#loading")!);
+const loadingScreen = createLoadingScreen();
 
 const updateSunFocus = () => {
   sun.target.position.copy(mapCamera.focusPoint);
@@ -192,12 +180,20 @@ groundSecondaryTexture.addEventListener("change", updateGroundStyle);
 groundSmoothBorders.addEventListener("change", updateGroundStyle);
 groundTint.addEventListener("input", updateGroundStyle);
 
-/** Reloading the page, or opening a copied address, comes back to the same room or map. */
-const showAddress = () => history.replaceState(null, "",
-  `?${multiplayer.code ? `room=${multiplayer.code}` : `seed=${currentSeed}`}${developer ? "&dev=1" : ""}`);
+const showScreen = (screen: "menu" | "loading" | "match") => { document.documentElement.dataset.screen = screen; };
+/** Reloading the page, or opening a copied address, comes back to the same map or online match. */
+const showAddress = () => {
+  const query = new URLSearchParams(lobby.code ? { room: lobby.code } : round?.mode === "ai" ? { seed: String(round.seed) } : {});
+  if (developer) query.set("dev", "1");
+  history.replaceState(null, "", `${location.pathname}${query.size > 0 ? `?${query}` : ""}`);
+};
+const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
+const isOnline = () => round?.mode === "online";
 
 const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   loadingScreen.show("terrain");
+  // Building the ground blocks the page for a moment, so its name must be on screen before.
+  await nextPaint();
   const map = await loadMap(seed, session && DUNE77_MAP_PLAYERS);
   if (!session && verifyDepositAmount !== undefined) {
     for (const deposit of map.titaniumDeposits) deposit.amount = deposit.initialAmount = verifyDepositAmount;
@@ -206,7 +202,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   loadingScreen.show("assets");
   await nextPaint();
   const downloads = trackDownloads(THREE.DefaultLoadingManager, (done, total) =>
-    loadingScreen.show("assets", total ? done / total : 0, total ? `${done}/${total}` : ""));
+    loadingScreen.show("assets", total ? done / total : 0));
   const loaded = replaceCombatProofWorld(world, seed, {
     remove: (current) => scene.remove(current),
     dispose: disposeWorld,
@@ -217,8 +213,7 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
     bindInput: (next) => unitInput.setWorld(next),
     resetOutcome: () => {
       visibleOutcome = undefined;
-      matchOutcome.hidden = true;
-      pauseButton.disabled = false;
+      hideMatchOutcome(matchOutcome);
     },
   });
   world = loaded.world;
@@ -229,9 +224,6 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   updateGroundStyle();
   mapCamera.focus(world.userData.focus);
   updateSunFocus();
-  seedLabel.textContent = `Seed ${map.seed} · Shifting Frontiers`;
-  document.body.dataset.match = session ? "multiplayer" : "skirmish";
-  showAddress();
   try {
     await Promise.all([world.userData.environment?.ready, unitSystem.loadModels(), downloads.settled()]);
   } finally {
@@ -259,173 +251,150 @@ const loadMatch = async (seed: number, session?: RemoteMatchSession) => {
   await nextPaint();
 };
 
-const startMatch = (seed: number, session?: RemoteMatchSession) => {
+/**
+ * A panel over a match against the AI stops its clock. This follows from what is open, whoever opened it,
+ * so nothing has to remember to stop the clock or to let it run on. Online the other player goes on.
+ */
+const isPaused = () => !isOnline() && document.querySelector("dialog[open]") !== null;
+const syncClock = () => {
+  if (loading) return;
+  if (isPaused()) activeSystem()?.pauseMatch();
+  else activeSystem()?.startMatch();
+};
+new MutationObserver(syncClock).observe(document.body, { subtree: true, attributeFilter: ["open"] });
+
+/** Whatever was open spoke about the screen before. A question counts as answered with no. */
+const closeDialogs = () => {
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
+};
+
+const play = (next: Round) => {
   // A second match would replace the world the first is still loading into.
   if (loading) return;
   loading = true;
-  pauseMenu.close();
-  remote = session;
-  if (!session) currentSeed = seed;
-  matchReady = loadMatch(seed, session).then(() => {
+  closeDialogs();
+  round = next;
+  showAddress();
+  loadingScreen.open(MODE_NAMES[next.mode], `Map ${next.seed}`);
+  showScreen("loading");
+  matchReady = loadMatch(next.seed, next.mode === "online" ? next.session : undefined).then(async () => {
     loading = false;
-    (world!.userData.unitSystem as UnitSystem).startMatch();
-    void loadingScreen.finish();
+    await loadingScreen.close();
+    showScreen("match");
+    syncClock();
   });
-  matchReady.catch((error: unknown) => {
+  matchReady.catch(async (error: unknown) => {
     console.error(error);
-    loadingScreen.fail();
+    const again = await ask({
+      title: "The match did not load",
+      text: `Check your connection, then try again.${next.mode === "online" ? ` Leaving gives ${next.rival} the win.` : ""}`,
+      cancel: "Main menu", confirm: "Try again", tone: "go",
+    });
+    // The address leads back here, and what is half loaded goes with the page.
+    if (again) location.reload();
+    else {
+      loading = false;
+      leave();
+    }
   });
 };
+/** Short enough to read out to someone else. */
+const playNewMap = () => play({ mode: "ai", seed: 1 + Math.floor(Math.random() * 9999) });
+const playAgain = () => { if (round?.mode === "ai") play(round); };
 
-const multiplayer = createMultiplayer({
-  roomChanged: showAddress,
-  play: (session) => startMatch(session.seed, session),
-  exit() {
-    if (!world || remote) return startMatch(currentSeed);
-    showAddress();
-    activeSystem()?.startMatch();
-  },
-});
-
-const restartMatch = () => {
-  restartConfirm.close();
-  startMatch(currentSeed);
-};
-
-const activeSystem = () => world?.userData.unitSystem as UnitSystem | undefined;
-
-/** The open dialog is the pause: the browser keeps every click and key away from the match behind it. */
-const togglePause = () => {
-  if (pauseMenu.open) pauseMenu.close();
-  else if (!loading && !remote && !visibleOutcome && !restartConfirm.open) {
-    activeSystem()?.pauseMatch();
-    pauseMenu.showModal();
+const openMenu = (mode: MatchMode = "ai") => {
+  closeDialogs();
+  menu.open(mode);
+  round = undefined;
+  if (world) {
+    unitInput.setWorld();
+    scene.remove(world);
+    disposeWorld(world);
+    world = undefined;
   }
+  hideMatchOutcome(matchOutcome);
+  visibleOutcome = undefined;
+  showAddress();
+  showScreen("menu");
 };
-// Escape closes a dialog without asking, so the match resumes from here.
-pauseMenu.addEventListener("close", () => {
-  if (!loading) activeSystem()?.startMatch();
+/** Out of the match, and out of its room if it was online. */
+const leave = () => {
+  if (lobby.code) lobby.leave();
+  else openMenu();
+};
+
+drawIcons();
+fillHelp();
+const pages = createPages();
+const menu = createMenu(pages, playNewMap);
+const lobby = createLobby({
+  play: (session, rival) => play({ mode: "online", seed: session.seed, session, rival }),
+  wait() {
+    if (document.documentElement.dataset.screen === "menu") return;
+    menu.open("online");
+    showScreen("menu");
+  },
+  left: () => openMenu("online"),
+  codeChanged: showAddress,
 });
-
-/** A match still being played is worth a question; a finished one restarts at once. */
-const requestRestart = () => {
-  if (loading || remote) return;
-  if (visibleOutcome || restartConfirm.open) restartMatch();
-  else restartConfirm.showModal();
-};
-
-const closeMenus = () => {
-  const open = menus.filter((menu) => menu.open);
-  for (const menu of open) menu.open = false;
-  return open.length > 0;
-};
+const matchMenu = createMatchMenu(pages, {
+  describe: () => round && {
+    detail: `${round.mode === "online" ? `Against ${round.rival}` : `Map ${round.seed}`}, ${formatClock(activeSystem()?.tacticalState().seconds ?? 0)}`,
+    rival: round.mode === "online" ? round.rival : undefined,
+    isDecided: visibleOutcome !== undefined,
+  },
+  restart: playAgain,
+  newMap: playNewMap,
+  leave,
+});
 
 const updateMatchOutcome = () => {
   const system = activeSystem();
-  const outcome = system?.matchOutcome ?? (remote?.outcome?.type === "interrupted" ? "interrupted" : undefined);
+  const online = round?.mode === "online" ? round.session : undefined;
+  const outcome = system?.matchOutcome ?? (online?.outcome?.type === "interrupted" ? "interrupted" : undefined);
   if (outcome === visibleOutcome || !outcome) return;
   visibleOutcome = outcome;
-  pauseButton.disabled = true;
-  showMatchOutcome(matchOutcome, outcome, system?.matchSummary, multiplayer.outcomeDetail(outcome));
+  // A menu left open would describe a match that is over.
+  closeDialogs();
+  requireElement("#play-again").hidden = requireElement("#play-new").hidden = isOnline();
+  showMatchOutcome(matchOutcome, outcome, system?.matchSummary, lobby.outcomeDetail(outcome));
   if (outcome !== "interrupted") sound.play(outcome === "victory" ? "victory" : "defeat");
-  matchOutcome.querySelector<HTMLElement>(remote ? "#rematch:not([hidden]), #leave-room" : "#restart-match")?.focus();
 };
 
-pauseButton.prepend(hudIcon("pause"));
-document.querySelector(".help summary")!.prepend(hudIcon("help"));
-document.querySelector(".settings summary")!.prepend(hudIcon("settings"));
+requireElement("#play-again").addEventListener("click", playAgain);
+requireElement("#play-new").addEventListener("click", playNewMap);
+requireElement("#leave-result").addEventListener("click", leave);
+requireElement("#view-board").addEventListener("click", () => { document.documentElement.dataset.result = "aside"; });
+requireElement("#view-result").addEventListener("click", () => { document.documentElement.dataset.result = "shown"; });
 
-// The browser may refuse storage, in private windows for example; the choice then lasts for the visit.
-const recall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
-const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* See above. */ } };
-
-const SCROLL_MODE_KEY = "dune77.scroll-mode";
-const setScrollMode = (value: string | null) => {
-  mapCamera.scrollMode = SCROLL_MODES.find((mode) => mode === value) ?? "auto";
-  scrollMode.value = mapCamera.scrollMode;
-};
-setScrollMode(recall(SCROLL_MODE_KEY));
-scrollMode.addEventListener("change", () => {
-  setScrollMode(scrollMode.value);
-  remember(SCROLL_MODE_KEY, scrollMode.value);
-});
-
-const SCROLL_SPEED_KEY = "dune77.scroll-speed";
-const applyScrollSpeed = () => {
-  const { min, max, valueAsNumber: percent } = scrollSpeed;
-  mapCamera.scrollSpeed = percent;
-  scrollSpeed.style.setProperty("--level", `${(percent - +min) / (+max - +min) * 100}%`);
-  scrollSpeedLevel.value = `${percent}%`;
-};
-// The slider holds the default, and keeps whatever was stored within its range.
-scrollSpeed.value = recall(SCROLL_SPEED_KEY) ?? scrollSpeed.defaultValue;
-applyScrollSpeed();
-scrollSpeed.addEventListener("input", () => {
-  applyScrollSpeed();
-  remember(SCROLL_SPEED_KEY, scrollSpeed.value);
-});
-
+const { toggleMute } = bindSettings(mapCamera);
 const toggleFullscreen = bindFullscreen();
 
 // A finger only counts as a gesture once it lifts, a mouse as soon as it presses.
 for (const gesture of ["pointerdown", "pointerup", "keydown"] as const) {
   window.addEventListener(gesture, sound.unlock, { capture: true, passive: true });
 }
-const showSound = () => {
-  const percent = Math.round(sound.volume * 100);
-  soundVolume.value = String(percent);
-  soundVolume.style.setProperty("--level", `${percent}%`);
-  soundLevel.value = sound.muted ? "Muted" : `${percent}%`;
-  muteButton.replaceChildren(hudIcon(sound.muted ? "sound-off" : "sound-on"));
-  muteButton.setAttribute("aria-pressed", String(sound.muted));
-};
-const toggleMute = () => {
-  sound.muted = !sound.muted;
-  showSound();
-  sound.play("select");
-};
-muteButton.addEventListener("click", toggleMute);
-soundVolume.addEventListener("input", () => {
-  sound.volume = soundVolume.valueAsNumber / 100;
-  sound.muted = false;
-  showSound();
-  sound.play("select");
-});
-showSound();
 
-newMapButton.addEventListener("click", () => {
-  closeMenus();
-  startMatch(Math.floor(Math.random() * 2_147_483_647));
-});
-restartMatchButton.addEventListener("click", restartMatch);
-pauseButton.addEventListener("click", () => {
-  closeMenus();
-  togglePause();
-});
-document.querySelector("#open-multiplayer")!.addEventListener("click", () => {
-  if (loading) return;
-  closeMenus();
-  activeSystem()?.pauseMatch();
-  multiplayer.open();
-});
-document.querySelector("#resume-match")!.addEventListener("click", togglePause);
-document.querySelector("#request-restart")!.addEventListener("click", () => {
-  closeMenus();
-  requestRestart();
-});
-document.querySelector("#confirm-restart")!.addEventListener("click", restartMatch);
-document.querySelector("#keep-playing")!.addEventListener("click", () => restartConfirm.close());
-canvas.addEventListener("pointerdown", closeMenus);
 window.addEventListener("keydown", (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || multiplayer.isOpen) return;
-  if (event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), select, textarea")) return;
-  if (event.key === "?") helpMenu.open = !helpMenu.open;
-  if (event.code === "KeyP") togglePause();
-  if (event.code === "KeyN") toggleMute();
-  if (event.code === "KeyF") toggleFullscreen();
-  if (event.code === "KeyR" && !pauseMenu.open) requestRestart();
-  // The browser closes the open dialog itself.
-  if (event.code === "Escape" && !document.querySelector("dialog[open]") && !closeMenus()) unitInput.deselect();
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  if (event.target instanceof HTMLElement && event.target.closest("input:not([type=range], [type=radio]), select, textarea")) return;
+  if (event.code === "KeyN") return toggleMute();
+  if (event.code === "KeyF") return toggleFullscreen();
+  if (document.documentElement.dataset.screen !== "match") return;
+  const panel = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (panel) {
+    // Both keys close as well as open. A question waits for its answer, and Escape is the browser's.
+    if ((event.code === "KeyP" || event.key === "?") && !panel.matches(".question")) panel.close();
+    return;
+  }
+  if (event.code === "KeyP") matchMenu.open();
+  else if (event.key === "?") pages.openOverMatch("help");
+  else if (event.code === "KeyR") matchMenu.requestRestart();
+  else if (event.code === "Escape" && !unitInput.deselect()) {
+    // The browser would go on to close the menu that the same press opened.
+    event.preventDefault();
+    matchMenu.open();
+  }
 });
 window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -450,6 +419,7 @@ if (verifyEnabled) {
         behind: point.z > 1,
       };
     },
+    zoom: () => mapCamera.camera.zoom / DEFAULT_ZOOM,
     minimap: (x: number, z: number) => tacticalMap.clientPoint(x, z),
     // Every shader program compiled so far, as its material's name and its variant key. One
     // that appears during play stalled a frame to compile.
@@ -470,22 +440,21 @@ const drawFrame = (time: number, delta: number, matchDelta = delta) => {
     if (titaniumCount.textContent !== titanium) titaniumCount.textContent = titanium;
     updateMatchOutcome();
   }
-  const zoomLabel = `${(mapCamera.camera.zoom / DEFAULT_ZOOM).toFixed(2)}×`;
-  if (zoomLevel.value !== zoomLabel) zoomLevel.value = zoomLabel;
   tacticalMap.update(time);
   renderer.render(scene, mapCamera.camera);
 };
 
 let previousFrame = performance.now();
 renderer.setAnimationLoop((frame) => {
-  const delta = pauseMenu.open || multiplayer.isOpen ? 0 : Math.min((frame - previousFrame) / 1000, 0.05);
-  if (!loading) drawFrame(frame, delta, remote?.waiting || visibleOutcome === "interrupted" ? 0 : delta);
+  const delta = isPaused() ? 0 : Math.min((frame - previousFrame) / 1000, 0.05);
+  const isWaiting = round?.mode === "online" && round.session.waiting;
+  if (world && !loading) drawFrame(frame, delta, isWaiting || visibleOutcome === "interrupted" ? 0 : delta);
   previousFrame = frame;
 });
 
-// An invite link leads to its room, and the skirmish loads only if the player leaves it.
 const invitation = params.get("room");
 if (invitation) {
-  loadingScreen.idle();
-  multiplayer.open(invitation.trim().toUpperCase());
-} else startMatch(currentSeed);
+  loadingScreen.open(MODE_NAMES.online, "");
+  loadingScreen.show("joining");
+  lobby.join(invitation.trim().toUpperCase());
+} else if (params.has("seed")) play({ mode: "ai", seed: Number(params.get("seed")) || 77 });

@@ -2,445 +2,196 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <meta name="theme-color" content="#141210" />
-    <title>Dune77</title>
-    <!-- The loading screen's styles are inline so it paints before the scripts and stylesheet arrive.
-         Only transforms and opacity move: the browser animates those while the page's own thread works. -->
-    <style>
-      #loading {
-        --obsidian: #141210;
-        --bone: #e8dec8;
-        --cyan: #4fb3bf;
-        --rust: #d9683c;
-        --ease-out: cubic-bezier(.23, 1, .32, 1);
-        --margin: clamp(20px, 4.4vw, 64px);
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        overflow: hidden;
-        container-type: size;
-        color: var(--bone);
-        background: var(--obsidian);
-        font-family: "Avenir Next", "Segoe UI", sans-serif;
-        transition: opacity 500ms var(--ease-out);
-      }
-      #loading[hidden], #loading [hidden] { display: none; }
-      #loading[data-stage="ready"] { opacity: 0; pointer-events: none; }
-
-      /* The picture covers the screen. A second frame of the same size holds the pin above the shade,
-         placed in percentages of the picture. Where a wide screen crops it, the bottom goes first. */
-      #loading .scene {
-        --crop-top: .2;
-        position: absolute;
-        left: 50%;
-        top: 0;
-        width: max(100cqw, 100cqh * 16 / 9);
-        aspect-ratio: 16 / 9;
-        translate: -50% calc((100cqh - 100%) * var(--crop-top));
-        animation: loading-approach 26s var(--ease-out) both;
-        transition: scale 500ms var(--ease-out);
-      }
-      #loading[data-stage="ready"] .scene { scale: 1.035; }
-      /* A 32-pixel copy of the picture stands in until it arrives. */
-      #loading .picture { background: url(data:image/webp;base64,UklGRpQAAABXRUJQVlA4IIgAAABQBACdASogABIAPu1ip02ppaMiMAgBMB2JQAAKpKUqXYXFE4E4o9DN+lCkAPps8JxQDf1vwDEDR209tjuc1c2Yhos19nxyylCoDv+4sOkH//w7uksg/gy1N8o9xvjp17dzu6PeHC+ddkm0NLlAoTW/eWYZD4Up947IG1Q4UjKcPJm99Sw+AAAA) center / 100% 100%; }
-      #loading .picture img { display: block; width: 100%; height: 100%; }
-      #loading .pin {
-        position: absolute;
-        left: var(--x);
-        top: var(--y);
-        width: var(--size);
-        aspect-ratio: var(--shape, 1);
-        translate: -50% -50%;
-        filter: drop-shadow(0 0 2px rgb(20 18 16 / 60%));
-      }
-      /* An outline masked down to its four corners. */
-      #loading .pin::before {
-        --corner: linear-gradient(#000 0 0);
-        content: "";
-        position: absolute;
-        inset: 0;
-        border: 3px solid var(--cyan);
-        mask: var(--corner) 0 0, var(--corner) 100% 0, var(--corner) 0 100%, var(--corner) 100% 100%;
-        mask-size: 18px 18px;
-        mask-repeat: no-repeat;
-      }
-
-      #loading .shade {
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(transparent 60%, rgb(20 18 16 / 66%) 80%, rgb(20 18 16 / 94%));
-      }
-      #loading .console {
-        position: absolute;
-        left: calc(var(--margin) + env(safe-area-inset-left));
-        right: calc(var(--margin) + env(safe-area-inset-right));
-        bottom: calc(clamp(22px, 5cqh, 48px) + env(safe-area-inset-bottom));
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: end;
-        gap: 22px 40px;
-        transition: opacity 180ms var(--ease-out);
-      }
-      #loading[data-stage="ready"] .console, #loading[data-stage="ready"] .pin { opacity: 0; }
-      #loading .note { max-width: 44ch; font-size: 16px; line-height: 1.45; }
-      #loading .note strong { display: block; margin-bottom: 4px; color: var(--cyan); font-size: 20px; font-weight: 600; }
-      #loading .note p { margin: 0; text-wrap: pretty; }
-      #loading .status { margin: 0; font-size: 15px; line-height: 1.45; text-align: right; }
-      #loading [data-count] { margin-left: 10px; font-variant-numeric: tabular-nums; opacity: .72; }
-
-      /* Armor plates, cut at the corners like the letters, drop into place as the load goes on: seven for each stage. */
-      #loading .track {
-        grid-column: 1 / -1;
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
-      }
-      #loading .track span { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-      #loading .track i {
-        position: relative;
-        height: 10px;
-        background: rgb(232 222 200 / 18%);
-        clip-path: polygon(4px 0, 100% 0, 100% 6px, calc(100% - 4px) 100%, 0 100%, 0 4px);
-      }
-      #loading .track i::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: var(--bone);
-        opacity: 0;
-        transform: translateY(-100%);
-        transition: transform 260ms var(--ease-out), opacity 120ms linear;
-      }
-      #loading .track .is-seated::before { opacity: 1; transform: none; }
-      #loading .track .is-next::before {
-        background: var(--cyan);
-        transform: none;
-        animation: loading-pulse 900ms ease-in-out infinite alternate;
-      }
-
-      #loading .console button {
-        grid-column: 1;
-        justify-self: start;
-        min-height: 46px;
-        padding: 0 22px;
-        border: 0;
-        background: var(--bone);
-        color: var(--obsidian);
-        font: inherit;
-        font-size: 16px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: transform 160ms var(--ease-out);
-      }
-      #loading button:active { transform: scale(.97); }
-      #loading button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
-      #loading .corner-fullscreen {
-        position: absolute;
-        top: calc(16px + env(safe-area-inset-top));
-        right: calc(16px + env(safe-area-inset-right));
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 44px;
-        padding: 0 14px;
-        border: 0;
-        background: rgb(20 18 16 / 70%);
-        color: var(--bone);
-        font: inherit;
-        font-size: 14px;
-        cursor: pointer;
-        transition: transform 160ms var(--ease-out);
-      }
-      #loading .corner-fullscreen svg { width: 20px; height: 20px; }
-      /* Behind the multiplayer lobby, before there is anything to load. */
-      #loading[data-stage="lobby"] :is(.console, .pin, .corner-fullscreen) { display: none; }
-      #loading[data-stage="failed"] :is(.note, .pin, .track) { display: none; }
-      #loading[data-stage="failed"] .scene { animation-play-state: paused; }
-      #loading[data-stage="failed"] .status { grid-column: 1; max-width: 34ch; font-size: 20px; text-align: left; text-wrap: balance; }
-
-      #loading [data-unit="behemoth"] { --x: 76.3%; --y: 59.5%; --size: 21%; --shape: 1.45; }
-      #loading [data-unit="ghostrunner"] { --x: 23.6%; --y: 60%; --size: 8.5%; --shape: .62; }
-      #loading [data-unit="hornet"] { --x: 23.3%; --y: 14.5%; --size: 11%; }
-      #loading [data-unit="scout-drone"] { --x: 53.5%; --y: 58.5%; --size: 6.5%; --shape: 1.4; }
-      @media (max-aspect-ratio: 1/1) {
-        #loading .scene {
-          width: max(100cqw, 100cqh * 9 / 16);
-          aspect-ratio: 9 / 16;
-          --crop-top: .5;
-        }
-        #loading .picture { background-image: url(data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAABwBACdASoSACAAPu1qq08ppiOiMBgIATAdiUAToADbHLB7QGr37FTB9kHXwAD9QNkAo3RXinrBK4RAZCT6y0exvi4qvhUxXMdfvjmieFj8ZQkaGja68soBjHDx2hs4Vm/F6TL7xO9E62z4uYIRTjl7lAeg4FGnnjvkZyNcgzUSFxJHxriUKpujavCOfjD3fisUgGm9BrHfLEFEbIzQAA==); }
-        #loading [data-unit="behemoth"] { --x: 71.7%; --y: 55.3%; --size: 34%; }
-        #loading [data-unit="ghostrunner"] { --x: 25.6%; --y: 56.5%; --size: 14%; }
-        #loading [data-unit="hornet"] { --x: 78.9%; --y: 36.6%; --size: 17%; }
-        #loading [data-unit="scout-drone"] { --x: 52.4%; --y: 55%; --size: 10%; }
-        #loading .shade { background: linear-gradient(transparent 58%, rgb(20 18 16 / 66%) 74%, rgb(20 18 16 / 96%)); }
-      }
-      @media (max-width: 700px) {
-        #loading .console { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-        #loading .status { display: flex; justify-content: space-between; text-align: left; }
-        #loading .track { gap: 8px; }
-        #loading .track span { gap: 3px; }
-      }
-      @media (max-height: 480px) {
-        /* A phone on its side: the picture moves up to keep the units clear of the text. */
-        #loading .scene { --crop-top: .75; }
-        #loading .shade { background: linear-gradient(transparent 42%, rgb(20 18 16 / 78%) 72%, rgb(20 18 16 / 96%)); }
-        #loading[data-stage="failed"] .status { font-size: 17px; }
-        #loading .console { gap: 12px 32px; }
-        #loading .note { font-size: 14px; }
-        #loading .note strong { font-size: 16px; margin-bottom: 1px; }
-      }
-      @keyframes loading-approach { from { transform: scale(1.07); } }
-      @keyframes loading-pulse { from { opacity: .25; } to { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) {
-        #loading .scene, #loading .track .is-next::before { animation: none; }
-        #loading .track .is-next::before { opacity: .7; }
-        #loading, #loading * { transition: none; }
-      }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e13" />
+    <title>%GAME_TITLE%</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script>
+      // The first paint is already the right screen: an address that names a map or an online match goes straight there.
+      document.documentElement.dataset.screen = /[?&](seed|room)=/.test(location.search) ? "loading" : "menu";
+    </script>
+    <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <div id="loading" data-stage="terrain">
-      <div class="scene picture">
-        <picture>
-          <source media="(max-aspect-ratio: 1/1)" srcset="/assets/ui/loading-tall.webp" />
-          <img src="/assets/ui/loading-wide.webp" alt="Dune77" fetchpriority="high" />
-        </picture>
-      </div>
-      <div class="shade"></div>
-      <div class="scene"><i class="pin" data-unit="behemoth"></i></div>
-      <div class="console">
-        <div class="note"><strong>Behemoth</strong><p>Its rockets cannot reach anything right beside it, and they do not spare your own units.</p></div>
-        <p class="status"><span data-label role="status">Generating terrain</span><span data-count></span></p>
-        <div class="track" aria-hidden="true">
-          <span><i class="is-next"></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-          <span><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-        </div>
-        <button type="button" hidden>Try again</button>
-      </div>
-      <button class="corner-fullscreen" type="button" data-fullscreen hidden><span></span></button>
-    </div>
     <canvas id="game"></canvas>
     <div id="selection-box" class="selection-box" hidden></div>
-    <section id="match-outcome" class="match-outcome" aria-live="assertive" hidden>
-      <span>Match over</span>
-      <h1 id="match-outcome-title"></h1>
-      <p id="match-outcome-detail"></p>
-      <dl id="match-stats"></dl>
-      <button id="restart-match" class="skirmish-only" type="button">Play again <kbd>R</kbd></button>
-      <p id="rematch-status" class="multiplayer-only" role="status" hidden></p>
-      <div class="match-outcome-actions multiplayer-only">
-        <button id="leave-room" class="quiet" type="button">Back to skirmish</button>
-        <button id="rematch" type="button">Rematch</button>
+
+    <div id="hud" class="screen hud" data-side="you">
+      <button type="button" id="open-menu" class="trigger pane" aria-label="Menu" title="Menu · P" data-icon="menu"></button>
+      <header class="bar pane">
+        <div class="cell"><span class="num" data-icon="titanium"><span id="titanium-count">0</span></span><span class="label">Titanium</span></div>
+        <div class="cell mid"><time id="match-clock" class="num">00:00</time></div>
+        <div class="cell"><span class="num" data-icon="squad"><span id="force-count">0</span></span><span class="label">Units</span></div>
+      </header>
+      <div class="notes">
+        <section id="match-notice" class="note is-warning pane" role="status" hidden>
+          <p><b id="match-notice-title"></b><span id="match-notice-detail"></span></p>
+          <output id="match-notice-countdown" aria-live="off"></output>
+        </section>
       </div>
-    </section>
-    <div id="match-notice" class="match-notice" role="status" hidden>
-      <div><strong id="match-notice-title"></strong><span id="match-notice-detail"></span></div>
-      <output id="match-notice-countdown"></output>
+      <section id="unit-panel" class="strip pane" aria-label="Commands"></section>
+      <section id="match-outcome" class="over pane enter" aria-live="assertive" hidden>
+        <div class="head">
+          <h2 id="match-outcome-title"></h2>
+          <p><span id="match-outcome-detail"></span><b id="rematch-status" role="status"></b></p>
+        </div>
+        <dl id="match-stats" class="totals"></dl>
+        <footer>
+          <button type="button" id="play-again" class="btn go">Play again</button>
+          <button type="button" id="rematch" class="btn go" hidden>Rematch</button>
+          <button type="button" id="play-new" class="btn">New map</button>
+          <button type="button" id="leave-result" class="btn">Main menu</button>
+          <button type="button" id="view-board" class="btn">Look at the board</button>
+        </footer>
+      </section>
+      <button type="button" id="view-result" class="btn">Back to result</button>
     </div>
-    <dialog id="multiplayer" class="multiplayer" aria-labelledby="multiplayer-title">
-      <form id="join-room">
-        <div>
-          <h2 id="multiplayer-title">Multiplayer</h2>
-          <p>One against one. Open a room and send your opponent the link, or join theirs.</p>
+
+    <!-- Outside the layer that grows with the screen, so that a press lands on the point of the map under it. -->
+    <aside id="map" class="map pane" aria-label="Map">
+      <canvas id="minimap" width="512" height="512" tabindex="0" aria-label="Map. Click or drag to move the view. Use arrow keys to pan. Right click to send selected units. After Move, Attack or Set rally point, click to choose the place."></canvas>
+    </aside>
+
+    <main id="menu" class="screen" data-page="play">
+      <picture class="shot">
+        <source media="(max-width: 699px)" srcset="/assets/ui/rts/menu-phone.webp" />
+        <img src="/assets/ui/rts/menu-desktop.webp" alt="" />
+      </picture>
+      <div class="scrim"></div>
+      <header class="nav pane">
+        <h1 class="brand" data-icon="diamond"><span>%GAME_TITLE%</span></h1>
+        <nav class="tabs" aria-label="Main">
+          <button type="button" class="tab" data-page="play" aria-current="page">Play</button>
+          <button type="button" class="tab" data-page="help">How to play</button>
+          <button type="button" class="tab" data-page="settings">Settings</button>
+          <a class="tab" href="/">All games</a>
+        </nav>
+        <div class="tools"><button type="button" class="tool" data-mute></button><button type="button" class="tool" data-fullscreen hidden></button></div>
+      </header>
+
+      <section class="side pane enter">
+        <div id="picker" class="picker">
+          <fieldset id="modes">
+            <legend class="visually-hidden">Mode</legend>
+            <label class="mode">
+              <input type="radio" name="mode" value="ai" checked />
+              <img src="/assets/ui/rts/mode-ai.webp" alt="" />
+              <span><b>Against AI</b><small>One on one</small></span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="mode" value="online" />
+              <img src="/assets/ui/rts/mode-online.webp" alt="" />
+              <span><b>Online</b><small>Send a link, play one on one</small></span>
+            </label>
+          </fieldset>
+          <div id="local" class="act"><button type="button" id="play" class="btn go">Play</button></div>
+          <div id="online" hidden>
+            <form id="create-form" class="act">
+              <label class="label" for="player-name">Your name</label>
+              <input id="player-name" class="field" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" />
+              <button id="create-match" class="btn go">Create match</button>
+            </form>
+            <form id="join-form" class="act">
+              <label class="label" for="code-input">Join with a code</label>
+              <div class="pair">
+                <input id="code-input" class="field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" />
+                <button id="join-match" class="btn">Join</button>
+              </div>
+              <p id="online-error" class="wrong" role="alert" hidden></p>
+            </form>
+          </div>
         </div>
-        <label>Your name <input id="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" /></label>
-        <button id="create-room" class="primary" type="button">Create room</button>
-        <span id="join-divider" class="divider">or join one</span>
-        <div class="field-row">
-          <label>Room code <input id="room-code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" /></label>
-          <button id="join-button" class="quiet" type="submit">Join</button>
-        </div>
-        <p id="multiplayer-error" role="alert" hidden></p>
-        <button id="close-multiplayer" class="text-button" type="button">Back to skirmish</button>
-      </form>
-      <section id="room" aria-label="Room" hidden>
-        <p id="room-caption">Room code</p>
-        <div id="room-code"></div>
-        <div class="field-row">
-          <label>Invite link <input id="invite-link" type="text" readonly /></label>
-          <button id="copy-invite" class="quiet" type="button">Copy link</button>
-        </div>
-        <ul id="seats"></ul>
-        <p id="room-status" role="status"></p>
-        <div class="room-actions">
-          <button id="leave-lobby" class="quiet" type="button">Leave</button>
-          <button id="toggle-ready" class="primary" type="button">Ready</button>
+        <div id="room" class="room" hidden>
+          <div class="top">
+            <h2>Online match</h2>
+            <button type="button" id="cancel-room" class="btn flat">Cancel</button>
+          </div>
+          <div>
+            <div class="slot" data-side="you">
+              <div class="face"><img src="/assets/ui/units/ghostrunner.webp" alt="" /></div>
+              <b id="own-name"></b><span class="label">You</span>
+            </div>
+            <div id="rival" class="slot is-empty" data-side="foe">
+              <div class="face"><img src="/assets/ui/units/ghostrunner.webp" alt="" /></div>
+              <b></b><span class="label"></span><span class="dots"><i></i><i></i><i></i></span>
+            </div>
+          </div>
+          <div class="act">
+            <span class="label">Invite link or code</span>
+            <div class="pair">
+              <output id="match-code" class="code"></output>
+              <button type="button" id="copy-invite" class="btn" data-icon="copy"><span>Copy link</span></button>
+            </div>
+            <button type="button" id="start-match" class="btn go">Start match</button>
+            <p id="room-status" class="aside" role="status"></p>
+          </div>
         </div>
       </section>
-      <button class="corner-fullscreen" type="button" data-fullscreen hidden></button>
-    </dialog>
-    <dialog id="surrender-confirm" class="restart-confirm" aria-labelledby="surrender-confirm-title">
-      <strong id="surrender-confirm-title">Surrender this match?</strong>
-      <p>Your opponent wins, and you go back to the skirmish.</p>
-      <div>
-        <button id="keep-fighting" type="button">Keep playing <kbd>Esc</kbd></button>
-        <button id="confirm-surrender" type="button">Surrender</button>
-      </div>
-    </dialog>
-    <dialog id="pause-menu" class="pause-menu" aria-labelledby="pause-title">
-      <strong id="pause-title">Paused</strong>
-      <button id="resume-match" type="button">Resume <kbd>P</kbd></button>
-      <a class="all-games" href="/">All games</a>
-    </dialog>
-    <dialog id="restart-confirm" class="restart-confirm" aria-labelledby="restart-confirm-title">
-      <strong id="restart-confirm-title">Restart this match?</strong>
-      <p>Your base and units will be lost.</p>
-      <div>
-        <button id="keep-playing" type="button">Keep playing <kbd>Esc</kbd></button>
-        <button id="confirm-restart" type="button">Restart <kbd>R</kbd></button>
-      </div>
-    </dialog>
-    <header class="match-bar">
-      <div class="match-home">
-        <strong class="wordmark">DUNE<span>77</span></strong>
-        <button id="open-multiplayer" class="bar-button skirmish-only" type="button" aria-label="Multiplayer"><span>Multiplayer</span></button>
-      </div>
-      <time id="match-clock">00:00</time>
-      <div class="match-status">
-        <span class="titanium-stockpile" title="Titanium to spend"><span aria-hidden="true">Ti</span><strong id="titanium-count">0</strong><span class="titanium-label">Titanium</span></span>
-        <span class="force-count"><strong id="force-count">0</strong> units</span>
-        <button id="surrender-match" class="bar-button multiplayer-only" type="button" aria-label="Surrender"><span>Surrender</span></button>
-        <button id="pause-match" class="bar-button skirmish-only" type="button" aria-label="Pause"><span>Pause</span><kbd>P</kbd></button>
-        <details class="help" name="match-menu">
-          <summary aria-label="Controls"><span>Controls</span><kbd>?</kbd></summary>
-          <div class="help-panel">
-            <dl class="for-mouse">
-              <dt>Click · Drag</dt><dd>Select · Box select</dd>
-              <dt>Double-click</dt><dd>Select all of a kind in view</dd>
-              <dt>Shift</dt><dd>Add to the selection</dd>
-              <dt>Right-click</dt><dd>Move, attack, mine or join a construction site</dd>
-              <dt>Shift with any order</dt><dd>Do it after the orders before it</dd>
-              <dt>Command Center, right-click</dt><dd>Set the rally point; on Titanium, new Scouts mine it</dd>
-              <dt>A, then the ground</dt><dd>Advance, fighting all on the way</dd>
-              <dt>A, then an enemy</dt><dd>Attack that enemy</dd>
-              <dt>M · S · B · G</dt><dd>Move · Stop · Build · Attack ground (Behemoth)</dd>
-              <dt>Z · X · C · V</dt><dd>Train at a Command Center</dd>
-              <dt>Ctrl 1–9 · 1–9</dt><dd>Set · recall a group; press twice to go to it</dd>
-              <dt>Arrows · Edge · Middle drag</dt><dd>Move the view</dd>
-              <dt>Wheel</dt><dd>Zoom</dd>
-              <dt>Trackpad</dt><dd>Two fingers move the view, pinch zooms</dd>
-              <dt>P · Esc · R · N</dt><dd>Pause · Cancel or deselect · Restart · Mute</dd>
-              <dt data-fullscreen-hint hidden>F</dt><dd data-fullscreen-hint hidden>Full screen</dd>
-            </dl>
-            <dl class="for-touch">
-              <dt>Tap</dt><dd>Select a unit or building</dd>
-              <dt>Tap, units selected</dt><dd>Move, attack, mine or resume building</dd>
-              <dt>Double-tap</dt><dd>Select all of a kind in view</dd>
-              <dt>Drag</dt><dd>Move the view, or select with Box select on</dd>
-              <dt>Two fingers</dt><dd>Move the view and zoom</dd>
-              <dt>An order's button</dt><dd>Then touch the map to aim, lift to confirm</dd>
-              <dt>Attack, then ground</dt><dd>Advance, fighting all on the way</dd>
-              <dt>Rally, then Titanium</dt><dd>New Scouts mine it</dd>
-            </dl>
+
+      <!-- Also shown over a match: `src/ui/pages.ts` moves these two to where they are read. -->
+      <section class="sheet pane enter" data-sheet="help" aria-label="How to play" hidden></section>
+      <section class="sheet is-narrow pane enter" data-sheet="settings" aria-label="Settings" hidden>
+        <div class="set">
+          <label for="sound-volume">Sound</label>
+          <div class="range"><input id="sound-volume" type="range" min="0" max="100" step="5" value="60" /><output id="sound-level" for="sound-volume"></output></div>
+        </div>
+        <div class="set for-mouse">
+          <label for="scroll-speed">Scroll speed</label>
+          <div class="range"><input id="scroll-speed" type="range" min="40" max="200" step="10" value="100" /><output id="scroll-speed-level" for="scroll-speed"></output></div>
+        </div>
+        <div class="set for-mouse">
+          <span id="scroll-mode-label">Wheel and trackpad</span>
+          <div id="scroll-mode" class="seg" role="radiogroup" aria-labelledby="scroll-mode-label">
+            <label><input type="radio" name="scroll-mode" value="auto" />Automatic</label>
+            <label><input type="radio" name="scroll-mode" value="zoom" />Zoom</label>
+            <label><input type="radio" name="scroll-mode" value="pan" />Move the view</label>
           </div>
-        </details>
-        <details class="settings" name="match-menu">
-          <summary aria-label="Settings"><span>Settings</span></summary>
-          <div class="settings-panel">
-            <div class="setting mouse-setting">
-              <label for="scroll-speed">Scroll speed</label>
-              <input id="scroll-speed" type="range" min="40" max="200" step="10" value="100" />
-              <output id="scroll-speed-level" for="scroll-speed">100%</output>
-            </div>
-            <label class="setting mouse-setting">Wheel and trackpad
-              <select id="scroll-mode">
-                <option value="auto">Automatic</option>
-                <option value="zoom">Always zoom</option>
-                <option value="pan">Always move the view</option>
-              </select>
-            </label>
-            <div class="setting sound-setting">
-              <label for="sound-volume">Sound</label>
-              <button id="mute-sound" type="button" aria-pressed="false" aria-label="Mute" title="Mute · N"></button>
-              <input id="sound-volume" type="range" min="0" max="100" step="5" value="60" />
-              <output id="sound-level" for="sound-volume">60%</output>
-            </div>
-            <div id="developer-settings" hidden>
-              <strong>Terrain textures</strong>
-              <div class="ground-controls">
-                <label>Base <select id="ground-texture"></select></label>
-                <label>Patches <select id="ground-secondary-texture"></select></label>
-                <label><input id="ground-smooth-borders" type="checkbox" /> Smooth texture borders</label>
-                <label>Tint <input id="ground-tint" type="color" /><output id="ground-tint-value"></output></label>
-              </div>
-            </div>
-            <button class="narrow-fullscreen" type="button" data-fullscreen hidden><span></span></button>
-            <small id="seed"></small>
-            <div class="settings-actions skirmish-only">
-              <button id="request-restart" type="button">Restart match</button>
-              <button id="new-map" type="button">New map</button>
-            </div>
-            <a class="all-games skirmish-only" href="/">All games</a>
-          </div>
-        </details>
-        <button class="bar-button" type="button" data-fullscreen hidden><kbd>F</kbd></button>
+        </div>
+        <div id="developer-settings" hidden>
+          <label class="set">Ground <select id="ground-texture"></select></label>
+          <label class="set">Patches <select id="ground-secondary-texture"></select></label>
+          <label class="set">Smooth texture borders <input id="ground-smooth-borders" type="checkbox" /></label>
+          <label class="set">Tint <span class="range"><input id="ground-tint" type="color" /><output id="ground-tint-value"></output></span></label>
+        </div>
+      </section>
+    </main>
+
+    <section id="loading" class="screen loading" aria-label="Loading">
+      <picture class="shot">
+        <source media="(max-width: 699px)" srcset="/assets/ui/rts/load-phone.webp" />
+        <img src="/assets/ui/rts/load-desktop.webp" alt="" />
+      </picture>
+      <div class="scrim"></div>
+      <div class="progress">
+        <div class="row">
+          <div><p id="loading-mode" class="label"></p><h2 id="loading-map"></h2></div>
+          <p class="state"><span id="loading-step" role="status">Loading</span><b id="loading-share"></b></p>
+        </div>
+        <div class="line"><i id="loading-line"></i></div>
       </div>
-    </header>
-    <aside class="objective"><span class="objective-mark" aria-hidden="true">◇</span><div><strong>Destroy the enemy Command Center</strong><span>Mine Titanium with Scout Drones. Build and defend your base.</span></div></aside>
-    <aside class="minimap-panel" aria-label="Tactical map">
-      <div class="minimap-heading"><strong>Battlefield</strong></div>
-      <canvas id="minimap" width="512" height="512" tabindex="0" aria-label="Tactical map. Click or drag to move the camera. Use arrow keys to pan. Right click to send selected units. After Move, Attack or Set rally point, click to choose the place."></canvas>
-      <div class="minimap-legend"><span>● Friendly</span><span class="minimap-hostile">◆ Hostile</span><span class="minimap-ore">▲ Titanium</span><output id="zoom-level">1.00×</output></div>
-    </aside>
-    <div class="command-dock">
-      <button id="box-select" class="box-select" type="button" aria-pressed="false"><span>Box select</span></button>
-      <aside class="empty-selection"><span class="empty-reticle" aria-hidden="true">⌖</span><div><strong>Awaiting orders</strong><p>Select a unit or building</p></div></aside>
-      <aside id="unit-panel" class="unit-panel" hidden>
-        <section class="action-grid" aria-label="Selection actions">
-          <button type="button" data-action="attack" aria-pressed="false">
-            <kbd>A</kbd><span>Attack</span>
-          </button>
-          <button type="button" data-action="attack-ground" aria-pressed="false">
-            <kbd>G</kbd><span>Attack ground</span>
-          </button>
-          <button type="button" data-action="move" aria-pressed="false">
-            <kbd>M</kbd><span>Move</span>
-          </button>
-          <button type="button" data-action="stop" aria-pressed="false">
-            <kbd>S</kbd><span>Stop</span>
-          </button>
-          <button type="button" data-action="build" aria-pressed="false">
-            <kbd>B</kbd><span>Build</span>
-          </button>
-          <button type="button" data-build-kind="turret" hidden>
-            <kbd>T</kbd><b></b><span>Turret</span>
-          </button>
-          <button type="button" data-build-kind="command-center" hidden>
-            <kbd>C</kbd><b></b><span>Command Center</span>
-          </button>
-          <button type="button" data-train-kind="scout-drone" hidden>
-            <small></small><b></b><span>Scout Drone</span>
-          </button>
-          <button type="button" data-train-kind="ghostrunner" hidden>
-            <small></small><b></b><span>Ghostrunner</span>
-          </button>
-          <button type="button" data-train-kind="hornet" hidden>
-            <small></small><b></b><span>Hornet</span>
-          </button>
-          <button type="button" data-train-kind="behemoth" hidden>
-            <small></small><b></b><span>Behemoth</span>
-          </button>
-          <button type="button" data-set-rally hidden>
-            <span>Set rally point</span>
-          </button>
-          <button type="button" data-cancel hidden>
-            <kbd>Esc</kbd><span>Cancel</span>
-          </button>
-          <button type="button" data-deselect hidden>
-            <span>Deselect</span>
-          </button>
-        </section>
-        <section class="selection-summary" aria-label="Selection">
-          <div id="unit-roster" class="unit-roster"></div>
-          <div id="production-queue" class="production-queue" hidden></div>
-          <p id="unit-status" role="status">Ready</p>
-        </section>
-      </aside>
-    </div>
-    <script type="module" src="/src/main.ts"></script>
+    </section>
+
+    <dialog id="match-menu" class="drawer pane" aria-label="Menu">
+      <p class="brand" data-icon="diamond"><span>%GAME_TITLE%</span></p>
+      <div class="about"><b id="about-mode"></b><p id="about-match"></p></div>
+      <button type="button" class="item" data-item="resume">Resume <kbd>Esc</kbd></button>
+      <button type="button" class="item" data-item="restart">Restart <kbd>R</kbd></button>
+      <button type="button" class="item" data-item="new-map">New map</button>
+      <button type="button" class="item" data-item="help">How to play <kbd>?</kbd></button>
+      <button type="button" class="item" data-item="settings">Settings</button>
+      <button type="button" class="item" data-item="leave"></button>
+    </dialog>
+
+    <dialog id="match-page" class="page" aria-label="How to play and settings">
+      <header class="nav pane">
+        <p class="brand" data-icon="diamond"><span>%GAME_TITLE%</span></p>
+        <nav class="tabs">
+          <button type="button" class="tab" id="close-page">Back to match</button>
+          <button type="button" class="tab" data-page="help">How to play</button>
+          <button type="button" class="tab" data-page="settings">Settings</button>
+        </nav>
+        <div class="tools"><button type="button" class="tool" data-mute></button><button type="button" class="tool" data-fullscreen hidden></button></div>
+      </header>
+    </dialog>
   </body>
 </html>

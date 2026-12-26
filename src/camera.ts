@@ -18,8 +18,6 @@ const EDGE_BAND = 32;
 const EDGE_FULL = 8;
 /** Over the HUD only the very edge of the window pans. */
 const HUD_EDGE_BAND = 2;
-/** The bar across the top covers that edge, so there the band starts below it. */
-const TOP_BAR_HEIGHT = 46;
 /** A mouse on its way to a button crosses the edge in less time than this, so it does not move the view. */
 const EDGE_DELAY_MS = 150;
 const EDGE_RAMP_MS = 150;
@@ -243,7 +241,7 @@ export class MapCamera {
       // Firefox on a Mac rounds a mouse held at the far edge up to the full width.
       && x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight;
     if (!this.mouseFree) return this.push(0, 0);
-    if (event.target === this.canvas) this.pushFrom(x, y, EDGE_BAND, TOP_BAR_HEIGHT);
+    if (event.target === this.canvas) this.pushFrom(x, y, EDGE_BAND);
     else this.pushFrom(x, y, HUD_EDGE_BAND);
   };
 
@@ -264,10 +262,10 @@ export class MapCamera {
     if (!above) this.edgeLeft = performance.now();
   };
 
-  private pushFrom(x: number, y: number, band: number, top = 0) {
+  private pushFrom(x: number, y: number, band: number) {
     this.push(
       edgePush(window.innerWidth - 1 - x, band) - edgePush(x, band),
-      edgePush(y - top, band) - edgePush(window.innerHeight - 1 - y, band),
+      edgePush(y, band) - edgePush(window.innerHeight - 1 - y, band),
     );
   }
 

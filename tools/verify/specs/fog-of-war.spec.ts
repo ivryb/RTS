@@ -77,7 +77,7 @@ test("the player sees and builds only near their own forces, scouts the enemy's 
   await look(page, theirBase.x, theirBase.z);
   await page.waitForTimeout(1_000);
   await shoot(page, "enemy-in-sight");
-  const seenLight = await minimapLight(page, theirBase.x + 14, theirBase.z);
+  const seenLight = await minimapLight(page, theirBase.x + 22, theirBase.z);
 
   // Once it has left, the base is a memory and its defenders are gone from view.
   await sendScout(page, base.x + 12, base.z);
@@ -86,7 +86,7 @@ test("the player sees and builds only near their own forces, scouts the enemy's 
   expect(left.units).toHaveLength(4);
   await page.waitForTimeout(1_000);
   await shoot(page, "enemy-remembered");
-  const rememberedLight = await minimapLight(page, theirBase.x + 14, theirBase.z);
+  const rememberedLight = await minimapLight(page, theirBase.x + 22, theirBase.z);
   expect(rememberedLight).toBeLessThan(seenLight * 0.8);
   expect(rememberedLight).toBeGreaterThan(20);
   expect(errors).toEqual([]);

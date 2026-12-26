@@ -10,7 +10,7 @@ for (const state of states) {
     await page.goto(`/tools/ui-review/?frame=1&state=${state}`);
     await expect(page.locator("html")).toHaveAttribute("data-review-ready", state);
     await page.screenshot({ path: `${output}/${state}.jpg`, type: "jpeg", quality: 85 });
-    const buttons = page.locator(".action-grid button:visible");
+    const buttons = page.locator("#unit-panel button:visible");
     for (const button of await buttons.all()) {
       expect(await button.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
     }

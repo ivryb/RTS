@@ -1,4 +1,4 @@
-import { hudIcon } from "./hudIcons";
+import { icon } from "@dune77/game-ui/icons";
 
 /** What the browsers offer for Escape in full screen, which TypeScript does not know yet. */
 interface KeyboardLockOptions extends FullscreenOptions {
@@ -36,7 +36,7 @@ const raiseDialog = () => {
   if (focused instanceof HTMLElement) focused.focus();
 };
 
-/** Shows the full-screen buttons and the key where the browser can do it, which an iPhone cannot. Returns the toggle. */
+/** Shows the full-screen buttons where the browser can do it, which an iPhone cannot. Returns the toggle. */
 export const bindFullscreen = () => {
   if (!document.fullscreenEnabled) return () => {};
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-fullscreen]")];
@@ -49,15 +49,15 @@ export const bindFullscreen = () => {
     const active = Boolean(document.fullscreenElement);
     const label = active ? "Leave full screen" : "Full screen";
     for (const button of buttons) {
-      button.replaceChildren(hudIcon(active ? "fullscreen-exit" : "fullscreen"), ...button.querySelectorAll("span, kbd"));
+      button.innerHTML = icon(active ? "windowed" : "fullscreen");
       button.setAttribute("aria-label", label);
       button.title = label;
-      const text = button.querySelector("span");
-      if (text) text.textContent = label;
     }
   };
-  for (const button of buttons) button.addEventListener("click", toggle);
-  for (const element of document.querySelectorAll<HTMLElement>("[data-fullscreen], [data-fullscreen-hint]")) element.hidden = false;
+  for (const button of buttons) {
+    button.addEventListener("click", toggle);
+    button.hidden = false;
+  }
   document.addEventListener("fullscreenchange", () => {
     show();
     if (document.fullscreenElement) raiseDialog();

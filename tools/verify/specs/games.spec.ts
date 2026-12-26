@@ -9,13 +9,12 @@ const LOAD_MS = 120_000;
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
 const GAMES = [
-  { name: GAME_TITLE, path: "/rts/", menu: ".settings summary" },
-  // Opens on its menu, which has the link in plain sight.
-  { name: `${GAME_TITLE} Hex`, path: "/hex/", menu: undefined },
+  { name: GAME_TITLE, path: "/rts/" },
+  { name: `${GAME_TITLE} Hex`, path: "/hex/" },
 ];
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-  for (const { name, path, menu } of GAMES) {
+  for (const { name, path } of GAMES) {
     test(`${name} opens from the catalog and leads back, ${viewport.width} wide`, async ({ browser }) => {
       const context = await browser.newContext({ viewport });
       const problems: string[] = [];
@@ -43,7 +42,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await expect(page.locator("#loading")).toBeHidden({ timeout: LOAD_MS });
       await page.screenshot({ path: `${evidenceDir}/${path.slice(1, 4)}-${viewport.width}.png`, timeout: LOAD_MS });
 
-      if (menu) await page.click(menu);
+      // Both open on their menu, which has the link in plain sight.
       const home = page.getByRole("link", { name: "All games" });
       await expect(home).toBeInViewport({ ratio: 1 });
       expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
