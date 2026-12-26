@@ -54,7 +54,7 @@ Three.js owns presentation only. Projectiles, animations, health bars, selection
 
 ## Saved match
 
-The browser keeps the one unfinished match against the AI (`src/savedMatch.ts`, under `dune77.match` in `localStorage`): every five seconds, and when the page is left or hidden. It is dropped once the match is decided or the player confirms a new one; an online match does not touch it.
+The browser keeps the one unfinished match against the AI (`src/savedMatch.ts`, under `dune77.match` in `localStorage`): every five seconds while the page is in view, and when it is left or hidden. It is dropped once the match is decided or the player confirms a new one; an online match does not touch it.
 
 What is kept is the seed and every command with its tick, refused ones included, because even those spend planning time. `src/sim/matchRecord.ts` replays them in `matchWorker` on a simulation set up the same way, which gives the same match as long as `src/sim/` stays deterministic: never read the clock or `Math.random` there. A minute of play takes about a sixth of a second to replay.
 
