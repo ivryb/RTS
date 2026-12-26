@@ -85,7 +85,7 @@ For interactive material and shape reviews, open the [procedural building showca
 index.html    The games catalog at `/`; `rts/` and `hex/` hold the pages of the games
 src/          The RTS: production browser and deterministic simulation code
 apps/         The games catalog and Dune77 Hex
-packages/     The multiplayer engine
+packages/     The multiplayer engine, and the look of the games' interfaces
 server/       The Cloudflare Worker with the multiplayer rooms
 tests/        Simulation and presentation tests
 assets/       Runtime assets and their current editable sources

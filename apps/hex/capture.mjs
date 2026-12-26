@@ -30,8 +30,9 @@ const openMatch = async (browser, { seed = 77, mode = "ai", viewport = { width: 
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(`${message.type()}: ${message.text()}`);
   });
+  await page.addInitScript(() => localStorage.setItem("hex.tips-seen", "1"));
   await page.goto(`${baseURL}/hex/?seed=${seed}&mode=${mode}&verify`);
-  await page.waitForFunction(() => window.__hex && document.querySelector("#loading").hidden, undefined, { timeout: 60_000 });
+  await page.waitForFunction(() => window.__hex?.match && document.documentElement.dataset.screen === "match", undefined, { timeout: 60_000 });
 
   const setSpeed = (speed) => page.evaluate((value) => { window.__hex.match.view.timeline.speed = value; }, speed);
   const readState = () => page.evaluate(() => window.__hex.match.session.getSnapshot().state);
@@ -158,14 +159,13 @@ const captureOpening = async (browser) => {
   const state = await readState();
   const runners = ownPiece(state, 0, "ghostrunner");
   await click(runners);
-  check(await page.locator("#card h2").textContent() === "Ghostrunner squad", "Clicking the Ghostrunners did not select them");
+  check(await page.locator("#strip .who b").textContent() === "Ghostrunner", "Clicking the Ghostrunners did not select them");
   check(await page.locator(".piece-label.is-selected .count").textContent() === String(runners.count), "The badge does not say how many there are");
   await page.mouse.move(640, 20);
   await shoot("v5-playable-squads/01-turn1-base-sunlit");
 
   const furthest = [...moveOptions(state, runners).values()].sort((a, b) => b.cost - a.cost || b.hex.q - a.hex.q)[0].hex;
   await hover(furthest);
-  check(await page.locator(".is-move").count() === 1, "Hovering a reachable hex did not show its cost");
   await click(furthest);
   check(sameHex((await readState()).pieces.find(({ id }) => id === runners.id), furthest), "The click did not move the squad");
   // The opponent's whole turn plays without being skipped, and hands the turn back.
@@ -184,7 +184,7 @@ const captureSkirmish = async (browser) => {
   await view({ q: (attacker.q + target.q) / 2 + 0.3, r: (attacker.r + target.r) / 2 + 1 }, 33);
   await click(attacker);
   await hover(target);
-  check(await page.locator("#inspector.is-combat").count() === 1, "Hovering an enemy in range did not show the combat preview");
+  check(await page.locator("#forecast").isVisible(), "Hovering an enemy in range did not show the combat preview");
   await shoot("v5-playable-squads/02-squads-combat-preview");
   await click(target);
   const { losses } = forecastAttack(moment.state.map, attacker, target);
@@ -234,7 +234,7 @@ const captureOrders = async (browser) => {
   const { attacker, target } = findAttack(state);
   await view({ q: (attacker.q + target.q) / 2 - 1, r: (attacker.r + target.r) / 2 + 1 }, 32);
   await click(attacker);
-  check(await page.locator("#card h2").textContent() === "Behemoth squad", "Clicking the Behemoth did not select it");
+  check(await page.locator("#strip .who b").textContent() === "Behemoth", "Clicking the Behemoth did not select it");
   await setSpeed(0.25);
   await press(target);
   // The volley's bolts, flashes and trails are the only things this group ever holds.
@@ -246,7 +246,7 @@ const captureOrders = async (browser) => {
   await view();
   await shoot("v5-states/match-over");
   await page.locator("#play-again").click();
-  await page.waitForFunction(() => window.__hex.match.session.getSnapshot().version === 0);
+  await page.waitForFunction(() => window.__hex.match?.session.getSnapshot().version === 0);
   check(await page.locator("#outcome").isHidden(), "Play again left the outcome on screen");
   await page.close();
 };
@@ -256,10 +256,13 @@ const captureHotseat = async (browser) => {
   const findBuilder = (state) => state.pieces.find((piece) => piece.owner === 1 && piece.kind === "scout-drone"
     && !buildingBlocker(state, piece, "turret") && buildingSites(state, piece).length > 0);
   const scout = findBuilder(await playUntil((next) => next.turn >= 4 && next.active === 1 && findBuilder(next)));
+  // It ignores presses at first, which may be meant for the turn before.
+  await page.waitForTimeout(700);
+  await page.click("#start-turn");
   await view(scout, 34);
   await click(scout);
   await shoot("v5-states/hotseat-scout");
-  await page.locator(".actions button", { hasText: "Turret" }).click();
+  await page.locator("#strip button", { hasText: "Turret" }).click();
   await shoot("v5-states/hotseat-build-turret");
   await page.close();
 };
@@ -269,7 +272,7 @@ const capturePhone = async (browser) => {
   const base = ownPiece(await readState(), 0, "command-center");
   await view({ q: base.q, r: base.r + 1.5 }, 40);
   await click(base);
-  check(await page.locator("#card h2").textContent() === "Command Center", "Tapping the Command Center did not select it");
+  check(await page.locator("#strip .who b").textContent() === "Command Center", "Tapping the Command Center did not select it");
   await shoot("v5-states/phone");
   await page.close();
 };

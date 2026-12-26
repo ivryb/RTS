@@ -12,15 +12,15 @@ export const BOARD_EXTENT = {
 } as const;
 
 export const COLORS = {
-  /** Low sun on the selected hex. */
-  sunlit: 0xf6e7c1,
-  glow: 0xffe9c4,
-  range: 0xb0c2c4,
-  /** Where something can be made, mined or joined. */
-  offer: 0xf0b252,
-  path: 0xf4f4ef,
-  /** Where the last turn cost the player something. */
-  struck: 0xff4a26,
+  selected: 0xffffff,
+  glow: 0xffffff,
+  /** Where the selection can go, or put what it makes. */
+  range: 0xffffff,
+  /** Where a squad can do something other than stand: mine, or join another. */
+  offer: 0xf2b63f,
+  path: 0xffffff,
+  /** What is about to be attacked, and what the opponent does. */
+  foe: 0xf0584a,
 } as const;
 
 export const terrainTexture = (name: string) => new URL(`../../../../../assets/textures/terrain/${name}.webp`, import.meta.url).href;

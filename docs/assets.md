@@ -70,6 +70,13 @@ Every Titanium Deposit is one of four variants of the **Three knuckles** outcrop
 
 [Titanium Deposit](titanium_deposit.md) describes the look, the budget, and how to rebuild a variant and check it in the game.
 
+## Interface pictures
+
+The games' interfaces show pictures of the real models, so a changed model needs its picture again:
+
+- `assets/ui/units/` has one per unit and building. `tools/unit-pictures/capture.mjs` renders them; its header has the commands.
+- `assets/ui/hex/` has the backdrops of Hex's menu and loading screen and the pictures of its modes, renders of its board from the design sketch. The scripts that made them are under `prototypes/game-ux/art/` in commit `2164bc0`.
+
 ## Team colors
 
 The player's models carry muted cyan armor panels and the enemy's oxide red ones. `src/teamPaint.ts` recolors the ivory armor inside each model's `teamPanels`, a condition on the model's own coordinates in `src/modelAssets.ts`, so a new model needs one line and no extra texture. The `teams` preview scene shows both sides together.

@@ -1,3 +1,4 @@
+import { GAME_TITLE } from "@dune77/game-ui/title";
 import armyUrl from "../art/dune77-army.webp";
 import groundUrl from "../art/dune77-ground.webp";
 import boardUrl from "../art/hex-board.webp";
@@ -24,7 +25,7 @@ export interface Game {
 /** The catalog, in page order. Adding a game is adding an entry. */
 export const GAMES: readonly Game[] = [
   {
-    title: "Dune77",
+    title: GAME_TITLE,
     path: "/rts/",
     genre: "Real-time strategy",
     summary: "Scout for titanium, raise a base, and break the enemy’s before they break yours.",
@@ -37,7 +38,7 @@ export const GAMES: readonly Game[] = [
     },
   },
   {
-    title: "Dune77 Hex",
+    title: `${GAME_TITLE} Hex`,
     path: "/hex/",
     genre: "Turn-based tactics",
     summary: "The same war, one turn at a time. Move your squads across the mesas, hold the high ground, and strike from cover.",

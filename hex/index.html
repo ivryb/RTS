@@ -2,102 +2,184 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1a130d" />
-    <title>Dune77 Hex</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e13" />
+    <title>%GAME_TITLE% Hex</title>
+    <link rel="stylesheet" href="/apps/hex/src/ui/hex.css" />
+    <script>
+      // The first paint is already the right screen: an address that names a map or an online match goes straight there.
+      document.documentElement.dataset.screen = /[?&](seed|room)=/.test(location.search) ? "loading" : "menu";
+    </script>
+    <script type="module" src="/apps/hex/src/main.ts"></script>
   </head>
   <body>
     <canvas id="board"></canvas>
     <div id="labels" class="labels" aria-hidden="true"></div>
+    <div id="forecast" hidden></div>
 
-    <header class="top-bar">
-      <a class="all-games local-only" href="/" aria-label="All games" title="All games">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg><span>Games</span>
-      </a>
-      <strong class="wordmark">DUNE<span>77</span></strong>
-      <div id="status" class="status"></div>
-      <nav class="match-controls local-only" aria-label="Match">
-        <div class="modes" role="group" aria-label="Opponent">
-          <button type="button" data-mode="ai">vs AI</button>
-          <button type="button" data-mode="hotseat">Hotseat</button>
-          <button type="button" id="play-online">Online</button>
+    <div id="hud" class="screen hud">
+      <button type="button" id="open-menu" class="trigger pane" aria-label="Menu" data-icon="menu"></button>
+      <header id="bar" class="bar pane"></header>
+      <div class="wings">
+        <div class="notes">
+          <section id="notice" class="note is-warning pane" role="status" hidden>
+            <p><b id="notice-title"></b><span id="notice-detail"></span></p>
+            <output id="notice-countdown"></output>
+          </section>
+          <section id="tip" class="note pane enter" role="status" hidden>
+            <span class="label"></span>
+            <p></p>
+            <button type="button" id="skip-tips" class="btn flat">Skip tips</button>
+          </section>
         </div>
-        <button type="button" id="restart">Restart</button>
-        <button type="button" id="new-map">New map</button>
-      </nav>
-      <div class="match-controls online-only">
-        <p>Online vs <b id="opponent-name"></b></p>
-        <button type="button" id="leave-match">Leave match</button>
+        <section id="feed" class="feed" aria-label="What happened"></section>
       </div>
-    </header>
-
-    <div id="notice" class="panel notice" role="status" hidden>
-      <p><b id="notice-title"></b><span id="notice-detail"></span></p>
-      <output id="notice-countdown"></output>
+      <section id="strip" class="strip pane" aria-label="Selection"></section>
+      <section id="tile" class="tile pane" aria-label="Tile"></section>
+      <div class="turn">
+        <button type="button" id="next-ready" class="btn">Next <kbd>N</kbd></button>
+        <button type="button" id="end-turn" class="btn go"><span><b>End turn</b><small></small></span><kbd>Space</kbd></button>
+        <button type="button" id="skip" class="btn">Skip <kbd>Space</kbd></button>
+        <button type="button" id="cancel-attack" class="btn">Cancel</button>
+        <button type="button" id="confirm-attack" class="btn go">Attack</button>
+        <p id="waiting" class="btn" role="status"><span class="dots"><i></i><i></i><i></i></span><span></span></p>
+      </div>
+      <section id="outcome" class="over pane enter" aria-live="assertive" hidden>
+        <div class="head">
+          <h2></h2>
+          <p><span></span><b id="rematch-status" role="status"></b></p>
+        </div>
+        <footer>
+          <button type="button" id="play-again" class="btn go">Play again</button>
+          <button type="button" id="rematch" class="btn go" hidden>Rematch</button>
+          <button type="button" id="play-new" class="btn">New map</button>
+          <button type="button" id="leave-result" class="btn">Main menu</button>
+          <button type="button" id="view-board" class="btn">Look at the board</button>
+        </footer>
+      </section>
+      <button type="button" id="view-result" class="btn" hidden>Back to result</button>
     </div>
 
-    <section id="card" class="panel card" aria-label="Selection"></section>
+    <main id="menu" class="screen" data-page="play">
+      <picture class="shot">
+        <source media="(max-width: 699px)" srcset="/assets/ui/hex/menu-phone.webp" />
+        <img src="/assets/ui/hex/menu-desktop.webp" alt="" />
+      </picture>
+      <div class="scrim"></div>
+      <header class="nav pane">
+        <h1 class="brand" data-icon="hex"><span>%GAME_TITLE% Hex</span></h1>
+        <nav class="tabs" aria-label="Main">
+          <button type="button" class="tab" data-tab="play" aria-current="page">Play</button>
+          <button type="button" class="tab" data-tab="help">How to play</button>
+          <a class="tab" href="/">All games</a>
+        </nav>
+        <div class="tools"><button type="button" class="tool" data-fullscreen hidden></button></div>
+      </header>
 
-    <div class="corner">
-      <section id="inspector" class="panel inspector" aria-label="Hex under the pointer"></section>
-      <div class="turn-controls">
-        <button type="button" id="next-ready" class="next-ready" title="Next unit waiting for orders (Tab)">Next unit <kbd>Tab</kbd></button>
-        <button type="button" id="end-turn" class="end-turn" title="End turn (Space)"></button>
-      </div>
-    </div>
+      <section class="side pane enter" data-shown="play">
+        <div id="picker" class="picker">
+          <fieldset id="modes">
+            <legend class="visually-hidden">Mode</legend>
+            <label class="mode">
+              <input type="radio" name="mode" value="ai" checked />
+              <img src="/assets/ui/hex/mode-ai.webp" alt="" />
+              <span><b>Against AI</b><small>One on one</small></span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="mode" value="hotseat" />
+              <img src="/assets/ui/hex/mode-two.webp" alt="" />
+              <span><b>Two players</b><small>One device, taking turns</small></span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="mode" value="online" />
+              <img src="/assets/ui/hex/mode-online.webp" alt="" />
+              <span><b>Online</b><small>Send a link, play one on one</small></span>
+            </label>
+          </fieldset>
+          <div id="local" class="act"><button type="button" id="play" class="btn go">Play</button></div>
+          <div id="online" hidden>
+            <form id="create-form" class="act">
+              <label class="label" for="player-name">Your name</label>
+              <input id="player-name" class="field" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" />
+              <button id="create-match" class="btn go">Create match</button>
+            </form>
+            <form id="join-form" class="act">
+              <label class="label" for="code-input">Join with a code</label>
+              <div class="pair">
+                <input id="code-input" class="field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" />
+                <button id="join-match" class="btn">Join</button>
+              </div>
+              <p id="online-error" class="wrong" role="alert" hidden></p>
+            </form>
+          </div>
+        </div>
+        <div id="room" class="room" hidden>
+          <div class="top">
+            <h2>Online match</h2>
+            <button type="button" id="cancel-room" class="btn flat">Cancel</button>
+          </div>
+          <div>
+            <div class="slot" data-side="you">
+              <div class="face"><img src="/assets/ui/units/ghostrunner.webp" alt="" /></div>
+              <b id="own-name"></b><span class="label">You</span>
+            </div>
+            <div id="rival" class="slot is-empty" data-side="foe">
+              <div class="face"><img src="/assets/ui/units/ghostrunner.webp" alt="" /></div>
+              <b></b><span class="label">Ready</span><span class="dots"><i></i><i></i><i></i></span>
+            </div>
+          </div>
+          <div class="act">
+            <span class="label">Invite link or code</span>
+            <div class="pair">
+              <output id="match-code" class="code"></output>
+              <button type="button" id="copy-invite" class="btn" data-icon="copy"><span>Copy link</span></button>
+            </div>
+            <p id="room-status" class="aside" role="status"></p>
+          </div>
+        </div>
+      </section>
+      <section class="sheet pane enter" data-shown="help" data-help aria-label="How to play"></section>
+    </main>
 
-    <section id="outcome" class="outcome" aria-live="assertive" hidden>
-      <h1></h1>
-      <p></p>
-      <div class="local-only">
-        <button type="button" id="play-again">Play again</button>
-        <button type="button" id="play-new">New map</button>
-      </div>
-      <p id="rematch-status" class="online-only" role="status"></p>
-      <div class="online-only">
-        <button type="button" id="rematch">Rematch</button>
-        <button type="button" id="leave-room">Leave</button>
+    <section id="loading" class="screen loading" aria-label="Loading">
+      <picture class="shot">
+        <source media="(max-width: 699px)" srcset="/assets/ui/hex/load-phone.webp" />
+        <img src="/assets/ui/hex/load-desktop.webp" alt="" />
+      </picture>
+      <div class="scrim"></div>
+      <div class="progress">
+        <div class="row">
+          <div><p id="loading-mode" class="label"></p><h2 id="loading-map"></h2></div>
+          <p class="state"><span id="loading-step" role="status">Loading</span><b id="loading-share"></b></p>
+        </div>
+        <div class="line"><i id="loading-line"></i></div>
       </div>
     </section>
 
-    <dialog id="online" class="panel" aria-labelledby="online-title">
-      <form id="join-form">
-        <div>
-          <h2 id="online-title">Play online</h2>
-          <p id="online-intro"></p>
-        </div>
-        <label>Your name <input id="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Commander" /></label>
-        <button type="button" id="create-match" class="is-primary">Create match</button>
-        <span id="join-divider" class="divider">or join one</span>
-        <div class="field">
-          <label>Match code <input id="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" /></label>
-          <button type="submit" id="join-match">Join</button>
-        </div>
-        <p id="online-error" role="alert" hidden></p>
-        <button type="button" id="close-online" class="is-text">Back to the board</button>
-      </form>
-      <section id="waiting-room" aria-label="Match" hidden>
-        <h2>Match code</h2>
-        <div id="match-code"></div>
-        <div class="field">
-          <label>Invite link <input id="invite-link" type="text" readonly /></label>
-          <button type="button" id="copy-invite" class="is-primary">Copy link</button>
-        </div>
-        <p id="waiting-status" role="status"></p>
-        <button type="button" id="leave-waiting">Cancel</button>
-      </section>
+    <dialog id="match-menu" class="drawer pane" aria-label="Menu">
+      <p class="brand" data-icon="hex"><span>%GAME_TITLE% Hex</span></p>
+      <div class="about"><b id="about-mode"></b><p id="about-turn"></p></div>
+      <button type="button" class="item" data-item="resume">Resume <kbd>Esc</kbd></button>
+      <button type="button" class="item" data-item="new-map">New map</button>
+      <button type="button" class="item" data-item="help">How to play</button>
+      <button type="button" class="item" data-item="leave"></button>
     </dialog>
 
-    <dialog id="leave-confirm" class="panel" aria-labelledby="leave-title">
-      <h2 id="leave-title">Leave this match?</h2>
-      <p>Your opponent wins.</p>
-      <div>
-        <button type="button" id="keep-playing">Keep playing</button>
-        <button type="button" id="confirm-leave" class="is-danger">Leave match</button>
-      </div>
+    <dialog id="match-help" class="page" aria-label="How to play">
+      <header class="nav pane">
+        <p class="brand" data-icon="hex"><span>%GAME_TITLE% Hex</span></p>
+        <nav class="tabs">
+          <button type="button" class="tab" id="close-help">Back to match</button>
+          <button type="button" class="tab" aria-current="page">How to play</button>
+        </nav>
+        <div class="tools"><button type="button" class="tool" data-fullscreen hidden></button></div>
+      </header>
+      <section class="sheet pane enter" data-help></section>
     </dialog>
 
-    <div id="loading" class="loading" role="status">Surveying the battlefield</div>
-    <script type="module" src="/apps/hex/src/main.ts"></script>
+    <dialog id="handover" class="band pane" aria-labelledby="handover-title">
+      <div><h2 id="handover-title"></h2><p>Pass the device over.</p></div>
+      <button type="button" id="start-turn" class="btn go">Start turn</button>
+    </dialog>
   </body>
 </html>

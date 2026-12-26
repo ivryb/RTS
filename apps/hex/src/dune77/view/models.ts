@@ -54,11 +54,20 @@ const castShadows = (root: THREE.Object3D, receive: boolean) => {
 
 /**
  * Loads every model once, up front, so a match never waits for one. Pieces are clones that share
- * geometry and textures with the loaded originals, which live as long as the page.
+ * geometry and textures with the loaded originals, which live as long as the page. `onProgress`
+ * hears the share of the files that have arrived.
  */
-export const loadModels = async () => {
+export const loadModels = async (onProgress: (share: number) => void) => {
   const loader = new GLTFLoader();
-  const loadScene = async (url: URL) => (await loader.loadAsync(url.href)).scene;
+  let [requested, arrived] = [0, 0];
+  const track = async <T>(file: Promise<T>) => {
+    requested += 1;
+    const content = await file;
+    arrived += 1;
+    onProgress(arrived / requested);
+    return content;
+  };
+  const loadScene = async (url: URL) => (await track(loader.loadAsync(url.href))).scene;
   const loadPiece = async (kind: PieceKind): Promise<PieceModel> => {
     const root = new THREE.Group();
     root.scale.setScalar(PIECE_SCALE[kind]);
@@ -68,7 +77,7 @@ export const loadModels = async () => {
     }
     const asset = demoAssets.find(({ unitKind, building }) => unitKind === kind || building?.kind === kind);
     if (!asset) throw new Error(`No model for ${kind}`);
-    const { instance, animations } = await loadDemoAsset(asset);
+    const { instance, animations } = await track(loadDemoAsset(asset));
     castShadows(instance, animations.length === 0);
     root.add(instance);
     return { root, animations };
