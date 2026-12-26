@@ -182,8 +182,9 @@ export const createLobby = (events: LobbyEvents) => {
       leave();
       return showError(refusalText(reason), reason === "not-found");
     }
-    // The press is spent, also when this start fails: another one takes another press.
-    if (shared?.phase === "starting") current.wantsMatch = false;
+    // The press is spent, also when this start fails: another one takes another press. A player who was
+    // reconnecting may see only the match itself.
+    if (shared?.phase === "starting" || shared?.phase === "playing") current.wantsMatch = false;
     const isBetween = !session || session.outcome !== undefined;
     if (isBetween && connection === "connected" && shared) {
       if (shared.phase === "playing" && state.view) {

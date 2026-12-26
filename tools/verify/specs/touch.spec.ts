@@ -10,6 +10,7 @@ const SCREENS = {
   "ipad-pro-landscape": { width: 1366, height: 1024 },
   "ipad-landscape": { width: 1180, height: 820 },
   "ipad-portrait": { width: 820, height: 1180 },
+  "ipad-mini-portrait": { width: 744, height: 1133 },
   "phone-portrait": { width: 390, height: 844 },
   "small-phone-landscape": { width: 667, height: 375 },
   "wide-touch-screen": { width: 1536, height: 900 },
@@ -117,8 +118,12 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
     await expect(page.locator("#box-select")).toBeVisible();
     await look(page, (await snapshot(page)).buildings.find(({ id }) => id === HOME)!);
     await tapEntity(page, HOME);
+    const place = () => page.locator('[data-train-kind="ghostrunner"]').boundingBox();
+    const placeBefore = await place();
     for (const kind of ["ghostrunner", "ghostrunner", "hornet"]) await page.tap(`[data-train-kind="${kind}"]`);
     await expect(page.locator(".production-slot").first()).toBeVisible();
+    // Or the second tap of two would land on the queue and cancel what the first one ordered.
+    expect(await place()).toEqual(placeBefore);
     await check();
     await shoot("command-center");
     await openMatchPage(page, "help");

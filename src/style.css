@@ -142,8 +142,14 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 }
 @media (min-width: 700px) and (max-width: 1239px), (min-width: 700px) and (max-width: 1943px) and (pointer: coarse) {
   /* The queue has its place also when it is empty, or the units beside it would move under the hand. */
-  .kinds[data-offer="train"] { flex: none; width: calc(100% - 144px); }
+  .kinds[data-offer="train"] { flex: none; width: calc(100% - 144px); min-height: 98px; }
+  .strip:has([data-offer="train"]:not([hidden])) > .summary { min-width: 0; }
   .queue { order: 2; grid-template: repeat(2, minmax(44px, 1fr)) / repeat(3, 44px); }
+}
+/* Everything about a Command Center has to fit one row here, or its queue has no place beside the units. */
+@media (min-width: 700px) and (max-width: 799px) {
+  .summary .who small { display: none; }
+  .strip:has([data-offer="train"]:not([hidden])) > .cmd, .strip:has([data-offer="train"]:not([hidden])) .orders .cmd { min-width: 0; padding: 0 6px; font-stretch: 76%; }
 }
 @media (min-width: 700px) and (max-width: 1119px) {
   .map { --side: 176px; }
@@ -178,7 +184,6 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
   .strip:has([data-offer="train"]:not([hidden])) .orders .cmd { min-width: 74px; height: 62px; }
   .queue { flex: 1 0 0; grid-template: 52px / repeat(5, minmax(0, 44px)); padding: 4px 2px; gap: 0; }
   .note-above { right: 0; width: auto; height: 48px; padding: 0 2px 0 14px; justify-content: space-between; }
-  .note-above p { white-space: normal; }
   .note-above .btn { height: 44px; margin: 0; padding: 0 14px; }
 
   .summary .pic img { width: 60px; }
@@ -188,7 +193,7 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 /* A small phone on its side has no height for the map above the commands. */
 @media (max-width: 699px) and (max-height: 480px) {
   .map { --side: 112px; top: auto; right: auto; bottom: 8px; left: max(8px, env(safe-area-inset-left)); }
-  .strip:not(.is-empty) { left: calc(max(8px, env(safe-area-inset-left)) + 120px); }
+  .strip:not(.is-empty), #view-result { left: calc(max(8px, env(safe-area-inset-left)) + 120px); }
 }
 /* A phone on its side: every row the board gets back counts. */
 @media (min-width: 700px) and (max-height: 640px) {
