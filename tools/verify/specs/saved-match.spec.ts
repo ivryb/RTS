@@ -19,6 +19,9 @@ const SCREENS = [
 
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
+// A match left open keeps drawing in software and starves the page that the next test loads.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 const seedOf = (page: Page) => new URL(page.url()).searchParams.get("seed");
 const lastMatch = (page: Page) => page.locator("#last-match");
 const question = (page: Page) => page.getByRole("dialog", { name: "Start a new match?" });
