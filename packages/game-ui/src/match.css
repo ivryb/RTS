@@ -19,7 +19,7 @@
 .bar { position: absolute; top: 16px; left: 50%; display: grid; grid-template-columns: 148px 168px 148px; height: 48px; translate: -50%; }
 .bar .cell { display: grid; place-content: center; justify-items: center; gap: 4px; min-width: 0; }
 .bar .num { display: flex; align-items: center; gap: 7px; font-size: 19px; }
-.bar .label { overflow: hidden; max-width: 100%; font-size: max(11px, var(--small) - 1px); line-height: 1; white-space: nowrap; }
+.bar .label { overflow: hidden; max-width: 100%; font-size: var(--small); line-height: 1; white-space: nowrap; }
 .bar .icon { width: 15px; height: 15px; color: var(--dim); }
 .bar .gain { color: var(--gain); font-size: 14px; font-weight: 550; }
 .bar .is-short { color: var(--foe-light); }
@@ -27,9 +27,6 @@
 .bar .mid::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--who); }
 .bar .mid b { display: flex; max-width: 152px; font-size: 16px; font-weight: 650; font-stretch: 82%; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .bar .mid b span { overflow: hidden; text-overflow: ellipsis; }
-.ticks { position: absolute; inset: auto 0 0; display: flex; gap: 2px; height: 2px; }
-.ticks i { flex: 1; background: rgb(255 255 255 / .2); transition: background-color .2s; }
-.ticks i.is-done { background: var(--who); }
 
 /* The selection */
 
@@ -57,7 +54,7 @@
   gap: 6px;
   min-width: 72px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: max(13px, var(--small));
   font-weight: 600;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -79,7 +76,7 @@
 .kind + .kind { box-shadow: inset 1px 0 0 var(--line); }
 .kind img { width: 64px; height: 42px; margin-bottom: 4px; object-fit: contain; filter: saturate(.55); }
 .kind > .icon { width: 28px; height: 28px; margin: 0 0 11px 4px; }
-.kind b { font-size: 14px; font-stretch: 82%; line-height: 1.1; white-space: nowrap; }
+.kind b { font-size: 14px; font-stretch: 78%; line-height: 1.1; white-space: nowrap; }
 .kind kbd { position: absolute; top: 7px; right: 7px; }
 .cost { display: flex; align-items: center; gap: 10px; min-height: 1.1em; font-size: 14px; font-weight: 600; line-height: 1.1; }
 .cost span { display: flex; align-items: center; gap: 4px; }
@@ -110,7 +107,7 @@
 }
 .note .label { white-space: nowrap; }
 .note p { max-width: 330px; line-height: 1.4; text-wrap: pretty; }
-.note .btn { height: 32px; margin-right: -8px; padding: 0 12px; font-size: 13px; }
+.note .btn { height: 32px; margin-right: -8px; padding: 0 12px; font-size: max(13px, var(--small)); }
 .note.is-warning { --who: var(--warn); }
 .note.is-warning b { display: block; }
 .note.is-warning span { color: var(--dim); }
@@ -175,7 +172,7 @@ dialog::backdrop { background: rgb(11 14 19 / .58); }
   .trigger { top: max(8px, env(safe-area-inset-top)); left: 8px; width: 48px; height: 48px; }
   .bar { top: max(8px, env(safe-area-inset-top)); right: 8px; left: 62px; grid-template-columns: 1.1fr 1.15fr .95fr; translate: none; }
   .bar .num { gap: 5px; font-size: 17px; }
-  .bar .label { font-size: 14px; font-stretch: 68%; letter-spacing: 0; }
+  .bar .label { font-stretch: 68%; letter-spacing: 0; }
   .bar .gain { font-size: 14px; font-stretch: 68%; }
   .bar .mid b { max-width: 104px; font-size: 15px; font-stretch: 74%; letter-spacing: .02em; }
 
@@ -184,7 +181,7 @@ dialog::backdrop { background: rgb(11 14 19 / .58); }
   .pic img { width: 62px; height: 46px; }
   .who { flex: 1; gap: 6px; width: 0; min-width: 130px; min-height: 62px; padding: 6px 12px; }
   .who b { font-stretch: 74%; }
-  .cmd { min-width: 74px; height: 62px; padding: 0; font-size: 14px; }
+  .cmd { min-width: 74px; height: 62px; padding: 0; }
   .stats { order: 1; width: 100%; box-shadow: inset 0 1px 0 var(--line) !important; }
   .stat { flex: 1; grid-auto-flow: column; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; height: 36px; padding: 0 8px; }
   .stat .num { font-size: 16px; }
@@ -200,7 +197,7 @@ dialog::backdrop { background: rgb(11 14 19 / .58); }
   .notes { top: calc(max(8px, env(safe-area-inset-top)) + 56px); right: 8px; left: 8px; translate: none; }
   .note { width: auto; max-width: none; justify-content: space-between; gap: 14px; padding: 10px 14px; }
   .note p { flex: 1; max-width: none; }
-  .note .btn { height: 44px; font-size: 14px; }
+  .note .btn { height: 44px; }
 
   .drawer { width: 100%; box-shadow: none; }
   .item { height: 56px; }
@@ -247,5 +244,5 @@ dialog::backdrop { background: rgb(11 14 19 / .58); }
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer[open], .question[open] { animation-name: fade; }
-  .cmd, .kind, .item, .ticks i { transition: none; }
+  .cmd, .kind, .item { transition: none; }
 }

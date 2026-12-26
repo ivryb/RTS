@@ -16,6 +16,7 @@ const PHONE = { width: 390, height: 844 };
 declare global {
   interface Window {
     __hex?: { match: Match };
+    __screens?: (string | undefined)[];
   }
 }
 
@@ -50,6 +51,10 @@ const enter = async (browser: Browser, query: string, viewport: typeof DESKTOP, 
     // A page that is gone, about:blank, has no storage.
     if (location.origin === "null") return;
     localStorage.setItem("hex.tips-seen", "1");
+    // Every screen the page shows, in order.
+    window.__screens = [];
+    new MutationObserver(() => window.__screens!.push(document.documentElement?.dataset.screen))
+      .observe(document, { attributes: true, attributeFilter: ["data-screen"], subtree: true });
     // As if they had played online here before.
     if (own) localStorage.setItem("dune77.player-name", own);
   }, name);
@@ -133,6 +138,8 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   const bo = await enter(browser, `room=${code}`, PHONE, errors, "Bo");
   await Promise.all([inMatch(ana), inMatch(bo)]);
   expect(new URL(bo.url()).searchParams.get("room")).toBe(code);
+  // The lobby is for waiting, and Bo had nobody to wait for.
+  expect(await bo.evaluate(() => window.__screens)).not.toContain("menu");
   expect(await snapshot(ana)).toEqual(await snapshot(bo));
 
   const anaMovesFirst = await ana.evaluate(() => window.__hex!.match.session.seats[0] === 0);
@@ -241,11 +248,15 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await inMatch(ana);
   await expect(ana.locator("#outcome h2")).toBeVisible();
   if (await ana.locator("#rematch").isEnabled()) await ana.click("#rematch");
+  // Ana's menu, left open over the result, does not follow her into the rematch.
+  await ana.keyboard.press("Escape");
+  await expect(ana.locator("#match-menu")).toBeVisible();
   await bo.click("#rematch");
   for (const page of [ana, bo]) {
     await page.waitForFunction(() => window.__hex!.match?.session.getSnapshot().version === 0, undefined, { timeout: LOAD_MS });
     await inMatch(page);
     await expect(page.locator("#outcome")).toBeHidden();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
   }
 
   const askToLeave = async () => {
@@ -265,7 +276,9 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await shoot(bo, "opponent-left-phone");
   await expect(ana.locator("#create-match")).toBeVisible();
   expect(new URL(ana.url()).search).toBe("");
-  await bo.click("#leave-result");
+  // The match is decided, so leaving it costs nothing and nobody asks.
+  await bo.keyboard.press("Escape");
+  await bo.click("[data-item=leave]");
   await expect(bo.locator("#create-match")).toBeVisible();
   expect(errors).toEqual([]);
 });

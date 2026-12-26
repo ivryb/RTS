@@ -62,6 +62,52 @@ test("the menu starts a new map each time, and only a match under way asks befor
   }, second, { timeout: LOAD_MS });
 });
 
+test("a match created too late does not take over what was started in the meantime", async ({ page }) => {
+  await skipTips(page);
+  let answer = () => {};
+  const isAnswered = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/mp/hex/rooms", async (route) => {
+    await isAnswered;
+    await route.fulfill({ json: { code: "ABC234" } });
+  });
+  await page.goto("./hex/?verify");
+  await page.locator("#modes [value=online]").check();
+  await page.click("#create-match");
+  await page.locator("#modes [value=ai]").check();
+  await page.click("#play");
+  await inMatch(page);
+  const response = page.waitForResponse("**/api/mp/hex/rooms");
+  answer();
+  await (await response).finished();
+  await page.waitForTimeout(500);
+  await expect(page.locator("#hud")).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("room")).toBe(false);
+});
+
+test("an invite link leads back to the menu when the server cannot be reached", async ({ page }) => {
+  await page.routeWebSocket(/\/api\/mp\/hex/, (route) => route.close({ code: 1013 }));
+  await page.goto("./hex/?verify&room=ABC234");
+  await expect(page.locator("#loading-step")).toHaveText("Joining the match");
+  await expect(page.locator("#room-status")).toHaveText("Connecting…", { timeout: 15_000 });
+  await page.click("#cancel-room");
+  await expect(page.locator("#create-match")).toBeVisible();
+});
+
+test("Space ends the turn after a click on a command", async ({ page }) => {
+  await skipTips(page);
+  await page.goto("./hex/?verify&seed=77");
+  await inMatch(page);
+  await page.evaluate(() => {
+    const { match } = window.__hex!;
+    match.select(match.session.getSnapshot().state.pieces.find(({ owner, kind }) => owner === 0 && kind === "command-center"));
+  });
+  const command = page.locator("#strip [data-action='1']");
+  await command.click();
+  await expect(command).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__hex!.match.turn === 2 && window.__hex!.match.isSettled);
+});
+
 test("Tab walks the buttons, and N the units that wait for orders", async ({ page }) => {
   await skipTips(page);
   await page.goto("./hex/?verify&seed=77");

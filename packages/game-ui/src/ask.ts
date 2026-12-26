@@ -1,4 +1,4 @@
-export interface Question {
+interface Question {
   readonly title: string;
   readonly text: string;
   /** The way back, which Escape takes too. */
@@ -17,7 +17,7 @@ export const ask = ({ title, text, cancel, confirm, tone }: Question) => new Pro
     <form method="dialog">
       <h2 id="question-title"></h2>
       <p></p>
-      <footer><button class="btn flat" value=""></button><button class="btn ${tone}" value="yes"></button></footer>
+      <footer><button class="btn" value=""></button><button class="btn ${tone}" value="yes" ${tone === "go" ? "autofocus" : ""}></button></footer>
     </form>`;
   dialog.querySelector("h2")!.textContent = title;
   dialog.querySelector("p")!.textContent = text;

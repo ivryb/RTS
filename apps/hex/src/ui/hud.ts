@@ -65,8 +65,8 @@ export interface HudModel {
 }
 
 export interface HudHandlers {
-  readonly endTurn: () => void;
-  readonly skip: () => void;
+  /** Ends the turn, or skips the opponent's. */
+  readonly advance: () => void;
   readonly nextReady: () => void;
   readonly attack: () => void;
   readonly cancel: () => void;
@@ -77,6 +77,9 @@ export interface HudHandlers {
   readonly newMap: () => void;
   readonly leave: () => void;
 }
+
+/** Room for a piece around the middle of its hex, in pixels. */
+const PIECE_MARGIN = 50;
 
 const units = (count: number) => `${count} ${count === 1 ? "unit" : "units"}`;
 const picture = (kind: PieceKind) => `<img src="${PICTURES[kind]}" alt="" draggable="false">`;
@@ -91,7 +94,7 @@ const renderBar = ({ state, mode, viewer, rival, isOurTurn, progress }: HudModel
     <div class="cell" title="Titanium pays for units and buildings">
       <span class="num">${icon("titanium")}<span>${state.titanium[viewer]}</span><span class="gain">+${incomeOf(state, viewer)}</span></span><span class="label">Titanium</span>
     </div>
-    <div id="turn" class="cell mid" data-side="${sideOf(state.active, mode, viewer)}" aria-live="polite">
+    <div id="turn" class="cell mid" data-side="${sideOf(state.active, mode, viewer)}">
       <b>${turn}</b><span class="label">${progress ? `Move ${progress.move} of ${progress.of}` : `Turn ${state.turn}`}</span>
       ${progress ? `<div class="ticks" aria-hidden="true">${Array.from({ length: progress.of }, (_, index) => `<i class="${index < progress.move ? "is-done" : ""}"></i>`).join("")}</div>` : ""}
     </div>
@@ -144,7 +147,7 @@ const renderStrip = (piece: Piece, model: HudModel) => {
     <div class="who">
       <div class="row"><b>${rules.name}</b><span class="num">${piece.hp}<small>HP</small></span></div>
       <div class="hp"><i style="width:${(piece.hp / maxHpOf(piece)) * 100}%"></i></div>
-      ${text ? `<p class="${hint ? "is-hint" : ""}">${text}</p>` : ""}
+      ${text ? `<p>${text}</p>` : ""}
     </div>
     ${isBase && kinds.length > 0 ? "" : `<div class="stats">${stats}</div>`}
     ${kinds.length > 0 ? `<div class="kinds">${kinds.map(({ html }) => html).join("")}</div>` : ""}
@@ -225,8 +228,8 @@ export class Hud {
   private deeds: readonly Deed[] = [];
 
   constructor(handlers: HudHandlers) {
-    this.endTurn.addEventListener("click", handlers.endTurn);
-    this.skip.addEventListener("click", handlers.skip);
+    this.endTurn.addEventListener("click", handlers.advance);
+    this.skip.addEventListener("click", handlers.advance);
     this.nextReady.addEventListener("click", handlers.nextReady);
     this.confirmAttack.addEventListener("click", handlers.attack);
     this.cancelAttack.addEventListener("click", handlers.cancel);
@@ -290,6 +293,13 @@ export class Hud {
     this.forecast.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
+  /** How many pixels of a point of the board the panel at the bottom hides. */
+  hiddenBy({ x, y }: { x: number; y: number }) {
+    const panel = this.forecast.classList.contains("is-docked") ? this.forecast : this.strip;
+    const { right, top, height } = panel.getBoundingClientRect();
+    return height > 0 && x < right + PIECE_MARGIN ? Math.max(0, y + PIECE_MARGIN - top) : 0;
+  }
+
   private look(isLooking: boolean) {
     this.root.classList.toggle("is-looking", isLooking);
     this.viewResult.hidden = !isLooking;
@@ -306,6 +316,7 @@ export class Hud {
     const won = winner === viewer;
     const isForfeit = state.pieces.some(({ kind, owner }) => kind === "command-center" && owner !== winner);
     this.outcome.dataset.side = sideOf(winner, mode, viewer);
+    this.root.classList.toggle("is-lost", !won && mode !== "hotseat");
     this.outcome.querySelector("h2")!.textContent = mode === "hotseat" ? `Player ${winner + 1} wins` : won ? "Victory" : "Defeat";
     const loser = mode === "hotseat" ? `Player ${2 - winner}’s` : mode === "ai" ? "Enemy" : `${rival}’s`;
     this.outcome.querySelector("p > span")!.textContent = isForfeit
