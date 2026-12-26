@@ -24,6 +24,9 @@ const lastMatch = (page: Page) => page.locator("#last-match");
 const question = (page: Page) => page.getByRole("dialog", { name: "Start a new match?" });
 const shot = async (page: Page, name: string) => {
   await page.evaluate(() => document.fonts.ready);
+  // A dialog fades in with the first frames drawn, which take Boat a while over a full board.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(({ effect }) =>
+    effect?.getComputedTiming().iterations !== Infinity).map(({ finished }) => finished.catch(() => {}))));
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${evidenceDir}/${name}.jpg`, type: "jpeg", quality: 92, timeout: LOAD_MS });
 };
