@@ -87,7 +87,7 @@ test("in full screen every edge and corner scrolls the view, over the bar and th
   await centre(page);
   await page.mouse.move(RIGHT, 300);
   await page.keyboard.press("r");
-  await expect(page.getByRole("dialog", { name: "Restart this match?" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Start a new match?" })).toBeVisible();
   expect(await rest(page, 500)).toEqual(STILL);
 });
 

@@ -32,29 +32,22 @@ test("the page opens on its menu with no match behind it, and Play starts a new 
   const first = seedOf(page);
   expect(first).toMatch(/^\d+$/);
 
-  // Leaving asks, because the match is lost with it, and Escape stays.
-  const question = page.getByRole("dialog", { name: "Leave this match?" });
   await page.click("#open-menu");
   await page.click("[data-item=leave]");
-  await expect(question).toContainText("Your match against AI will be lost.");
-  await page.keyboard.press("Escape");
-  await expect(question).toBeHidden();
-  await expect(page.locator("#hud")).toBeVisible();
-  await page.click("#open-menu");
-  await page.click("[data-item=leave]");
-  await question.getByRole("button", { name: "Leave match" }).click();
   await expect(page.locator("#play")).toBeVisible();
   expect(await snapshot(page)).toBeNull();
   expect(new URL(page.url()).searchParams.has("seed")).toBe(false);
 
+  await page.locator("#modes [value=ai]").check();
   await page.click("#play");
+  await page.getByRole("dialog").getByRole("button", { name: "New match" }).click();
   await inMatch(page);
   const second = seedOf(page);
   expect(second).not.toBe(first);
 
   // Restart plays the same map again, New map another.
   await page.keyboard.press("r");
-  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "New match" }).click();
   await expect(page.locator("#loading")).toBeVisible();
   await inMatch(page);
   expect(seedOf(page)).toBe(second);

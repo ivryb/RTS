@@ -11,6 +11,7 @@ The look both games share: near-black smoked glass over the scene, corners of 2p
 | `@dune77/game-ui/title` | `GAME_TITLE`. Changing it renames the game in the catalog and both games |
 | `@dune77/game-ui/icons` | `icon(name)`, and `drawIcons()` for `[data-icon]` in static markup |
 | `@dune77/game-ui/ask` | `ask()`, a yes-or-no dialog. Ask only before something is lost |
+| `@dune77/game-ui/save` | `createSave()`, the one unfinished match a game keeps in `localStorage` |
 
 - `data-side="you"` or `"foe"` on an element sets `--who`, and with it every side colour inside.
 - Teal, red, amber and green mean you, the enemy, a warning and a gain. None of them decorates.

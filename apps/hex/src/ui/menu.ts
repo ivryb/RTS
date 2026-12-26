@@ -1,11 +1,20 @@
 import { requireElement, type LocalMode, type MatchMode } from "./shared";
 
+interface MenuOptions {
+  /** What the unfinished match on this device was, if there is one. */
+  readonly lastMatch: () => string | undefined;
+  readonly play: (mode: LocalMode) => void;
+  readonly resume: () => void;
+}
+
 /** The main menu: its pages, and the choice of a mode. The lobby takes over once that is Online. */
-export const createMenu = (play: (mode: LocalMode) => void) => {
+export const createMenu = ({ lastMatch, play, resume }: MenuOptions) => {
   const menu = requireElement("#menu");
   const tabs = [...menu.querySelectorAll<HTMLButtonElement>("[data-tab]")];
   const modes = requireElement("#modes");
-  const chosen = () => modes.querySelector<HTMLInputElement>(":checked")!.value as MatchMode;
+  const lastRow = requireElement("#last-match");
+  const playButton = requireElement("#play");
+  const chosen = () => modes.querySelector<HTMLInputElement>(":checked")!.value as MatchMode | "last";
 
   const showPage = (page: string) => {
     menu.dataset.page = page;
@@ -17,17 +26,23 @@ export const createMenu = (play: (mode: LocalMode) => void) => {
   const showMode = () => {
     requireElement("#local").hidden = chosen() === "online";
     requireElement("#online").hidden = chosen() !== "online";
+    playButton.textContent = chosen() === "last" ? "Continue" : "Play";
   };
   for (const tab of tabs) tab.addEventListener("click", () => showPage(tab.dataset.tab!));
   modes.addEventListener("change", showMode);
-  requireElement("#play").addEventListener("click", () => play(chosen() as LocalMode));
-  // A browser may restore the choice of an earlier visit.
-  showMode();
+  playButton.addEventListener("click", () => {
+    const mode = chosen();
+    if (mode === "last") resume();
+    else if (mode !== "online") play(mode);
+  });
 
   return {
-    /** Back to the front page, with the mode last played still chosen. */
-    open(mode: MatchMode) {
-      modes.querySelector<HTMLInputElement>(`[value="${mode}"]`)!.checked = true;
+    /** Back to the front page. The unfinished match comes first, unless the player is here for an online one. */
+    open(mode: MatchMode = "ai") {
+      const last = lastMatch();
+      lastRow.hidden = last === undefined;
+      lastRow.querySelector("small")!.textContent = last ?? "";
+      modes.querySelector<HTMLInputElement>(`[value="${last !== undefined && mode !== "online" ? "last" : mode}"]`)!.checked = true;
       showMode();
       showPage("play");
     },

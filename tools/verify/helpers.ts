@@ -24,7 +24,7 @@ declare global {
   }
 }
 
-/** Opens a deterministic match with the read-only verify hook enabled.
+/** Opens a deterministic match with the read-only verify hook enabled, from its start also where one was played before.
  * Waits until the match has loaded, otherwise raycast picking silently misses buildings that
  * have no presentation yet.
  * `light` draws no shadows, rocks, vegetation or antialiasing and shows a "Light render" tag
@@ -47,6 +47,11 @@ export async function openGame(
   if (army !== undefined) query.set("army", String(army));
   if (!ai) query.set("ai", "off");
   if (!fog) query.set("fog", "off");
+  if (page.url() !== "about:blank") {
+    // A match left here would go on, or ask before it is replaced. The catalog has none, and lets it be dropped.
+    await page.goto("./");
+    await page.evaluate(() => localStorage.removeItem("dune77.match"));
+  }
   await page.goto(`./rts/?${query}`);
   await page.waitForFunction(() => Boolean(window.__dune77));
   await page.evaluate(() => window.__dune77!.ready());

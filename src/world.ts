@@ -3,6 +3,7 @@ import { createCombatProofEncounter, ENEMY_PLAYER_ID } from "./combatProofEncoun
 import type { GeneratedMap } from "./map";
 import type { RemoteMatchSession } from "./matchSession";
 import { STARTING_TITANIUM } from "./sim/harvesting";
+import type { MatchRecord } from "./sim/matchRecord";
 import { createTerrain } from "./terrain";
 import { createModelLibrary } from "./modelAssets";
 import { LOCAL_PLAYER_ID, UnitSystem } from "./unitSystem";
@@ -21,11 +22,13 @@ export interface WorldOptions {
   fogOfWar?: boolean;
   /** More Ghostrunners for both sides at the start of a local match. */
   army?: number;
+  /** Restores a local match instead of starting it. */
+  record?: MatchRecord;
 }
 
 export const createWorld = (
   map: GeneratedMap,
-  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true, fogOfWar = true, army }: WorldOptions = {},
+  { scenery = true, session, startingTitanium = STARTING_TITANIUM, ai = true, fogOfWar = true, army, record }: WorldOptions = {},
 ) => {
   const world = new THREE.Group();
   const terrain = createTerrain(map);
@@ -60,6 +63,7 @@ export const createWorld = (
       fogOfWar: fogOfWar || session !== undefined,
     },
     localPlayerId,
+    record,
   );
   world.userData.focus = unitSystem.homeBase() ?? map.startingLocations[0];
   world.userData.unitSystem = unitSystem;

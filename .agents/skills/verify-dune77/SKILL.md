@@ -76,6 +76,9 @@ broke the first time — use them instead of raw Playwright calls:
   four minutes and an idle player loses soon after. The whole map is in view
   unless the spec passes `fog: true`, which players always have; then the
   snapshot too holds only what the player knows.
+  A match goes on after `page.reload()`, or another visit with its `seed`, and a new one asks
+  before it replaces it (`getByRole("dialog", { name: "Start a new match?" })`). `openGame` drops
+  whatever match was left, so it always starts one.
 - `snapshot(page)` / `waitForSnapshot(page, predicate, timeout?)` — read-only
   match state from the `?verify=1` hook (a killed unit is gone from it): `tick`, `outcome`, `units[]`
   (`id, kind, ownerId, x, z, health, order, moving, attacking, cargoTitanium,
@@ -116,7 +119,7 @@ HUD interaction uses plain `page.click` with the stable handles from
 `[data-item="resume|restart|new-map|help|settings|leave"]`, `#sound-volume`, `#scroll-speed`;
 readouts `#unit-roster`, `#unit-activity` (what it does), `#unit-status` (the armed order, or why one was refused), `#production-queue`, `#titanium-count`,
 `#match-outcome-title`, `#match-stats`. After a match: `#play-again`, `#play-new`,
-`#rematch`, `#leave-result`, `#view-board`, `#view-result`. The main menu: `#modes [value=ai|online]`,
+`#rematch`, `#leave-result`, `#view-board`, `#view-result`. The main menu: `#modes [value=last|ai|online]` (`last` while a match is saved),
 `#play`, `#create-match`, `#code-input`, `#join-match`, and in the lobby `#match-code`,
 `#start-match`, `#cancel-room`. A question before something is lost is a
 `getByRole("dialog", { name })` with two buttons. `[data-mute]` and `[data-fullscreen]` exist

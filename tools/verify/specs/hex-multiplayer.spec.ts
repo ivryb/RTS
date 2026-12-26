@@ -275,7 +275,7 @@ test("two players meet through an invite link, take turns, drop out, return, fin
   await expect(bo.locator("#rematch")).toBeHidden();
   await shoot(bo, "opponent-left-phone");
   await expect(ana.locator("#create-match")).toBeVisible();
-  expect(new URL(ana.url()).search).toBe("");
+  expect(new URL(ana.url()).searchParams.has("room")).toBe(false);
   // The match is decided, so leaving it costs nothing and nobody asks.
   await bo.keyboard.press("Escape");
   await bo.click("[data-item=leave]");

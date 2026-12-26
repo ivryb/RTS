@@ -5,7 +5,7 @@ interface MatchSummary {
   readonly mode: string;
   readonly detail: string;
   readonly isOnline: boolean;
-  /** What leaving now costs the player. Undefined when it costs nothing, and then nobody asks. */
+  /** What leaving now costs the player. Undefined when it costs nothing, as when the match is saved, and then nobody asks. */
   readonly loss?: string;
 }
 
@@ -30,16 +30,17 @@ export const createMatchMenu = ({ describe, newMap, leave }: MatchMenuOptions) =
     item("leave").textContent = match.isOnline ? "Leave match" : "Main menu";
     menu.showModal();
   };
-  /** Asks first, but only when there is something to lose. */
-  const leaveBy = async (title: string, confirm: string, go: () => void) => {
-    menu.close();
-    const text = describe()?.loss;
-    if (!text || await ask({ title, text, cancel: "Keep playing", confirm, tone: "stop" })) go();
-  };
   requireElement("#open-menu").addEventListener("click", open);
   item("resume").addEventListener("click", () => menu.close());
-  item("new-map").addEventListener("click", () => leaveBy("Start a new match?", "New match", newMap));
-  item("leave").addEventListener("click", () => leaveBy("Leave this match?", "Leave match", leave));
+  item("new-map").addEventListener("click", () => {
+    menu.close();
+    newMap();
+  });
+  item("leave").addEventListener("click", async () => {
+    menu.close();
+    const text = describe()?.loss;
+    if (!text || await ask({ title: "Leave this match?", text, cancel: "Keep playing", confirm: "Leave match", tone: "stop" })) leave();
+  });
   item("help").addEventListener("click", () => {
     menu.close();
     help.showModal();
