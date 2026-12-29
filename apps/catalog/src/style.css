@@ -1,23 +1,30 @@
 @font-face {
-  font-family: "Anybody";
-  src: url("../fonts/anybody.woff2") format("woff2");
-  font-weight: 100 900;
-  font-stretch: 50% 150%;
+  font-family: "Big Shoulders";
+  src: url("../fonts/big-shoulders.woff2") format("woff2");
+  font-weight: 500 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 
 :root {
-  --rock: #1a110b;
-  --bone: #f0e4cc;
-  --amber: #ffb22e;
-  --ink: var(--bone);
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --gutter: clamp(20px, 4.5vw, 88px);
+  --page: #0a0908;
+  --ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  /* Text keeps this far from the screen's edges, and clear of a phone's notch when it lies on its side. */
+  --pad: 28px;
+  --pad-left: max(var(--pad), env(safe-area-inset-left));
+  --pad-right: max(var(--pad), env(safe-area-inset-right));
   color-scheme: dark;
-  background: var(--rock);
-  color: var(--ink);
-  font-family: "Anybody", "Avenir Next", "Segoe UI", sans-serif;
+  background: var(--page);
+  color: #fff;
+  font-family: "Instrument Sans", system-ui, sans-serif;
   font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -25,228 +32,363 @@
   margin: 0;
 }
 
+/* The leaning wall is wider than the screen, and neither the page nor the body may scroll or pan to its ends. */
+:root {
+  overflow-x: hidden;
+}
+
 body {
+  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
 }
 
-.masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 32px;
-  padding: 18px var(--gutter);
-  font-size: 15px;
-}
-
-h1 {
-  font-size: 18px;
-  font-weight: 750;
-  font-stretch: 130%;
-}
-
-.masthead p {
-  color: #bfa888;
-}
-
-.game {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  container-type: inline-size;
-}
-
-.scene, .brief {
-  grid-area: 1 / 1;
-}
-
-/* A fixed shape keeps the title and the army in their places at every width. */
-.scene {
-  position: relative;
-  z-index: -1;
-  width: 100%;
-  aspect-ratio: 12 / 5;
-  min-height: 580px;
-  overflow: hidden;
-}
-
-.on-sand .scene {
-  background: #a87444;
-}
-
-.ground, .cutout {
+/* It lies over the first game, which stays a link underneath it. */
+.mark {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  z-index: 1;
+  top: 22px;
+  left: var(--pad-left);
+  font-size: 15px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 70%), 0 0 10px rgb(0 0 0 / 50%);
+  pointer-events: none;
+}
+
+.wall {
+  --lean: 7deg;
+  /* How far a leaning edge moves sideways for each pixel it rises. */
+  --slope: tan(var(--lean));
+  --gap: 4px;
+  /* One row fills the screen and two share it; from the third row on the page scrolls. main.ts sets `--rows`. */
+  --rows-on-screen: min(var(--rows), 2);
+  --row-height: max((100svh - (var(--rows-on-screen) - 1) * var(--gap)) / var(--rows-on-screen), 380px);
+  --wall-height: calc(var(--rows) * (var(--row-height) + var(--gap)) - var(--gap));
+  /* The wall leans as one sheet, so that a divider runs on in one straight line from row to row.
+     Leaning moves its top to the right and its bottom to the left by this much, and every row is
+     that much longer at both ends to still cover the screen. */
+  --overhang: calc(var(--wall-height) / 2 * var(--slope));
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  transform: skewX(calc(-1 * var(--lean)));
+}
+
+.row {
+  /* How far the lean has moved this row's bottom edge to the left. `--row` counts from 0. */
+  --drift: calc(((var(--row) + 1) * (var(--row-height) + var(--gap)) - var(--gap) - var(--wall-height) / 2) * var(--slope));
+  /* From the row's ends to the screen's edges, along the row's bottom edge. */
+  --hidden-left: calc(var(--overhang) + var(--drift));
+  --hidden-right: calc(var(--overhang) - var(--drift));
+  display: flex;
+  gap: var(--gap);
+  height: var(--row-height);
+  margin-inline: calc(-1 * var(--overhang));
+}
+
+.panel {
+  /* How far the sides of the focus ring stand in from the panel's, at its foot. */
+  --ring-left: 10px;
+  --ring-right: 10px;
+  /* How far a side of the ring moves to the left across the panel for each pixel it rises: not at
+     all, as it leans with the panel. */
+  --ring-left-slope: 0;
+  --ring-right-slope: 0;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #17130f;
+  color: inherit;
+  text-decoration: none;
+  transition: flex-grow 0.55s var(--ease);
+  /* The panel answers a press itself, further down. */
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Upright again inside its leaning panel, and wide enough to still fill the panel's corners. */
+.panel video {
+  --bleed: calc(var(--row-height) / 2 * var(--slope) + 1px);
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--bleed));
+  width: calc(100% + 2 * var(--bleed));
   height: 100%;
   object-fit: cover;
-  object-position: var(--focus);
+  transform: skewX(var(--lean));
+  transition: filter 0.4s ease, scale 0.9s var(--ease);
 }
 
-.cutout {
-  transform-origin: 75% 65%;
-  transition: transform 280ms var(--ease-out);
+/* Darkens the foot of the panel for the text, which is as tall in a short row as in a tall one. */
+.panel::after {
+  content: "";
+  position: absolute;
+  /* A pixel beyond the panel all round and on a layer of its own. Flush with the leaning panel, or
+     painted with it, it ends a pixel short and the clip shows through undarkened along the panel's foot. */
+  inset: -1px;
+  will-change: transform;
+  background: linear-gradient(to top, rgb(8 6 4 / 93%), rgb(8 6 4 / 66%) max(28%, 190px), rgb(8 6 4 / 0%) max(62%, 330px));
+  pointer-events: none;
+}
+
+.label {
+  position: absolute;
+  z-index: 2;
+  left: 40px;
+  right: 40px;
+  bottom: 38px;
+  transform: skewX(var(--lean));
+  transform-origin: 0 100%;
 }
 
 h2 {
-  position: absolute;
-  top: 10%;
-  /* `--ems` is the title's own width, measured in main.ts, so each one fills the page's width. */
-  left: var(--gutter);
-  margin-left: -0.06em;
+  --size: clamp(34px, 3.5vw, 50px);
+  margin-bottom: 12px;
+  font: 800 var(--size) / 0.9 "Big Shoulders", sans-serif;
+  letter-spacing: 0.012em;
+  text-transform: uppercase;
+}
+
+.last-word {
   white-space: nowrap;
-  text-rendering: geometricPrecision;
-  font-size: min((100cqi - 2 * var(--gutter)) / var(--ems, 6), 15.3cqi);
-  font-weight: 850;
-  font-stretch: 150%;
-  line-height: 0.8;
 }
 
-/* See-through, so the sand's ripples and shadows show in the letters like paint. */
-.on-sand h2 {
-  top: 33%;
-  color: rgb(38 17 6 / 90%);
-}
-
-.brief {
-  align-self: end;
-  width: 25em;
-  margin-left: var(--gutter);
-  padding-bottom: clamp(24px, 3cqi, 64px);
-  font-size: clamp(17px, 1.05cqi, 22px);
-}
-
-.on-sand .brief {
-  --ink: #0f0602;
-  color: var(--ink);
-}
-
-/* The board starts right beside the text. */
-.on-rock .brief {
-  max-width: 30cqi;
-}
-
-.genre {
-  font-size: 1.2em;
-  font-weight: 700;
-  font-stretch: 120%;
-}
-
-.summary {
-  margin-top: 8px;
-  font-weight: 500;
-  line-height: 1.45;
+p {
+  /* Always the height of three lines, so the names in a row stand at one height whatever the length
+     of their pitch. A fourth line, which a narrow panel can need, runs into the margin underneath. */
+  height: 4.26em;
+  max-width: 36ch;
+  color: rgb(255 255 255 / 84%);
+  font-size: 16px;
+  line-height: 1.42;
   text-wrap: pretty;
+  /* It comes back late, once its panel has most of its width again. */
+  transition: opacity 0.2s ease 0.3s;
 }
 
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 14px;
-  padding: 0;
-  list-style: none;
-  font-weight: 600;
+p b {
+  color: #fff;
+  font-weight: 650;
 }
 
-.modes li {
-  display: flex;
+.go {
+  position: relative;
+  top: calc(var(--size) * -0.07);
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  height: 40px;
+  margin-left: 16px;
+  padding: 0 15px 0 17px;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--page);
+  font: 650 15px / 1 "Instrument Sans", system-ui, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  vertical-align: middle;
+  transition: scale 0.35s var(--ease);
 }
 
-.modes svg {
-  width: 1.2em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
+.go svg {
+  width: 12px;
+  height: 12px;
 }
 
-.play {
-  display: inline-block;
-  margin-top: 20px;
-  text-decoration: none;
-}
-
-/* The whole scene is the link. The button inside it moves, because moving the link itself would
-   shrink this area to the button in the middle of a press and lose the click. */
-.play::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.play span {
-  display: block;
-  padding: 15px 26px;
-  border-radius: 3px;
-  background: var(--amber);
-  color: #1c0d05;
-  font-size: 1.06em;
-  font-weight: 750;
-  font-stretch: 120%;
-  transition: transform 160ms var(--ease-out), background-color 160ms ease;
-}
-
-.play:focus-visible {
+/* The ring is drawn inside the panel: an outline would be cut off where the wall meets the edge of the screen. */
+.panel:focus-visible {
   outline: none;
 }
 
-.play:focus-visible span {
-  outline: 3px solid var(--ink);
-  outline-offset: 3px;
+/* A white sheet over the panel, cut down to a frame: its outer edge, then its inner one. The frame
+   can then have a leaning side and an upright one, which a border cannot. */
+.panel:focus-visible::before {
+  --width: 3px;
+  /* How far the ring stands in from the panel's top and foot, at its outer and its inner edge. */
+  --in: 10px;
+  --inner: calc(var(--in) + var(--width));
+  /* The height of the ring's top edge above the foot of the panel. */
+  --rise: calc(var(--row-height) - var(--in));
+  --inner-left-top: calc(var(--ring-left) + var(--width) - (var(--rise) - var(--width)) * var(--ring-left-slope));
+  --inner-left-bottom: calc(var(--ring-left) + var(--width) - var(--inner) * var(--ring-left-slope));
+  --inner-right-top: calc(100% - var(--ring-right) - var(--width) - (var(--rise) - var(--width)) * var(--ring-right-slope));
+  --inner-right-bottom: calc(100% - var(--ring-right) - var(--width) - var(--inner) * var(--ring-right-slope));
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  background: #fff;
+  clip-path: polygon(
+    evenodd,
+    calc(var(--ring-left) - var(--rise) * var(--ring-left-slope)) var(--in),
+    calc(100% - var(--ring-right) - var(--rise) * var(--ring-right-slope)) var(--in),
+    calc(100% - var(--ring-right) - var(--in) * var(--ring-right-slope)) calc(100% - var(--in)),
+    calc(var(--ring-left) - var(--in) * var(--ring-left-slope)) calc(100% - var(--in)),
+    calc(var(--ring-left) - var(--rise) * var(--ring-left-slope)) var(--in),
+    var(--inner-left-top) var(--inner),
+    var(--inner-left-bottom) calc(100% - var(--inner)),
+    var(--inner-right-bottom) calc(100% - var(--inner)),
+    var(--inner-right-top) var(--inner),
+    var(--inner-left-top) var(--inner)
+  );
+  pointer-events: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .play:hover span {
-    background: #ffc65c;
+  .panel:is(:hover, :focus-visible) video {
+    scale: 1.03;
   }
 
-  .game:hover .cutout {
-    transform: scale(1.015);
-  }
-}
-
-.play:active span {
-  transform: scale(0.97);
-}
-
-@media (max-width: 1239px) {
-  .scene {
-    aspect-ratio: 1;
-    min-height: 0;
-    max-height: 520px;
+  .panel:is(:hover, :focus-visible) .go {
+    scale: 1.08;
   }
 
-  .game {
-    padding-bottom: 44px;
-  }
-
-  /* Closer in, the base and the army fill the middle, so the title moves to the open sand in front. */
-  .on-sand h2 {
-    top: auto;
-    bottom: 3%;
-  }
-
-  .game .brief {
-    --ink: var(--bone);
-    grid-area: 2 / 1;
-    width: auto;
-    max-width: 560px;
-    margin-inline: var(--gutter);
-    padding: 22px 0 0;
+  .wall:has(.panel:is(:hover, :focus-visible)) .panel:not(:hover, :focus-visible) video {
+    filter: brightness(0.5) saturate(0.6);
   }
 }
 
-@media (max-width: 480px) {
-  .play {
+.panel:active video {
+  filter: brightness(1.25);
+  transition-duration: 0.12s;
+}
+
+/* What only the leaning wall needs; the condition is the reverse of the bands' further down. */
+@media (width > 760px) and (orientation: landscape) {
+  /* At the ends of a row, the text and the ring stay clear of the part of the panel that is off screen. */
+  .panel:first-child .label {
+    left: calc(var(--hidden-left) + var(--pad-left));
+  }
+
+  .panel:last-child .label {
+    right: calc(var(--hidden-right) + var(--pad-right));
+  }
+
+  /* There the ring's outer side stands upright, along the edge of the screen. */
+  .panel:first-child {
+    --ring-left: calc(var(--hidden-left) + 10px);
+    --ring-left-slope: var(--slope);
+  }
+
+  .panel:last-child {
+    --ring-right: calc(var(--hidden-right) + 10px);
+    --ring-right-slope: var(--slope);
+  }
+
+  /* No wider than the text of the narrowest panel on the wall, which is one at an end of a row. All
+     pitches then wrap alike, and a pitch keeps its lines while its panel widens. main.ts sets `--per-row`. */
+  p {
+    --panel: calc((100vw + 2 * var(--overhang) - (var(--per-row) - 1) * var(--gap)) / var(--per-row));
+    max-width: min(36ch, var(--panel) - 2 * var(--overhang) - max(var(--pad-left), var(--pad-right)) - 40px);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .panel:is(:hover, :focus-visible) {
+      flex-grow: 1.7;
+    }
+
+    /* The other games keep their names only: as their panels narrow, their pitches would wrap anew in plain sight. */
+    .wall:has(.panel:is(:hover, :focus-visible)) .panel:not(:hover, :focus-visible) p {
+      opacity: 0;
+      transition-delay: 0s;
+    }
+  }
+}
+
+@media (width <= 760px) {
+  :root {
+    --pad: 20px;
+  }
+
+  .mark {
+    top: 16px;
+  }
+
+  p {
+    font-size: 15px;
+  }
+
+  .go {
+    height: 36px;
+    margin-left: 12px;
+    padding: 0 13px 0 15px;
+  }
+}
+
+/* On a phone, and on any screen taller than it is wide, the games are bands one above the other,
+   two to a screen, and every band but the first has a slanted top edge that lies over the band above. */
+@media (width <= 760px), (orientation: portrait) {
+  .wall {
+    --cut: 6.6vw;
     display: block;
-    text-align: center;
+    transform: none;
+  }
+
+  .row {
+    display: contents;
+  }
+
+  .panel {
+    /* How much of the band its slanted top edge takes away, and how much of its foot the next band lies over. */
+    --slant: var(--cut);
+    --covered: var(--cut);
+    display: block;
+    height: max(50svh + var(--cut) / 2, 220px);
+    margin-top: calc(-1 * var(--slant));
+    clip-path: polygon(0 var(--slant), 100% 0, 100% 100%, 0 100%);
+  }
+
+  .row:first-child > .panel:first-child {
+    --slant: 0px;
+  }
+
+  .row:last-child > .panel:last-child {
+    --covered: 0px;
+  }
+
+  .panel video {
+    left: 0;
+    width: 100%;
+    transform: none;
+  }
+
+  .panel::after {
+    background: linear-gradient(to top, rgb(8 6 4 / 94%), rgb(8 6 4 / 70%) max(30%, 110px), rgb(8 6 4 / 0%) max(62%, 200px));
+  }
+
+  /* The next band lies over the foot of this one on the right, and hardly at all where a line of text ends. */
+  .label {
+    left: var(--pad-left);
+    right: var(--pad-right);
+    bottom: calc(24px + var(--covered) * 0.5);
+    transform: none;
+  }
+
+  p {
+    height: auto;
+  }
+
+  /* The ring follows the band's slanted top edge, and at its foot that of the band lying over it. */
+  .panel:focus-visible::before {
+    --in: 6px;
+    clip-path: polygon(
+      evenodd,
+      var(--in) calc(var(--slant) + var(--in)),
+      calc(100% - var(--in)) var(--in),
+      calc(100% - var(--in)) calc(100% - var(--covered) - var(--in)),
+      var(--in) calc(100% - var(--in)),
+      var(--in) calc(var(--slant) + var(--in)),
+      var(--inner) calc(var(--slant) + var(--inner)),
+      var(--inner) calc(100% - var(--inner)),
+      calc(100% - var(--inner)) calc(100% - var(--covered) - var(--inner)),
+      calc(100% - var(--inner)) var(--inner),
+      var(--inner) calc(var(--slant) + var(--inner))
+    );
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cutout, .play span {
-    transform: none !important;
+  .panel, .panel video, .go, p {
+    transition: none;
   }
 }
