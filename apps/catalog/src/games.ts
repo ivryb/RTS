@@ -1,52 +1,33 @@
-import { GAME_TITLE } from "@dune77/game-ui/title";
-import armyUrl from "../art/dune77-army.webp";
-import groundUrl from "../art/dune77-ground.webp";
-import boardUrl from "../art/hex-board.webp";
-
-export type Mode = "ai" | "online" | "hotseat";
+import hexPoster from "../media/hex.jpg";
+import hexVideo from "../media/hex.mp4";
+import rtsPoster from "../media/rts.jpg";
+import rtsVideo from "../media/rts.mp4";
 
 export interface Game {
-  readonly title: string;
+  readonly name: string;
   readonly path: `/${string}/`;
+  /** Shown in bold before the pitch. */
   readonly genre: string;
-  readonly summary: string;
-  readonly modes: readonly Mode[];
-  readonly art: {
-    /** Opaque scene behind the title. Without one, the cutout stands on the page's dark rock. */
-    readonly ground?: string;
-    /** Transparent layer in front of the title, framed exactly like the ground. */
-    readonly cutout: string;
-    readonly alt: string;
-    /** Which part narrower screens keep, as a CSS horizontal position. */
-    readonly focus: string;
-  };
+  readonly pitch: string;
+  /** A silent loop of the game being played. The poster is a frame of it, shown until the clip plays
+   *  and instead of it for people who asked for less motion. */
+  readonly clip: { readonly video: string; readonly poster: string };
 }
 
 /** The catalog, in page order. Adding a game is adding an entry. */
 export const GAMES: readonly Game[] = [
   {
-    title: GAME_TITLE,
+    name: "RTS",
     path: "/rts/",
     genre: "Real-time strategy",
-    summary: "Scout for titanium, raise a base, and break the enemy’s before they break yours.",
-    modes: ["ai", "online"],
-    art: {
-      ground: groundUrl,
-      cutout: armyUrl,
-      alt: "Ghostrunners, Hornets and Behemoths advance across the sand from a Command Center under a red cliff.",
-      focus: "78%",
-    },
+    pitch: "Mine titanium, build a base, raise an army and flatten theirs before they flatten yours.",
+    clip: { video: rtsVideo, poster: rtsPoster },
   },
   {
-    title: `${GAME_TITLE} Hex`,
+    name: "Hex",
     path: "/hex/",
     genre: "Turn-based tactics",
-    summary: "The same war, one turn at a time. Move your squads across the mesas, hold the high ground, and strike from cover.",
-    modes: ["ai", "hotseat", "online"],
-    art: {
-      cutout: boardUrl,
-      alt: "Squads of Ghostrunners, Hornets and Behemoths close in on a base across a board of hexes and red rock.",
-      focus: "62%",
-    },
+    pitch: "Take turns moving squads across a hex board. Hold the high ground and strike first.",
+    clip: { video: hexVideo, poster: hexPoster },
   },
 ];

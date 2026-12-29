@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { GAME_TITLE } from "@dune77/game-ui/title";
 
 // With VERIFY_BASE_URL on `bunx wrangler dev` it checks the built site as players get it.
 const evidenceDir = "art/workbench/verify/games";
@@ -9,11 +8,43 @@ const LOAD_MS = 120_000;
 test.beforeAll(() => mkdirSync(evidenceDir, { recursive: true }));
 
 const GAMES = [
-  { name: GAME_TITLE, path: "/rts/" },
-  { name: `${GAME_TITLE} Hex`, path: "/hex/" },
+  { name: "RTS", path: "/rts/" },
+  { name: "Hex", path: "/hex/" },
 ];
+const DESKTOP = { width: 1280, height: 800 };
 
-for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+test("the catalog plays every game's clip, in its own typefaces", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: DESKTOP });
+  const page = await context.newPage();
+  await page.goto("./");
+  // Both games are on the first screen, so both clips run.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll("video")].map((video) => !video.paused && video.currentTime > 0)), { timeout: LOAD_MS })
+    .toEqual(GAMES.map(() => true));
+  // The built site once lost a typeface that the dev server showed, so this asks for the files, not for the names in the CSS.
+  await page.evaluate(() => document.fonts.ready);
+  const loaded = await page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replaceAll('"', "")));
+  expect(loaded.sort()).toEqual(["Big Shoulders", "Instrument Sans"]);
+  await page.screenshot({ path: `${evidenceDir}/catalog-playing.png` });
+  await context.close();
+});
+
+test("the catalog shows stills, and fetches no clip, for people who asked for less motion", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: DESKTOP, reducedMotion: "reduce" });
+  const clips: string[] = [];
+  const stills: string[] = [];
+  context.on("request", (request) => { if (/\.mp4$/.test(new URL(request.url()).pathname)) clips.push(request.url()); });
+  context.on("response", (response) => { if (response.request().resourceType() === "image" && response.ok()) stills.push(response.url()); });
+  const page = await context.newPage();
+  await page.goto("./");
+  await page.waitForLoadState("networkidle");
+  expect(await page.evaluate(() => [...document.querySelectorAll("video")].map((video) => video.paused))).toEqual(GAMES.map(() => true));
+  expect(clips).toEqual([]);
+  expect(stills).toHaveLength(GAMES.length);
+  await page.screenshot({ path: `${evidenceDir}/catalog-stills.png` });
+  await context.close();
+});
+
+for (const viewport of [DESKTOP, { width: 390, height: 844 }]) {
   for (const { name, path } of GAMES) {
     test(`${name} opens from the catalog and leads back, ${viewport.width} wide`, async ({ browser }) => {
       const context = await browser.newContext({ viewport });

@@ -72,6 +72,7 @@ The games' interfaces show pictures of the real models, so a changed model needs
 
 - `assets/ui/units/` has one per unit and building. `tools/unit-pictures/capture.mjs` renders them; its header has the commands.
 - `assets/ui/rts/` and `assets/ui/hex/` have the backdrops of each game's menu and loading screen and the pictures of its modes, renders of the game itself from the design sketch. The scripts that made them are under `prototypes/game-ux/art/` in commit `2164bc0`.
+- `apps/catalog/media/` has the games catalog's clip of each game being played, with a still from it. The [catalog's README](../apps/catalog/README.md#clips) says what a clip must be and how these were recorded.
 
 ## Team colors
 
@@ -91,7 +92,7 @@ The approved New terrain is used by both the main game and terrain hub. Its envi
 - Poly Haven source images and their derived runtime textures remain CC0.
 - The recordings in `assets/source/sounds/` are CC0, and so are the effects built from them.
 - The Scout Drone's and Ghostrunner's voice lines were generated for Dune77 with ElevenLabs, under its terms; [Voices](voices.md#license) says what is still to confirm.
-- The games catalog's Anybody typeface is under the SIL Open Font License, kept beside it in `apps/catalog/fonts/OFL.txt`.
+- The games catalog's Big Shoulders and Instrument Sans typefaces are under the SIL Open Font License; each one's copy of it is beside the font in `apps/catalog/fonts/`.
 - The robot-dog rigging prototype names its separately licensed animation reference in its own README. The third-party model is not stored in this repository.
 
 Record the source and license before adding any third-party asset to the public tree.

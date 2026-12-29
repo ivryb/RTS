@@ -8,7 +8,7 @@ The look both games share: near-black smoked glass over the scene, corners of 2p
 | `src/base.css` | Tokens, plain elements, `.pane`, `.btn` (`.go`, `.stop`, `.flat`), fields, `kbd`, icons |
 | `src/menu.css` | Top navigation, mode list, lobby, How to play and Settings sheets, loading screen |
 | `src/match.css` | Top bar, selection strip with its commands, notes, result panel, drawer menu, questions |
-| `@dune77/game-ui/title` | `GAME_TITLE`. Changing it renames the game in the catalog and both games |
+| `@dune77/game-ui/title` | `GAME_TITLE`. Changing it renames the game in both games; the catalog names them in `apps/catalog/src/games.ts` |
 | `@dune77/game-ui/icons` | `icon(name)`, and `drawIcons()` for `[data-icon]` in static markup |
 | `@dune77/game-ui/ask` | `ask()`, a yes-or-no dialog. Ask only before something is lost |
 | `@dune77/game-ui/save` | `createSave()`, the one unfinished match a game keeps in `localStorage` |
